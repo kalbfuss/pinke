@@ -1,6 +1,6 @@
 """Headless tests for the Kivy UI: build the app without opening a window."""
 import os
-import sqlite3
+from sqlalchemy.exc import ResourceClosedError
 from unittest.mock import Mock
 
 import pytest
@@ -99,7 +99,7 @@ def test_delete_project_flow(tmp_path):
     list_screen.name_input.text = "Demo"
     list_screen.add_project()
     project = app.storage.list_projects()[0]
-    app.storage.add_line_item(project.id, "a", 2, 50.0)
+    app.storage.add_line_item(project.id, "a", 2, 50.0, "2")
 
     list_screen.delete_project(project)
     assert app.storage.list_projects() == []
@@ -182,5 +182,119 @@ def test_on_stop_closes_storage(tmp_path):
     app, _ = make_app(tmp_path)
     storage = app.storage
     app.on_stop()
-    with pytest.raises(sqlite3.ProgrammingError):
+    with pytest.raises(ResourceClosedError):
         storage.list_projects()
+
+
+def test_cbs_manager_flow(tmp_path):
+    app, root = make_app(tmp_path)
+    list_screen = root.get_screen("list")
+    list_screen.open_cbs()
+    assert root.current == "cbs"
+    cbs = root.get_screen("cbs")
+    assert any(t.is_builtin for t in app.storage.list_templates())
+
+    cbs.name_input.text = "My plan"
+    cbs.add_template()
+    assert "My plan" in [t.name for t in app.storage.list_templates()]
+
+    cbs.name_input.text = ""
+    cbs.add_template()
+    assert "empty" in cbs.error_label.text
+
+
+def test_cbs_entries_screen_add_and_reject_duplicate(tmp_path):
+    app, root = make_app(tmp_path)
+    builtin = app.storage.list_templates()[0]
+    entries_screen = root.get_screen("cbs_entries")
+    entries_screen.open_template(builtin)
+    assert entries_screen.title_label.text == builtin.name
+
+    entries_screen.code_input.text = "X1"
+    entries_screen.desc_input.text = "Excavation"
+    entries_screen.add_entry()
+    assert "X1" in [e.code for e in app.storage.entries_for_template(builtin.id)]
+
+    entries_screen.code_input.text = "X1"
+    entries_screen.add_entry()
+    assert "already exists" in entries_screen.error_label.text
+
+
+def test_cbs_entries_screen_parent_picker_and_tree_display(tmp_path):
+    """Entries can be added under a parent; rows are indented and left-aligned."""
+    from kivy.uix.label import Label
+    from kivy.uix.widget import Widget
+
+    app, root = make_app(tmp_path)
+    builtin = app.storage.list_templates()[0]
+    entries_screen = root.get_screen("cbs_entries")
+    entries_screen.open_template(builtin)
+
+    # the parent picker offers "top level" plus every entry of the template
+    values = list(entries_screen.parent_spinner.values)
+    assert values[0] == "top level"
+    assert "2 — Gebäude" in values
+    assert entries_screen.selected_parent_id() is None
+
+    # add a child entry under chapter 2 via the picker
+    entries_screen.parent_spinner.text = "2 — Gebäude"
+    parent_id = entries_screen.selected_parent_id()
+    entries_screen.code_input.text = "2X"
+    entries_screen.desc_input.text = "Custom child"
+    entries_screen.add_entry()
+    entries = {e.code: e for e in app.storage.entries_for_template(builtin.id)}
+    assert entries["2X"].parent_id == parent_id == entries["2"].id
+
+    # the list shows the new row indented (depth 1 spacer) and left-aligned
+    entries_screen.refresh()
+    rows = [
+        w for w in entries_screen.list_box.children
+        if any(type(c) is Widget and c.size_hint_x is None for c in w.children)
+    ]
+    assert rows, "expected at least one indented entry row"
+    labels = [
+        c for w in entries_screen.list_box.children for c in w.children
+        if isinstance(c, Label) and not isinstance(c, Button)
+    ]
+    assert labels and all(l.halign == "left" for l in labels)
+    child_labels = [l for l in labels if l.text.startswith("2X")]
+    assert child_labels and "Custom child" in child_labels[0].text
+
+
+def test_project_detail_code_spinner_shows_tree_order(tmp_path):
+    app, root = make_app(tmp_path)
+    list_screen = root.get_screen("list")
+    list_screen.name_input.text = "Demo"
+    list_screen.add_project()
+    detail = root.get_screen("detail")
+    detail.open_project(app.storage.list_projects()[0])
+    values = list(detail.code_spinner.values)
+    assert "2 — Gebäude" in values
+    assert "    21 — Rohbau 1" in values  # group indented by depth
+    assert values.index("2 — Gebäude") < values.index("    21 — Rohbau 1")
+
+
+def test_project_form_template_and_detail_code(tmp_path):
+    app, root = make_app(tmp_path)
+    list_screen = root.get_screen("list")
+    builtin = app.storage.list_templates()[0]
+    assert list_screen.template_spinner.text == builtin.name
+
+    list_screen.name_input.text = "Demo"
+    list_screen.add_project()
+    project = app.storage.list_projects()[0]
+    assert project.cbs_template_id == builtin.id
+
+    detail = root.get_screen("detail")
+    detail.open_project(project)
+    assert detail.template_label.text == builtin.name
+    assert "2" in detail._entry_codes
+
+    detail.code_spinner.text = "2 — Gebäude"
+    detail.desc_input.text = "a"
+    detail.qty_input.text = "2"
+    detail.price_input.text = "50"
+    detail.add_line_item()
+    item = app.storage.line_items_for_project(project.id)[0]
+    assert item.cbs_code == "2"
+    assert detail.total_label.text == "Total: 100.00"

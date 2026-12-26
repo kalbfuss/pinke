@@ -8,6 +8,7 @@ from dataclasses import dataclass
 class Project:
     name: str
     id: int | None = None
+    cbs_template_id: int | None = None
 
 
 @dataclass
@@ -16,6 +17,7 @@ class LineItem:
     description: str
     quantity: float
     unit_price: float
+    cbs_code: str = ""
     id: int | None = None
 
 

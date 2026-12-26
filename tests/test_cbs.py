@@ -1,0 +1,79 @@
+"""Tests for the CBS model dataclasses, tree helpers, and the BKP seed data."""
+from pinke.bkp_seed import BKP_SEED_ENTRIES
+from pinke.cbs import (
+    DEFAULT_TEMPLATE_NAME,
+    CbsEntry,
+    CbsTemplate,
+    entry_depths,
+    sort_entries_tree,
+)
+
+
+def test_bkp_seed_is_the_full_edict_hierarchy():
+    """The bundled BKP seed is the full edict.ch listing: 917 entries, 4 levels."""
+    assert len(BKP_SEED_ENTRIES) == 917
+    codes = [code for code, _title, _parent in BKP_SEED_ENTRIES]
+    assert len(set(codes)) == len(codes)
+    assert all(title for _code, title, _parent in BKP_SEED_ENTRIES)
+    assert DEFAULT_TEMPLATE_NAME == "SIA BKP"
+    # main chapters 0-5 and 9 are top-level
+    roots = [code for code, _title, parent in BKP_SEED_ENTRIES if parent is None]
+    assert roots == ["0", "1", "2", "3", "4", "5", "9"]
+    # every parent code exists and is listed before its children
+    seen = set()
+    for code, _title, parent in BKP_SEED_ENTRIES:
+        if parent is not None:
+            assert parent in seen
+        seen.add(code)
+    # spot-check a known chain: 2 -> 21 -> 211 -> 211.0
+    by_code = {code: (title, parent) for code, title, parent in BKP_SEED_ENTRIES}
+    assert by_code["2"] == ("Gebäude", None)
+    assert by_code["21"] == ("Rohbau 1", "2")
+    assert by_code["211"] == ("Baumeisterarbeiten", "21")
+    assert by_code["211.1"] == ("Gerüste", "211")
+
+
+def test_template_codes_entry_by_id_and_defaults():
+    template = CbsTemplate(
+        name="Plan",
+        entries=[
+            CbsEntry(code="2", description="Building", id=1),
+            CbsEntry(code="21", description="Shell", id=2, parent_id=1),
+        ],
+    )
+    assert template.codes() == ["2", "21"]
+    assert template.is_builtin is False
+    assert template.id is None
+    assert template.entry_by_id(2).code == "21"
+    assert template.entry_by_id(99) is None
+    assert CbsEntry(code="9").description == ""
+    assert CbsEntry(code="9").parent_id is None
+
+
+def test_sort_entries_tree_orders_parents_before_children():
+    entries = [
+        CbsEntry(code="211", id=3, parent_id=2),
+        CbsEntry(code="2", id=1),
+        CbsEntry(code="21", id=2, parent_id=1),
+        CbsEntry(code="9", id=4),
+        CbsEntry(code="211.0", id=5, parent_id=3),
+    ]
+    ordered = sort_entries_tree(entries)
+    assert [e.code for e in ordered] == ["2", "21", "211", "211.0", "9"]
+
+
+def test_sort_entries_tree_flat_entries_sort_by_code():
+    entries = [CbsEntry(code="B", id=2), CbsEntry(code="A", id=1)]
+    assert [e.code for e in sort_entries_tree(entries)] == ["A", "B"]
+
+
+def test_entry_depths():
+    entries = [
+        CbsEntry(code="2", id=1),
+        CbsEntry(code="21", id=2, parent_id=1),
+        CbsEntry(code="211", id=3, parent_id=2),
+        CbsEntry(code="211.0", id=4, parent_id=3),
+        CbsEntry(code="9", id=5),
+    ]
+    depths = entry_depths(entries)
+    assert depths == {1: 0, 2: 1, 3: 2, 4: 3, 5: 0}

@@ -1,0 +1,54 @@
+# line-item-estimation Specification
+
+## Purpose
+
+Lets users capture the cost-driving line items of a project — each with a description, quantity, and unit price — and computes the project total from them.
+
+## Requirements
+
+### Requirement: Add a line item with valid values
+The system SHALL add a line item only when it has a non-empty description, a quantity greater than zero, a unit price of zero or more, and a CBS code matching an entry of the project's CBS template.
+
+#### Scenario: Adding a valid line item
+- **WHEN** the user enters a description, a positive quantity, a unit price, and a CBS code from the project's template, then confirms
+- **THEN** the line item is added to the project with that code and shown in the project's line-item list
+
+#### Scenario: Rejecting invalid values
+- **WHEN** the user attempts to add a line item with an empty description, a quantity of zero or less, a negative unit price, or no CBS code
+- **THEN** the line item is not added and an error message is shown
+
+#### Scenario: Rejecting a CBS code outside the template
+- **WHEN** the user attempts to add a line item with a CBS code that is not an entry of the project's template
+- **THEN** the line item is not added and an error message is shown
+
+### Requirement: Edit an existing line item
+The system SHALL allow editing the description, quantity, unit price, and CBS code of an existing line item, subject to the same validity rules as adding.
+
+#### Scenario: Editing a line item
+- **WHEN** the user changes a line item's values to valid ones, including a CBS code from the project's template, and confirms
+- **THEN** the line item is updated and the project total reflects the new values
+
+### Requirement: Remove a line item
+The system SHALL remove a line item from the project when the user deletes it.
+
+#### Scenario: Deleting a line item
+- **WHEN** the user deletes a line item
+- **THEN** the line item is removed from the project and the project total is recomputed without it
+
+### Requirement: Compute the project total
+The system SHALL display the project total as the sum of quantity × unit price over all line items, formatted as a currency amount with two decimal places.
+
+#### Scenario: Total with several line items
+- **WHEN** a project has line items of 2 × 50.00 and 3 × 10.50
+- **THEN** the displayed project total is 131.50
+
+#### Scenario: Total of an empty project
+- **WHEN** a project has no line items
+- **THEN** the displayed project total is 0.00
+
+### Requirement: Show the CBS code with each line item
+The system SHALL display the CBS code together with each line item in the project's line-item list.
+
+#### Scenario: Viewing line items with codes
+- **WHEN** the project detail view shows line items that have CBS codes
+- **THEN** each line-item row displays its CBS code next to the description

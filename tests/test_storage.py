@@ -25,7 +25,7 @@ def test_get_project(storage):
 
 def test_delete_project_removes_line_items(storage):
     p = storage.create_project("Demo")
-    storage.add_line_item(p.id, "work", 2, 50.0)
+    storage.add_line_item(p.id, "work", 2, 50.0, "2")
     storage.delete_project(p.id)
     assert storage.list_projects() == []
     assert storage.line_items_for_project(p.id) == []
@@ -33,8 +33,8 @@ def test_delete_project_removes_line_items(storage):
 
 def test_add_line_item_and_total(storage):
     p = storage.create_project("Demo")
-    storage.add_line_item(p.id, "a", 2, 50.00)
-    storage.add_line_item(p.id, "b", 3, 10.50)
+    storage.add_line_item(p.id, "a", 2, 50.00, "2")
+    storage.add_line_item(p.id, "b", 3, 10.50, "2")
     assert storage.project_total(p.id) == 131.50
     items = storage.line_items_for_project(p.id)
     assert [i.description for i in items] == ["a", "b"]
@@ -43,33 +43,33 @@ def test_add_line_item_and_total(storage):
 def test_add_line_item_validation(storage):
     p = storage.create_project("Demo")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "", 1, 1.0)
+        storage.add_line_item(p.id, "", 1, 1.0, "2")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", 0, 1.0)
+        storage.add_line_item(p.id, "x", 0, 1.0, "2")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", -1, 1.0)
+        storage.add_line_item(p.id, "x", -1, 1.0, "2")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", 1, -1.0)
+        storage.add_line_item(p.id, "x", 1, -1.0, "2")
     with pytest.raises(ValidationError):
-        storage.add_line_item(9999, "x", 1, 1.0)
+        storage.add_line_item(9999, "x", 1, 1.0, "2")
     assert storage.line_items_for_project(p.id) == []
 
 
 def test_update_line_item(storage):
     p = storage.create_project("Demo")
-    item = storage.add_line_item(p.id, "a", 2, 50.0)
-    updated = storage.update_line_item(item.id, "b", 3, 10.5)
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "2")
+    updated = storage.update_line_item(item.id, "b", 3, 10.5, "2")
     assert updated.description == "b"
     assert updated.quantity == 3
     assert storage.project_total(p.id) == 31.5
-    assert storage.update_line_item(9999, "x", 1, 1.0) is None
+    assert storage.update_line_item(9999, "x", 1, 1.0, "2") is None
     with pytest.raises(ValidationError):
-        storage.update_line_item(item.id, "b", 0, 10.5)
+        storage.update_line_item(item.id, "b", 0, 10.5, "2")
 
 
 def test_delete_line_item(storage):
     p = storage.create_project("Demo")
-    item = storage.add_line_item(p.id, "a", 2, 50.0)
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "2")
     storage.delete_line_item(item.id)
     assert storage.line_items_for_project(p.id) == []
     assert storage.project_total(p.id) == 0.0
@@ -79,7 +79,7 @@ def test_persistence_across_reopen(tmp_path):
     db = tmp_path / "data.db"
     s1 = Storage(db)
     p = s1.create_project("Demo")
-    s1.add_line_item(p.id, "a", 2, 50.0)
+    s1.add_line_item(p.id, "a", 2, 50.0, "2")
     s1.close()
 
     s2 = Storage(db)
@@ -89,3 +89,260 @@ def test_persistence_across_reopen(tmp_path):
         assert s2.project_total(projects[0].id) == 100.0
     finally:
         s2.close()
+
+
+# -- CBS templates and codes ---------------------------------------------
+
+
+def test_builtin_template_seeded_on_fresh_db(storage):
+    templates = storage.list_templates()
+    assert len(templates) == 1
+    assert templates[0].is_builtin
+    assert templates[0].name == "SIA BKP"
+    assert "2" in templates[0].codes()
+
+
+def test_builtin_template_seeded_with_full_bkp_hierarchy(storage):
+    builtin = storage.list_templates()[0]
+    entries = storage.entries_for_template(builtin.id)
+    assert len(entries) == 917
+    by_code = {e.code: e for e in entries}
+    # the chain 2 -> 21 -> 211 -> 211.0 is linked by parent ids
+    assert by_code["2"].parent_id is None
+    assert by_code["21"].parent_id == by_code["2"].id
+    assert by_code["211"].parent_id == by_code["21"].id
+    assert by_code["211.0"].parent_id == by_code["211"].id
+    assert by_code["2"].description == "Gebäude"
+    # tree order: parents directly before their children, siblings by code
+    codes = [e.code for e in entries]
+    assert codes.index("21") < codes.index("211") < codes.index("211.0")
+    roots = [e.code for e in entries if e.parent_id is None]
+    assert roots == ["0", "1", "2", "3", "4", "5", "9"]
+
+
+def test_builtin_template_sync_keeps_user_entries(storage):
+    builtin = storage.list_templates()[0]
+    storage.add_entry(builtin.id, "X9", "Custom")
+    # simulate a restart: re-sync must keep the extra entry and refresh the seed
+    storage._sync_builtin_template()
+    entries = storage.entries_for_template(builtin.id)
+    by_code = {e.code: e for e in entries}
+    assert by_code["X9"].description == "Custom"
+    assert len(entries) == 918
+    assert by_code["2"].description == "Gebäude"
+
+
+def test_hierarchical_entry_crud(storage):
+    t = storage.create_template("Tree")
+    root = storage.add_entry(t.id, "A", "Root")
+    child = storage.add_entry(t.id, "A1", "Child", parent_id=root.id)
+    grandchild = storage.add_entry(t.id, "A1.1", "Grandchild", parent_id=child.id)
+    assert child.parent_id == root.id
+    # entries come back in tree order
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A", "A1", "A1.1"]
+    # update can move an entry (here: to top level) and rejects cycles
+    moved = storage.update_entry(grandchild.id, "A1.1", "Grandchild", parent_id=None)
+    assert moved.parent_id is None
+    with pytest.raises(ValidationError):
+        storage.update_entry(root.id, "A", "Root", parent_id=child.id)
+    with pytest.raises(ValidationError):
+        storage.update_entry(root.id, "A", "Root", parent_id=root.id)
+    # parent must belong to the same template
+    other = storage.create_template("Other")
+    other_root = storage.add_entry(other.id, "B", "Other root")
+    with pytest.raises(ValidationError):
+        storage.add_entry(t.id, "A2", "Bad parent", parent_id=other_root.id)
+    with pytest.raises(ValidationError):
+        storage.add_entry(t.id, "A2", "Bad parent", parent_id=9999)
+
+
+def test_delete_parent_promotes_children_to_top_level(storage):
+    t = storage.create_template("Tree")
+    root = storage.add_entry(t.id, "A", "Root")
+    child = storage.add_entry(t.id, "A1", "Child", parent_id=root.id)
+    grandchild = storage.add_entry(t.id, "A1.1", "Grandchild", parent_id=child.id)
+    storage.delete_entry(root.id)
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A1"].parent_id is None
+    assert entries["A1.1"].parent_id == entries["A1"].id
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A1", "A1.1"]
+    # line items keep their stored code as plain text
+    p = storage.create_project("Demo", cbs_template_id=t.id)
+    storage.add_line_item(p.id, "x", 1, 5.0, "A1")
+    storage.delete_entry(child.id)
+    assert storage.line_items_for_project(p.id)[0].cbs_code == "A1"
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A1.1"].parent_id is None
+    assert grandchild.id is not None
+
+
+def test_migration_from_pre_hierarchy_database(tmp_path):
+    """A database whose cbs_entries lacks parent_id gets the column and the seed."""
+    import sqlite3
+
+    db = tmp_path / "old_cbs.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+        " cbs_template_id INTEGER REFERENCES cbs_templates (id));"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
+        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
+        " cbs_code TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
+        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " UNIQUE (template_id, code));"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+        "INSERT INTO cbs_entries (template_id, code, description) VALUES (1, '2', 'Building');"
+        "INSERT INTO projects (name, cbs_template_id) VALUES ('Old', 1);"
+        "INSERT INTO line_items (project_id, description, quantity, unit_price, cbs_code)"
+        " VALUES (1, 'legacy', 2, 50.0, '2');"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        builtin = s.list_templates()[0]
+        entries = s.entries_for_template(builtin.id)
+        assert len(entries) == 917
+        by_code = {e.code: e for e in entries}
+        # the old English label was refreshed to the official seed title
+        assert by_code["2"].description == "Gebäude"
+        assert by_code["21"].parent_id == by_code["2"].id
+        p = s.list_projects()[0]
+        assert p.name == "Old"
+        assert s.line_items_for_project(p.id)[0].cbs_code == "2"
+        assert s.project_total(p.id) == 100.0
+    finally:
+        s.close()
+
+
+def test_create_project_defaults_to_builtin_template(storage):
+    builtin = storage.list_templates()[0]
+    p = storage.create_project("Demo")
+    assert p.cbs_template_id == builtin.id
+    assert storage.get_project(p.id).cbs_template_id == builtin.id
+
+
+def test_template_crud(storage):
+    t = storage.create_template("My CBS")
+    assert t.id is not None and not t.is_builtin
+    with pytest.raises(ValidationError):
+        storage.create_template("My CBS")
+    with pytest.raises(ValidationError):
+        storage.create_template("   ")
+    renamed = storage.rename_template(t.id, "Renamed")
+    assert renamed.name == "Renamed"
+    assert storage.get_template(t.id).name == "Renamed"
+    storage.delete_template(t.id)
+    assert storage.get_template(t.id) is None
+
+
+def test_builtin_template_cannot_be_deleted(storage):
+    builtin = storage.list_templates()[0]
+    with pytest.raises(ValidationError):
+        storage.delete_template(builtin.id)
+    assert storage.get_template(builtin.id) is not None
+
+
+def test_delete_template_repoints_projects_to_builtin(storage):
+    builtin = storage.list_templates()[0]
+    t = storage.create_template("Other")
+    p = storage.create_project("Demo", cbs_template_id=t.id)
+    storage.delete_template(t.id)
+    assert storage.get_project(p.id).cbs_template_id == builtin.id
+
+
+def test_entry_crud_and_unique_code_per_template(storage):
+    builtin = storage.list_templates()[0]
+    e = storage.add_entry(builtin.id, "X1", "Excavation")
+    assert e.code == "X1" and e.description == "Excavation"
+    with pytest.raises(ValidationError):
+        storage.add_entry(builtin.id, "X1")
+    with pytest.raises(ValidationError):
+        storage.add_entry(9999, "x")
+    updated = storage.update_entry(e.id, "X2", "Digging")
+    assert updated.code == "X2" and updated.description == "Digging"
+    storage.delete_entry(e.id)
+    assert "X2" not in [x.code for x in storage.entries_for_template(builtin.id)]
+
+
+def test_line_item_cbs_code_validation_and_shared_codes(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "2")
+    assert item.cbs_code == "2"
+    assert storage.line_items_for_project(p.id)[0].cbs_code == "2"
+    # any hierarchy level is a valid code, e.g. the sub-position 211.1
+    sub = storage.add_line_item(p.id, "sub", 1, 2.0, "211.1")
+    assert sub.cbs_code == "211.1"
+    with pytest.raises(ValidationError):
+        storage.add_line_item(p.id, "b", 1, 1.0, "not-a-code")
+    with pytest.raises(ValidationError):
+        storage.add_line_item(p.id, "b", 1, 1.0)
+    # several line items may share the same CBS code
+    storage.add_line_item(p.id, "b", 1, 5.0, "2")
+    assert len(storage.line_items_for_project(p.id)) == 3
+    with pytest.raises(ValidationError):
+        storage.update_line_item(item.id, "a", 1, 10.0, "not-a-code")
+
+
+def test_cbs_persistence_across_reopen(tmp_path):
+    db = tmp_path / "cbs.db"
+    s1 = Storage(db)
+    t = s1.create_template("Mine")
+    s1.add_entry(t.id, "A1", "Site work")
+    p = s1.create_project("Demo", cbs_template_id=t.id)
+    s1.add_line_item(p.id, "x", 2, 10.0, "A1")
+    s1.close()
+
+    s2 = Storage(db)
+    try:
+        t2 = [t for t in s2.list_templates() if t.name == "Mine"][0]
+        assert [e.code for e in s2.entries_for_template(t2.id)] == ["A1"]
+        p2 = s2.get_project(p.id)
+        assert p2.cbs_template_id == t2.id
+        assert s2.line_items_for_project(p2.id)[0].cbs_code == "A1"
+    finally:
+        s2.close()
+
+
+def test_migration_from_pre_cbs_database(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')));"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
+        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL);"
+        "INSERT INTO projects (name) VALUES ('Old');"
+        "INSERT INTO line_items (project_id, description, quantity, unit_price)"
+        " VALUES (1, 'legacy', 2, 50.0);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        builtin = s.list_templates()[0]
+        assert builtin.is_builtin
+        p = s.list_projects()[0]
+        assert p.name == "Old"
+        assert p.cbs_template_id == builtin.id
+        items = s.line_items_for_project(p.id)
+        assert items[0].description == "legacy"
+        assert items[0].cbs_code == ""
+        assert s.project_total(p.id) == 100.0
+        with pytest.raises(ValidationError):
+            s.add_line_item(p.id, "new", 1, 1.0, "")
+        s.add_line_item(p.id, "new", 1, 1.0, "2")
+        assert len(s.line_items_for_project(p.id)) == 2
+    finally:
+        s.close()

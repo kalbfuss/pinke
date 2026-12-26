@@ -1,11 +1,16 @@
 import pytest
 
+from pinke.cbs import CbsEntry, CbsTemplate
 from pinke.validation import (
     ValidationError,
     parse_number,
+    require_cbs_code,
+    require_entry_code,
+    require_entry_parent,
     require_non_empty,
     require_non_negative_price,
     require_positive_quantity,
+    require_template_name,
 )
 
 
@@ -40,3 +45,68 @@ def test_parse_number():
         parse_number("abc", "quantity")
     with pytest.raises(ValidationError):
         parse_number("", "quantity")
+
+
+def test_require_template_name():
+    with pytest.raises(ValidationError):
+        require_template_name("   ")
+    with pytest.raises(ValidationError):
+        require_template_name(None)
+    assert require_template_name("  My plan ") == "My plan"
+
+
+def test_require_entry_code():
+    with pytest.raises(ValidationError):
+        require_entry_code("")
+    with pytest.raises(ValidationError):
+        require_entry_code(None)
+    assert require_entry_code(" 211 ") == "211"
+
+
+def test_require_cbs_code():
+    template = CbsTemplate(name="Plan", entries=[CbsEntry(code="2")])
+    assert require_cbs_code("2", template) == "2"
+    with pytest.raises(ValidationError):
+        require_cbs_code("", template)
+    with pytest.raises(ValidationError):
+        require_cbs_code("99", template)
+
+
+def make_tree_template() -> CbsTemplate:
+    """A small hierarchy: 2 -> 21 -> 211."""
+    return CbsTemplate(
+        name="Plan",
+        entries=[
+            CbsEntry(code="2", id=1),
+            CbsEntry(code="21", id=2, parent_id=1),
+            CbsEntry(code="211", id=3, parent_id=2),
+        ],
+    )
+
+
+def test_require_entry_parent_accepts_none_and_same_template():
+    template = make_tree_template()
+    assert require_entry_parent(None, template) is None
+    assert require_entry_parent(1, template) == 1
+    assert require_entry_parent(2, template, self_id=3) == 2
+
+
+def test_require_entry_parent_rejects_unknown_or_foreign_parent():
+    template = make_tree_template()
+    with pytest.raises(ValidationError):
+        require_entry_parent(99, template)
+    other = CbsTemplate(name="Other", entries=[CbsEntry(code="2", id=7)])
+    with pytest.raises(ValidationError):
+        require_entry_parent(7, template)
+    assert require_entry_parent(7, other) == 7
+
+
+def test_require_entry_parent_rejects_self_and_cycles():
+    template = make_tree_template()
+    with pytest.raises(ValidationError):
+        require_entry_parent(1, template, self_id=1)
+    # making 2 a child of its own descendant 211 would create a cycle
+    with pytest.raises(ValidationError):
+        require_entry_parent(3, template, self_id=2)
+    # 211 may move under 2: that is not a cycle
+    assert require_entry_parent(1, template, self_id=3) == 1

@@ -1,0 +1,61 @@
+# cbs-hierarchy Specification
+
+## Purpose
+
+Lets users organize the entries of a CBS template (Kostenstrukturplan) hierarchically: each entry may reference an optional parent entry of the same template, forming a tree that is listed in tree order and displayed indented and left-aligned.
+
+## Requirements
+
+### Requirement: Assign an optional parent entry to a CBS entry
+The system SHALL allow each CBS entry to reference an optional parent entry of the same template; entries without a parent are top-level entries. A chosen parent SHALL exist and belong to the same template; a non-existent parent or a parent of another template SHALL be rejected with an error message.
+
+#### Scenario: Adding a child entry
+- **WHEN** the user adds an entry and picks an existing entry of the same template as its parent
+- **THEN** the entry is stored with that parent and appears below the parent in the entry list
+
+#### Scenario: Adding a top-level entry
+- **WHEN** the user adds an entry without choosing a parent
+- **THEN** the entry is stored as a top-level entry
+
+#### Scenario: Rejecting a parent of another template
+- **WHEN** the user attempts to set a parent that does not exist or belongs to a different template
+- **THEN** the entry is not added (or not changed) and an error message is shown
+
+### Requirement: Reject cyclic parent references
+The system SHALL reject setting an entry's parent to the entry itself or to one of its descendants, so the entries always form a tree.
+
+#### Scenario: Rejecting a direct self-reference
+- **WHEN** the user sets an entry's parent to the entry itself
+- **THEN** the change is rejected and an error message is shown
+
+#### Scenario: Rejecting a cycle through descendants
+- **WHEN** the user sets an entry's parent to one of its own descendants
+- **THEN** the change is rejected and an error message is shown
+
+### Requirement: Deleting a parent promotes its children to the top level
+The system SHALL NOT delete the children of a deleted entry; they SHALL become top-level entries (their parent reference is cleared). Existing line items keep their stored CBS codes.
+
+#### Scenario: Deleting a parent entry
+- **WHEN** the user deletes an entry that has child entries
+- **THEN** the children remain stored, now as top-level entries, and line items are unchanged
+
+### Requirement: List entries in tree order
+The system SHALL list a template's entries in tree order: each parent appears directly before its children, siblings are ordered by code, and top-level entries are ordered by code.
+
+#### Scenario: Viewing the entry list
+- **WHEN** the entry list of a template is displayed
+- **THEN** every parent appears directly before its children and siblings are ordered by their codes
+
+### Requirement: Show entry rows left-aligned and indented by depth
+The system SHALL display each entry row of a CBS template left-aligned, with the text shifted right according to the entry's depth in the hierarchy (top-level entries at the left edge).
+
+#### Scenario: Entry rows in the CBS entry view
+- **WHEN** the entry list of a CBS template is shown
+- **THEN** every row's text starts at the left edge of its row, indented by its hierarchy depth
+
+### Requirement: Choose the parent when adding an entry
+The system SHALL offer a parent picker when adding an entry to a template, listing "top level" plus all existing entries of that template.
+
+#### Scenario: Adding an entry with the parent picker
+- **WHEN** the add-entry form of a template is shown
+- **THEN** the user can choose "top level" or any existing entry of the template as the parent
