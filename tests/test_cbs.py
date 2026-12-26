@@ -67,6 +67,24 @@ def test_sort_entries_tree_flat_entries_sort_by_code():
     assert [e.code for e in sort_entries_tree(entries)] == ["A", "B"]
 
 
+def test_sort_entries_tree_uses_position_when_set():
+    entries = [
+        CbsEntry(code="B", id=2, position=1),
+        CbsEntry(code="A", id=1, position=0),
+        CbsEntry(code="C", id=3),  # no position: after positioned ones, by code
+    ]
+    assert [e.code for e in sort_entries_tree(entries)] == ["A", "B", "C"]
+
+
+def test_sort_entries_tree_position_orders_siblings_only():
+    entries = [
+        CbsEntry(code="2", id=1, position=0),
+        CbsEntry(code="21", id=2, parent_id=1, position=5),
+        CbsEntry(code="22", id=3, parent_id=1, position=4),
+    ]
+    assert [e.code for e in sort_entries_tree(entries)] == ["2", "22", "21"]
+
+
 def test_entry_depths():
     entries = [
         CbsEntry(code="2", id=1),

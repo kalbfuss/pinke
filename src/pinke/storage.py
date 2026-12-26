@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     create_engine,
+    func,
     inspect,
     select,
     update,
@@ -99,6 +100,7 @@ class CbsEntryRow(Base):
     code = Column(String, nullable=False)
     description = Column(String, nullable=False, server_default="", default="")
     parent_id = Column(Integer, ForeignKey("cbs_entries.id"), nullable=True)
+    position = Column(Integer, nullable=True)
     template = relationship("CbsTemplateRow", back_populates="entries")
 
 
@@ -114,6 +116,7 @@ class Storage:
         self._closed = False
         self._sync_builtin_template()
         self._backfill_project_templates()
+        self._backfill_positions()
 
     def _migrate(self) -> None:
         """Add columns missing from older database versions (additive, via Alembic ops)."""
@@ -171,6 +174,53 @@ class Storage:
         for row in rows:
             row.cbs_template_id = builtin_id
         self._session.commit()
+
+    def _next_position(self, template_id: int) -> int:
+        """Next free position at the end of a template's entry order."""
+        current = self._session.execute(
+            select(func.max(CbsEntryRow.position)).where(
+                CbsEntryRow.template_id == template_id
+            )
+        ).scalar_one_or_none()
+        return (current if current is not None else -1) + 1
+
+    def _backfill_positions(self) -> None:
+        """Assign positions to entries that have none, keeping the current order.
+
+        Entries without a position sort after the positioned ones (by code), so
+        backfilling appends them in code order after the current maximum. Runs
+        on every startup but only touches rows with a NULL position, so user
+        reordering is preserved.
+        """
+        changed = False
+        for template in self._session.execute(select(CbsTemplateRow)).scalars():
+            missing = self._session.execute(
+                select(func.count(CbsEntryRow.id))
+                .where(CbsEntryRow.template_id == template.id)
+                .where(CbsEntryRow.position.is_(None))
+            ).scalar_one()
+            if not missing:
+                continue
+            entries = [self._to_entry(e) for e in template.entries]
+            next_pos = max(
+                (e.position for e in entries if e.position is not None), default=-1
+            ) + 1
+            for entry in sort_entries_tree(entries):
+                if entry.position is None:
+                    self._session.get(CbsEntryRow, entry.id).position = next_pos
+                    next_pos += 1
+                    changed = True
+        if changed:
+            self._session.commit()
+
+    def _renumber_positions(self, template_id: int) -> None:
+        """Assign dense positions 0..n-1 in tree order after a structural change."""
+        rows = self._session.execute(
+            select(CbsEntryRow).where(CbsEntryRow.template_id == template_id)
+        ).scalars()
+        entries = [self._to_entry(row) for row in rows]
+        for position, entry in enumerate(sort_entries_tree(entries)):
+            self._session.get(CbsEntryRow, entry.id).position = position
 
     def _builtin_template_id(self) -> int:
         row = self._session.execute(
@@ -370,6 +420,7 @@ class Storage:
             code=code,
             description=(description or "").strip(),
             parent_id=parent_id,
+            position=self._next_position(template_id),
         )
         self._session.add(row)
         try:
@@ -427,6 +478,87 @@ class Storage:
         ).scalars()
         return sort_entries_tree([self._to_entry(row) for row in rows])
 
+    def _siblings_in_tree_order(self, entry_id: int) -> tuple[CbsEntryRow, list[CbsEntry]]:
+        """The entry row and its siblings (same parent) in tree order."""
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            raise ValidationError("entry does not exist")
+        siblings = [
+            e
+            for e in self.entries_for_template(row.template_id)
+            if e.parent_id == row.parent_id
+        ]
+        return row, siblings
+
+    def move_entry(self, entry_id: int, direction: int) -> CbsEntry | None:
+        """Move an entry up (-1) or down (+1) among its siblings.
+
+        No-op at the edges of the sibling group; the new order is persisted.
+        """
+        self._require_open()
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            return None
+        _row, siblings = self._siblings_in_tree_order(entry_id)
+        ids = [e.id for e in siblings]
+        target = ids.index(entry_id) + (1 if direction > 0 else -1)
+        if target < 0 or target >= len(ids):
+            return self._to_entry(row)
+        other = self._session.get(CbsEntryRow, ids[target])
+        row.position, other.position = other.position, row.position
+        self._session.commit()
+        return self._to_entry(row)
+
+    def indent_entry(self, entry_id: int) -> CbsEntry | None:
+        """Indent an entry: it becomes the last child of its previous sibling.
+
+        No-op when the entry is the first of its sibling group.
+        """
+        self._require_open()
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            return None
+        _row, siblings = self._siblings_in_tree_order(entry_id)
+        index = [e.id for e in siblings].index(entry_id)
+        if index == 0:
+            return self._to_entry(row)
+        previous = siblings[index - 1]
+        template = self._to_template(row.template)
+        row.parent_id = require_entry_parent(previous.id, template, self_id=entry_id)
+        entries = self.entries_for_template(row.template_id)
+        child_positions = [
+            e.position
+            for e in entries
+            if e.parent_id == previous.id and e.position is not None
+        ]
+        row.position = (
+            max(child_positions) + 1 if child_positions else (previous.position or 0) + 1
+        )
+        self._session.commit()
+        self._renumber_positions(row.template_id)
+        self._session.commit()
+        return self._to_entry(row)
+
+    def outdent_entry(self, entry_id: int) -> CbsEntry | None:
+        """Outdent an entry: it becomes a sibling directly after its former parent.
+
+        No-op for top-level entries.
+        """
+        self._require_open()
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            return None
+        if row.parent_id is None:
+            return self._to_entry(row)
+        parent = self._session.get(CbsEntryRow, row.parent_id)
+        template = self._to_template(row.template)
+        row.parent_id = require_entry_parent(parent.parent_id, template, self_id=entry_id)
+        row.position = (parent.position or 0) + 1
+        self._session.commit()
+        self._renumber_positions(row.template_id)
+        self._session.commit()
+        return self._to_entry(row)
+
     # -- conversions -----------------------------------------------------
 
     def _to_template(self, row: CbsTemplateRow) -> CbsTemplate:
@@ -445,6 +577,7 @@ class Storage:
             code=row.code,
             description=row.description,
             parent_id=row.parent_id,
+            position=row.position,
         )
 
     def _to_line_item(self, row: LineItemRow) -> LineItem:

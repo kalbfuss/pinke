@@ -118,6 +118,8 @@ def test_builtin_template_seeded_with_full_bkp_hierarchy(storage):
     assert codes.index("21") < codes.index("211") < codes.index("211.0")
     roots = [e.code for e in entries if e.parent_id is None]
     assert roots == ["0", "1", "2", "3", "4", "5", "9"]
+    # fresh seed got dense positions in tree order
+    assert [e.position for e in entries] == list(range(917))
 
 
 def test_builtin_template_sync_keeps_user_entries(storage):
@@ -174,6 +176,126 @@ def test_delete_parent_promotes_children_to_top_level(storage):
     entries = {e.code: e for e in storage.entries_for_template(t.id)}
     assert entries["A1.1"].parent_id is None
     assert grandchild.id is not None
+
+
+def test_move_entry_up_down_and_edge_noops(storage):
+    t = storage.create_template("T")
+    a = storage.add_entry(t.id, "A")
+    b = storage.add_entry(t.id, "B")
+    c = storage.add_entry(t.id, "C")
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A", "B", "C"]
+    storage.move_entry(b.id, -1)
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["B", "A", "C"]
+    storage.move_entry(b.id, 1)
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A", "B", "C"]
+    storage.move_entry(c.id, 1)  # last down: no-op
+    storage.move_entry(a.id, -1)  # first up: no-op
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A", "B", "C"]
+    assert storage.move_entry(9999, 1) is None
+
+
+def test_move_entry_only_within_sibling_group(storage):
+    t = storage.create_template("T")
+    root = storage.add_entry(t.id, "R")
+    storage.add_entry(t.id, "A", parent_id=root.id)
+    storage.add_entry(t.id, "B", parent_id=root.id)
+    top = storage.add_entry(t.id, "T")
+    storage.move_entry(top.id, -1)  # T swaps with R among the roots
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["T", "R", "A", "B"]
+    b = [e for e in storage.entries_for_template(t.id) if e.code == "B"][0]
+    storage.move_entry(b.id, -1)  # B up within the children of R only
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["T", "R", "B", "A"]
+
+
+def test_indent_entry_becomes_last_child_of_previous_sibling(storage):
+    t = storage.create_template("T")
+    root = storage.add_entry(t.id, "R")
+    storage.add_entry(t.id, "X", parent_id=root.id)
+    storage.add_entry(t.id, "Y", parent_id=root.id)
+    z = storage.add_entry(t.id, "Z")
+    storage.indent_entry(z.id)  # Z becomes last child of R
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["Z"].parent_id == entries["R"].id
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["R", "X", "Y", "Z"]
+    first = storage.entries_for_template(t.id)[0]
+    storage.indent_entry(first.id)  # first sibling: no-op
+    assert storage.entries_for_template(t.id)[0].code == "R"
+    assert storage.indent_entry(9999) is None
+
+
+def test_outdent_entry_moves_up_after_former_parent(storage):
+    t = storage.create_template("T")
+    a = storage.add_entry(t.id, "A")
+    b = storage.add_entry(t.id, "B", parent_id=a.id)
+    c = storage.add_entry(t.id, "C")
+    storage.outdent_entry(b.id)  # B to top level, directly after A
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["B"].parent_id is None
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["A", "B", "C"]
+    storage.outdent_entry(a.id)  # top level: no-op
+    assert storage.entries_for_template(t.id)[0].parent_id is None
+    assert storage.outdent_entry(9999) is None
+
+
+def test_add_entry_appends_at_end_of_sibling_group(storage):
+    t = storage.create_template("T")
+    root = storage.add_entry(t.id, "R")
+    storage.add_entry(t.id, "A", parent_id=root.id)
+    storage.add_entry(t.id, "B", parent_id=root.id)
+    storage.add_entry(t.id, "Z")  # top level: appended after R
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["R", "A", "B", "Z"]
+
+
+def test_reorder_and_relevel_persist_across_reopen(tmp_path):
+    db = tmp_path / "reorder.db"
+    s1 = Storage(db)
+    t = s1.create_template("T")
+    a = s1.add_entry(t.id, "A")
+    b = s1.add_entry(t.id, "B")
+    s1.move_entry(b.id, -1)  # order: B, A
+    s1.indent_entry(a.id)    # A becomes child of B
+    s1.close()
+
+    s2 = Storage(db)
+    try:
+        entries = s2.entries_for_template(t.id)
+        assert [e.code for e in entries] == ["B", "A"]
+        assert [e.position for e in entries] == [0, 1]
+        by_code = {e.code: e for e in entries}
+        assert by_code["A"].parent_id == by_code["B"].id
+    finally:
+        s2.close()
+
+
+def test_migration_backfills_positions_in_current_order(tmp_path):
+    """A pre-position database gets dense positions in code-tree order."""
+    import sqlite3
+
+    db = tmp_path / "old_pos.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
+        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES cbs_entries (id),"
+        " UNIQUE (template_id, code));"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('T', 0);"
+        "INSERT INTO cbs_entries (template_id, code, description) VALUES"
+        " (1, 'B', ''), (1, 'A', ''), (1, 'C', '');"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        t = [t for t in s.list_templates() if t.name == "T"][0]
+        entries = s.entries_for_template(t.id)
+        assert [e.code for e in entries] == ["A", "B", "C"]
+        assert [e.position for e in entries] == [0, 1, 2]
+    finally:
+        s.close()
 
 
 def test_migration_from_pre_hierarchy_database(tmp_path):

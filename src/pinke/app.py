@@ -22,6 +22,7 @@ from pinke.validation import ValidationError, parse_number
 
 DB_FILENAME = "pinke.db"
 ERROR_COLOR = (1, 0.3, 0.3, 1)
+SELECTED_COLOR = (0.35, 0.55, 0.85, 1)
 TOP_LEVEL_LABEL = "top level"
 INDENT_WIDTH = 16
 
@@ -31,11 +32,15 @@ def entry_label(entry) -> str:
     return f"{entry.code} — {entry.description}" if entry.description else entry.code
 
 
-def left_aligned_label(text: str) -> Label:
-    """A label whose text is left-aligned (halign only applies with text_size)."""
-    label = Label(text=text, halign="left")
-    label.bind(width=lambda inst, w: setattr(inst, "text_size", (w, None)))
-    return label
+def left_aligned_button(text: str, on_release) -> Button:
+    """A full-width, left-aligned button used as a selectable list row.
+
+    halign only takes effect when text_size is bound, so bind it to the width.
+    """
+    btn = Button(text=text, halign="left")
+    btn.bind(width=lambda inst, w: setattr(inst, "text_size", (w, None)))
+    btn.bind(on_release=on_release)
+    return btn
 
 
 class ProjectListScreen(Screen):
@@ -275,11 +280,12 @@ class ProjectDetailScreen(Screen):
 
 
 class CbsManagerScreen(Screen):
-    """Manages CBS templates (Kostenstrukturplan): list, create, delete."""
+    """Template overview: select a Kostenstrukturplan, then act via single buttons."""
 
     def __init__(self, storage: Storage, **kwargs) -> None:
         super().__init__(**kwargs)
         self.storage = storage
+        self._selected_id: int | None = None
 
         self.back_button = Button(text="Back", size_hint_x=None, width=90, size_hint_y=None, height=40)
         self.back_button.bind(on_release=lambda *_: self.go_back())
@@ -294,13 +300,22 @@ class CbsManagerScreen(Screen):
         self.scroll.add_widget(self.list_box)
 
         self.name_input = TextInput(hint_text="Template name", multiline=False, size_hint_y=None, height=40)
-        self.add_button = Button(text="Add", size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.add_button.bind(on_release=lambda *_: self.add_template())
+        self.new_button = Button(text="New", size_hint_x=None, width=60, size_hint_y=None, height=40)
+        self.new_button.bind(on_release=lambda *_: self.new_template())
+        self.rename_button = Button(text="Rename", size_hint_x=None, width=70, size_hint_y=None, height=40)
+        self.rename_button.bind(on_release=lambda *_: self.rename_selected())
+        self.open_button = Button(text="Open", size_hint_x=None, width=60, size_hint_y=None, height=40)
+        self.open_button.bind(on_release=lambda *_: self.open_selected())
+        self.delete_button = Button(text="Delete", size_hint_x=None, width=70, size_hint_y=None, height=40)
+        self.delete_button.bind(on_release=lambda *_: self.delete_selected())
         self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         bottom = BoxLayout(size_hint_y=None, height=40, spacing=8)
         bottom.add_widget(self.name_input)
-        bottom.add_widget(self.add_button)
+        bottom.add_widget(self.new_button)
+        bottom.add_widget(self.rename_button)
+        bottom.add_widget(self.open_button)
+        bottom.add_widget(self.delete_button)
 
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
         root.add_widget(header)
@@ -312,37 +327,77 @@ class CbsManagerScreen(Screen):
     def refresh(self) -> None:
         self.list_box.clear_widgets()
         for template in self.storage.list_templates():
-            row = BoxLayout(size_hint_y=None, height=40, spacing=8)
-            open_btn = Button(text=template.name + (" (built-in)" if template.is_builtin else ""))
-            open_btn.bind(
-                on_release=lambda *_args, t=template: self.open_template(t)
+            btn = left_aligned_button(
+                template.name + (" (built-in)" if template.is_builtin else ""),
+                lambda *_args, t=template: self.select_template(t),
             )
-            delete_btn = Button(text="Delete", size_hint_x=None, width=90)
-            delete_btn.bind(
-                on_release=lambda *_args, t=template: self.delete_template(t)
-            )
-            row.add_widget(open_btn)
-            row.add_widget(delete_btn)
-            self.list_box.add_widget(row)
+            btn.size_hint_y = None
+            btn.height = 40
+            if template.id == self._selected_id:
+                btn.background_color = SELECTED_COLOR
+            self.list_box.add_widget(btn)
 
-    def add_template(self) -> None:
+    def select_template(self, template) -> None:
+        """Select a template row and show its name in the input."""
+        self._selected_id = template.id
+        self.name_input.text = template.name
+        self.error_label.text = ""
+        self.refresh()
+
+    def _selected_template(self):
+        if self._selected_id is None:
+            return None
+        return self.storage.get_template(self._selected_id)
+
+    def new_template(self) -> None:
         try:
-            self.storage.create_template(self.name_input.text)
+            template = self.storage.create_template(self.name_input.text)
         except ValidationError as exc:
             self.error_label.text = str(exc)
             return
         self.name_input.text = ""
         self.error_label.text = ""
+        self._selected_id = template.id
         self.refresh()
 
-    def delete_template(self, template) -> None:
+    def rename_selected(self) -> None:
+        template = self._selected_template()
+        if template is None:
+            self.error_label.text = "select a template first"
+            return
+        try:
+            updated = self.storage.rename_template(template.id, self.name_input.text)
+        except ValidationError as exc:
+            self.error_label.text = str(exc)
+            return
+        if updated is None:
+            return
+        self._selected_id = updated.id
+        self.name_input.text = updated.name
+        self.error_label.text = ""
+        self.refresh()
+
+    def delete_selected(self) -> None:
+        template = self._selected_template()
+        if template is None:
+            self.error_label.text = "select a template first"
+            return
         try:
             self.storage.delete_template(template.id)
         except ValidationError as exc:
             self.error_label.text = str(exc)
             return
+        self._selected_id = None
+        self.name_input.text = ""
         self.error_label.text = ""
         self.refresh()
+
+    def open_selected(self) -> None:
+        template = self._selected_template()
+        if template is None:
+            self.error_label.text = "select a template first"
+            return
+        self.open_template(template)
 
     def open_template(self, template) -> None:
         manager = self.manager
@@ -361,12 +416,18 @@ class CbsManagerScreen(Screen):
 
 
 class CbsEntriesScreen(Screen):
-    """Edits the entries (code + description) of one CBS template."""
+    """Selection-based editor for the entries of one CBS template.
+
+    Click an entry row to select it; its details appear in the form below the
+    list, and the single action buttons (Add, Save, Up, Down, In, Out, Delete)
+    apply to the selection.
+    """
 
     def __init__(self, storage: Storage, **kwargs) -> None:
         super().__init__(**kwargs)
         self.storage = storage
         self.template = None
+        self._selected_id: int | None = None
         self._parent_ids: list[int | None] = [None]
 
         self.back_button = Button(text="Back", size_hint_x=None, width=90, size_hint_y=None, height=40)
@@ -381,38 +442,50 @@ class CbsEntriesScreen(Screen):
         self.scroll = ScrollView()
         self.scroll.add_widget(self.list_box)
 
-        self.rename_input = TextInput(hint_text="Template name", multiline=False, size_hint_y=None, height=40)
-        self.rename_button = Button(text="Rename", size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.rename_button.bind(on_release=lambda *_: self.rename_template())
-        rename_row = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        rename_row.add_widget(self.rename_input)
-        rename_row.add_widget(self.rename_button)
-
+        # detail form below the list: shows the selected entry (blank for a new one)
         self.code_input = TextInput(hint_text="Code", multiline=False, size_hint_x=None, width=80, size_hint_y=None, height=40)
         self.desc_input = TextInput(hint_text="Description", multiline=False, size_hint_y=None, height=40)
         self.parent_spinner = Spinner(text=TOP_LEVEL_LABEL, size_hint_x=None, width=170, size_hint_y=None, height=40)
-        self.add_button = Button(text="Add entry", size_hint_x=None, width=100, size_hint_y=None, height=40)
+        form = BoxLayout(size_hint_y=None, height=40, spacing=8)
+        form.add_widget(self.code_input)
+        form.add_widget(self.desc_input)
+        form.add_widget(self.parent_spinner)
+
+        self.add_button = Button(text="Add", size_hint_x=None, width=60, size_hint_y=None, height=40)
         self.add_button.bind(on_release=lambda *_: self.add_entry())
-        inputs = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        inputs.add_widget(self.code_input)
-        inputs.add_widget(self.desc_input)
-        inputs.add_widget(self.parent_spinner)
-        inputs.add_widget(self.add_button)
+        self.save_button = Button(text="Save", size_hint_x=None, width=60, size_hint_y=None, height=40)
+        self.save_button.bind(on_release=lambda *_: self.save_entry())
+        self.up_button = Button(text="Up", size_hint_x=None, width=45, size_hint_y=None, height=40)
+        self.up_button.bind(on_release=lambda *_: self.move_selected(-1))
+        self.down_button = Button(text="Down", size_hint_x=None, width=55, size_hint_y=None, height=40)
+        self.down_button.bind(on_release=lambda *_: self.move_selected(1))
+        self.in_button = Button(text="In", size_hint_x=None, width=40, size_hint_y=None, height=40)
+        self.in_button.bind(on_release=lambda *_: self.indent_selected())
+        self.out_button = Button(text="Out", size_hint_x=None, width=45, size_hint_y=None, height=40)
+        self.out_button.bind(on_release=lambda *_: self.outdent_selected())
+        self.delete_button = Button(text="Delete", size_hint_x=None, width=65, size_hint_y=None, height=40)
+        self.delete_button.bind(on_release=lambda *_: self.delete_selected())
+        actions = BoxLayout(size_hint_y=None, height=40, spacing=8)
+        for btn in (
+            self.add_button, self.save_button, self.up_button, self.down_button,
+            self.in_button, self.out_button, self.delete_button,
+        ):
+            actions.add_widget(btn)
 
         self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
         root.add_widget(header)
         root.add_widget(self.scroll)
-        root.add_widget(rename_row)
         root.add_widget(self.error_label)
-        root.add_widget(inputs)
+        root.add_widget(form)
+        root.add_widget(actions)
         self.add_widget(root)
 
     def open_template(self, template) -> None:
         self.template = template
+        self._selected_id = None
         self.title_label.text = template.name
-        self.rename_input.text = template.name
         self.error_label.text = ""
         self.refresh()
 
@@ -431,17 +504,62 @@ class CbsEntriesScreen(Screen):
         ]
         if self.parent_spinner.text not in self.parent_spinner.values:
             self.parent_spinner.text = TOP_LEVEL_LABEL
+        if self._selected_id not in {entry.id for entry in entries}:
+            self._selected_id = None
+            self.clear_form()
         self.list_box.clear_widgets()
         for entry in entries:
             depth = depths.get(entry.id, 0)
-            row = BoxLayout(size_hint_y=None, height=40, spacing=8)
+            row = BoxLayout(size_hint_y=None, height=40, spacing=4)
             if depth:
                 row.add_widget(Widget(size_hint_x=None, width=depth * INDENT_WIDTH))
-            row.add_widget(left_aligned_label(entry_label(entry)))
-            delete_btn = Button(text="Delete", size_hint_x=None, width=90)
-            delete_btn.bind(on_release=lambda *_args, e=entry: self.delete_entry(e))
-            row.add_widget(delete_btn)
+            btn = left_aligned_button(
+                entry_label(entry), lambda *_a, e=entry: self.select_entry(e)
+            )
+            if entry.id == self._selected_id:
+                btn.background_color = SELECTED_COLOR
+            row.add_widget(btn)
             self.list_box.add_widget(row)
+
+    def select_entry(self, entry) -> None:
+        """Select an entry row and show its details in the form below the list."""
+        self._selected_id = entry.id
+        self._fill_form(entry)
+        self.error_label.text = ""
+        self.refresh()
+
+    def _selected_entry(self):
+        if self._selected_id is None or self.template is None:
+            return None
+        for entry in self.storage.entries_for_template(self.template.id):
+            if entry.id == self._selected_id:
+                return entry
+        return None
+
+    def _require_selection(self):
+        entry = self._selected_entry()
+        if entry is None:
+            self.error_label.text = "select an entry first"
+        return entry
+
+    def _fill_form(self, entry) -> None:
+        """Load an entry's code, description, and parent into the detail form."""
+        self.code_input.text = entry.code
+        self.desc_input.text = entry.description
+        parent_label = TOP_LEVEL_LABEL
+        if entry.parent_id is not None:
+            for candidate in self.storage.entries_for_template(self.template.id):
+                if candidate.id == entry.parent_id:
+                    parent_label = entry_label(candidate)
+                    break
+        if parent_label in self.parent_spinner.values:
+            self.parent_spinner.text = parent_label
+
+    def clear_form(self) -> None:
+        self.code_input.text = ""
+        self.desc_input.text = ""
+        if TOP_LEVEL_LABEL in self.parent_spinner.values:
+            self.parent_spinner.text = TOP_LEVEL_LABEL
 
     def selected_parent_id(self) -> int | None:
         values = list(self.parent_spinner.values)
@@ -450,10 +568,11 @@ class CbsEntriesScreen(Screen):
         return None
 
     def add_entry(self) -> None:
+        """Insert a new entry from the detail form, then select it."""
         if self.template is None:
             return
         try:
-            self.storage.add_entry(
+            entry = self.storage.add_entry(
                 self.template.id,
                 self.code_input.text,
                 self.desc_input.text,
@@ -462,23 +581,60 @@ class CbsEntriesScreen(Screen):
         except ValidationError as exc:
             self.error_label.text = str(exc)
             return
-        self.code_input.text = ""
-        self.desc_input.text = ""
+        self.error_label.text = ""
+        self._selected_id = entry.id
+        self.refresh()
+        self._fill_form(entry)
+
+    def save_entry(self) -> None:
+        """Apply the detail form to the selected entry."""
+        entry = self._require_selection()
+        if entry is None:
+            return
+        try:
+            updated = self.storage.update_entry(
+                entry.id,
+                self.code_input.text,
+                self.desc_input.text,
+                self.selected_parent_id(),
+            )
+        except ValidationError as exc:
+            self.error_label.text = str(exc)
+            return
+        self.error_label.text = ""
+        self._selected_id = updated.id
+        self.refresh()
+
+    def move_selected(self, direction: int) -> None:
+        entry = self._require_selection()
+        if entry is None:
+            return
+        self.storage.move_entry(entry.id, direction)
         self.error_label.text = ""
         self.refresh()
 
-    def delete_entry(self, entry) -> None:
+    def indent_selected(self) -> None:
+        entry = self._require_selection()
+        if entry is None:
+            return
+        self.storage.indent_entry(entry.id)
+        self.error_label.text = ""
+        self.refresh()
+
+    def outdent_selected(self) -> None:
+        entry = self._require_selection()
+        if entry is None:
+            return
+        self.storage.outdent_entry(entry.id)
+        self.error_label.text = ""
+        self.refresh()
+
+    def delete_selected(self) -> None:
+        entry = self._require_selection()
+        if entry is None:
+            return
         self.storage.delete_entry(entry.id)
-        self.error_label.text = ""
-        self.refresh()
-
-    def rename_template(self) -> None:
-        if self.template is None:
-            return
-        updated = self.storage.rename_template(self.template.id, self.rename_input.text)
-        if updated is None:
-            return
-        self.template = updated
+        self._selected_id = None
         self.error_label.text = ""
         self.refresh()
 

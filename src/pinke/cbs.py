@@ -17,12 +17,14 @@ class CbsEntry:
     """One position of a CBS template: a code with an optional description.
 
     ``parent_id`` references another entry of the same template; ``None``
-    marks a top-level entry.
+    marks a top-level entry. ``position`` is the explicit order among the
+    siblings (entries with the same parent); ``None`` falls back to code order.
     """
 
     code: str
     description: str = ""
     parent_id: int | None = None
+    position: int | None = None
     id: int | None = None
     template_id: int | None = None
 
@@ -56,9 +58,10 @@ def _key(entry: CbsEntry) -> int:
 def sort_entries_tree(entries: list[CbsEntry]) -> list[CbsEntry]:
     """Order entries depth-first: each parent directly before its children.
 
-    Siblings are ordered by code, then id. Entries whose parent is missing
-    from the list are treated as top-level; cycles (prevented by validation)
-    are broken defensively.
+    Siblings are ordered by explicit position when set, otherwise by code, then
+    id (unpositioned entries sort after positioned ones). Entries whose
+    parent is missing from the list are treated as top-level; cycles
+    (prevented by validation) are broken defensively.
     """
     known = {_key(entry) for entry in entries}
     children: dict[int, list[CbsEntry]] = {}
@@ -68,7 +71,10 @@ def sort_entries_tree(entries: list[CbsEntry]) -> list[CbsEntry]:
             children.setdefault(entry.parent_id, []).append(entry)
         else:
             roots.append(entry)
-    sibling_key = lambda entry: (entry.code, entry.id or 0)
+
+    def sibling_key(entry: CbsEntry) -> tuple:
+        position = entry.position if entry.position is not None else float("inf")
+        return (position, entry.code, entry.id or 0)
     roots.sort(key=sibling_key)
     for group in children.values():
         group.sort(key=sibling_key)
