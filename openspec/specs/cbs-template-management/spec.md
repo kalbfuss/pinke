@@ -96,15 +96,15 @@ The system SHALL allow inserting a new entry via a single Add button below the e
 - **THEN** the entry appears at the chosen position among the top-level entries
 
 ### Requirement: Each action button appears only once and applies to the selection
-The system SHALL show every action button exactly once per CBS view — New, Rename, Open, Delete in the template overview and Add, Save, Up, Down, In, Out, Delete in the entry view — in the view's toolbar, each applying to the currently selected row; no per-row action buttons SHALL be shown. The details of the selected entry SHALL be displayed in the form below the entry list.
+The system SHALL show every action exactly once per CBS view — New, Rename, Open, Delete in the template overview tab and Add, Save, Up, Down, In, Out, Delete in a CBS editor tab — as icon actions with tooltips in the toolbar of the active tab, each applying to the currently selected row; no per-row action buttons SHALL be shown. The details of the selected entry SHALL be displayed in the form below the entry list. The former Back actions are removed because tab switching replaces them.
 
 #### Scenario: Entry view buttons
-- **WHEN** the entry view of a template is displayed
-- **THEN** the buttons Add, Save, Up, Down, In, Out, Delete each appear exactly once and act on the selected entry row
+- **WHEN** the entry view of a template is displayed in its tab
+- **THEN** the actions Add, Save, Up, Down, In, Out, Delete each appear exactly once as toolbar icons and act on the selected entry row
 
 #### Scenario: Template overview buttons
-- **WHEN** the template overview is displayed
-- **THEN** the buttons New, Rename, Open, Delete each appear exactly once and act on the selected template row, and the name input for new/rename is part of this overview
+- **WHEN** the template overview tab is displayed
+- **THEN** the actions New, Rename, Open, Delete each appear exactly once as toolbar icons and act on the selected template row, and the name input for new/rename is part of this overview
 
 #### Scenario: Details of the selected entry below the list
 - **WHEN** the user selects an entry row in the entry view
@@ -134,3 +134,10 @@ The system SHALL synchronize the built-in SIA BKP template with the bundled seed
 #### Scenario: Upgrading an existing database
 - **WHEN** the application starts with a database whose built-in template contains only some of the BKP entries
 - **THEN** the missing BKP entries are added with their parent links, the seed entries show the official titles, and user-added entries of the built-in template remain
+
+### Requirement: Open a CBS template by double-click
+The system SHALL open the entry editor of a CBS template in its own tab when the user double-clicks the template's row in the template table, focusing the existing tab if that template is already open.
+
+#### Scenario: Double-clicking a template row
+- **WHEN** the user double-clicks a template row in the CBS overview table
+- **THEN** the template's entry editor is shown in its own tab (or the existing tab is focused)
