@@ -474,19 +474,25 @@ def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
     assert table_row(detail.items_table, 0)[1] == "edited"
 
 
-def test_tables_stretch_to_full_width(window):
-    """Every table stretches its columns over the available width."""
+def test_tables_stretch_to_full_width(window, qapp):
+    """Every table fills the available width once its tab has been active."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.open_cbs_overview()
-    for table in (
-        window.overview.table,
-        detail.items_table,
-        window.cbs_overview.templates_table,
+    window.show()
+    for screen, table in (
+        (window.overview, window.overview.table),
+        (detail, detail.items_table),
+        (window.cbs_overview, window.cbs_overview.templates_table),
     ):
+        window.tabs.setCurrentWidget(screen)
+        for _ in range(3):
+            qapp.processEvents()
         header = table.horizontalHeader()
         for column in range(table.columnCount()):
-            assert header.sectionResizeMode(column) == QHeaderView.Stretch
+            assert header.sectionResizeMode(column) == QHeaderView.Interactive
+        total = sum(header.sectionSize(c) for c in range(table.columnCount()))
+        assert abs(total - header.width()) <= 2
 
 
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
@@ -1323,7 +1329,8 @@ def test_column_widths_become_interactive_after_first_layout(window, qapp):
     qapp.processEvents()
     header = window.overview.table.horizontalHeader()
     assert header.sectionResizeMode(0) == QHeaderView.Interactive
-    assert header.stretchLastSection()
+    # the automatic layout (not Qt's stretchLastSection) fills the view width
+    assert not header.stretchLastSection()
     total = sum(header.sectionSize(c) for c in range(header.count()))
     assert abs(total - header.width()) <= 2
 
@@ -1373,3 +1380,68 @@ def test_invalid_saved_column_widths_are_ignored(tmp_path, qtbot, qapp):
     header = win.overview.table.horizontalHeader()
     assert header.sectionResizeMode(0) == QHeaderView.Interactive
     assert header.sectionSize(0) > 100
+
+
+def test_column_drag_clamps_at_content_minimum(window, qapp):
+    """Dragging a column far narrower stops at its content-based minimum."""
+    project = make_project(window, "Ein sehr langer Projektname der breit ist")
+    window.overview.refresh()
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = window.overview.table.horizontalHeader()
+    header.resizeSection(0, 10)  # drag far below any content width
+    qapp.processEvents()
+    expected = window.overview.table.fontMetrics().horizontalAdvance(project.name)
+    assert header.sectionSize(0) >= expected
+
+
+def test_widening_column_absorbs_then_overflows(window, qapp):
+    """Widening lets the last column yield space, then overflows past the edge."""
+    make_project(window, "Demo")
+    window.overview.refresh()
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    table = window.overview.table
+    header = table.horizontalHeader()
+    last = header.count() - 1
+    original_last = header.sectionSize(last)
+
+    header.resizeSection(0, header.sectionSize(0) + 100)  # moderate widening
+    qapp.processEvents()
+    qapp.processEvents()
+    assert not table.horizontalScrollBar().isVisible()
+    assert header.sectionSize(last) < original_last  # last column yielded space
+    total = sum(header.sectionSize(c) for c in range(header.count()))
+    assert abs(total - header.width()) <= 2  # still fills the width
+
+    header.resizeSection(0, header.width() + 500)  # widen far past the minimum
+    qapp.processEvents()
+    qapp.processEvents()
+    qapp.processEvents()
+    assert table.horizontalScrollBar().isVisible()  # overflow, not undershoot
+    total = sum(header.sectionSize(c) for c in range(header.count()))
+    assert total > header.width()
+
+
+def test_column_minimums_follow_content(window, qapp):
+    """Content changes invalidate the cached minimums."""
+    make_project(window, "kurz")
+    window.overview.refresh()
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = window.overview.table.horizontalHeader()
+    header.resizeSection(0, 10)
+    qapp.processEvents()
+    narrow_minimum = header.sectionSize(0)
+
+    make_project(window, "X" * 80)
+    window.overview.refresh()
+    qapp.processEvents()
+    qapp.processEvents()
+    qapp.processEvents()
+    header.resizeSection(0, 10)
+    qapp.processEvents()
+    assert header.sectionSize(0) > narrow_minimum

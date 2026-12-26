@@ -201,18 +201,25 @@ def make_error_label() -> QLabel:
 
 
 class ColumnWidths(QObject):
-    """User-resizable, persisted column widths for one table.
+    """User-resizable, persisted column widths with content-based minimums.
 
-    Without saved widths the header keeps the stretch mode, so a fresh
-    table looks exactly as before; on the header's first layout resize the
-    current sizes are captured and the header switches to interactive mode
-    with a stretched last section. Saved widths (QSettings key
-    ``columns/<key>``) are applied at construction, and every user resize
-    is persisted at once. Only the non-last columns are persisted: the
-    last column absorbs the remaining space, so its width is derived and
-    window resizes cannot clobber the saved values. Column widths are UI
-    state, not data — they are not part of undo/redo.
+    Every column has a minimum width derived from its content (translated
+    header label and cell texts, measured with the table's font metrics).
+    Dragging a boundary never narrows a column below its minimum, and the
+    automatic layout lets the last column absorb or yield space — but never
+    below its minimum either: when space runs out, the columns overflow past
+    the window edge and the table's horizontal scrollbar appears instead.
+
+    Without saved widths the header starts in stretch mode; on the first
+    header resize the stretch sizes are captured (clamped at the content
+    minimums) and the header switches to interactive mode. Saved widths
+    (QSettings key ``columns/<key>``, non-last columns only) are applied at
+    construction as saved. Minimums are cached and invalidated by model and
+    header data changes. Column widths are UI state, not data — they are not
+    part of undo/redo.
     """
+
+    CELL_PADDING = 12  # pixels around the measured text width
 
     def __init__(self, table: QTableWidget, settings: QSettings, key: str) -> None:
         super().__init__(table)
@@ -221,14 +228,26 @@ class ColumnWidths(QObject):
         self.key = key
         self._header = table.horizontalHeader()
         self._applying = False
-        self._capture_generation = 0
+        self._captured = False
+        self._capture_requested = False
+        self._minimums: list[int] | None = None
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.timeout.connect(self._run_scheduled_layout)
         self._header.sectionResized.connect(self._on_section_resized)
+        model = table.model()
+        model.dataChanged.connect(self._invalidate_minimums)
+        model.rowsInserted.connect(self._invalidate_minimums)
+        model.rowsRemoved.connect(self._invalidate_minimums)
+        model.modelReset.connect(self._invalidate_minimums)
+        model.headerDataChanged.connect(self._invalidate_minimums)
+        self._header.installEventFilter(self)
         saved = self._saved_widths()
         if saved is not None:
+            self._captured = True
             self._switch_and_apply(saved)
         else:
             self._header.setSectionResizeMode(QHeaderView.Stretch)
-            self._header.installEventFilter(self)
 
     def _settings_key(self) -> str:
         """The QSettings key of this table's persisted widths."""
@@ -252,56 +271,127 @@ class ColumnWidths(QObject):
             return None
         return widths
 
-    def _use_interactive_mode(self) -> None:
-        """Switch the header to user-resizable columns, last one stretched."""
-        self._header.setSectionResizeMode(QHeaderView.Interactive)
-        self._header.setStretchLastSection(True)
-
     def _switch_and_apply(self, widths: list[int]) -> None:
-        """Switch to interactive mode and apply widths, without triggering a save."""
+        """Switch to interactive mode, apply widths, lay out — without a save."""
         self._applying = True
         try:
-            self._use_interactive_mode()
+            self._header.setSectionResizeMode(QHeaderView.Interactive)
             for column, width in enumerate(widths):
                 self._header.resizeSection(column, width)
         finally:
             self._applying = False
+        self._relayout()
+
+    # -- content-based minimum widths -----------------------------------
+
+    def _invalidate_minimums(self, *args: object) -> None:
+        """Drop the cached minimums and schedule a layout pass."""
+        self._minimums = None
+        self._schedule_layout()
+
+    def _minimum(self, column: int) -> int:
+        """The content-based minimum width of a column, computed lazily."""
+        if self._minimums is None:
+            self._minimums = self._compute_minimums()
+        return self._minimums[column]
+
+    def _compute_minimums(self) -> list[int]:
+        """Minimum widths from the translated header labels and cell texts."""
+        metrics = self.table.fontMetrics()
+        minimums = []
+        for column in range(self._header.count()):
+            label = self._header.model().headerData(
+                column, Qt.Orientation.Horizontal
+            )
+            width = metrics.horizontalAdvance(str(label)) if label else 0
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, column)
+                if item is not None:
+                    width = max(width, metrics.horizontalAdvance(item.text()))
+            minimums.append(width + self.CELL_PADDING)
+        return minimums
+
+    # -- automatic layout: the last column absorbs or yields space ------
+
+    def _relayout(self) -> None:
+        """Set the last column to absorb or yield space, never below its minimum.
+
+        target = max(content minimum, header width - sum of the other
+        columns): extra space fills the last column, widening another column
+        shrinks it down to its minimum, and beyond that the columns overflow
+        past the window edge (the table's horizontal scrollbar appears).
+        """
+        count = self._header.count()
+        if count == 0:
+            return
+        fixed = sum(self._header.sectionSize(c) for c in range(count - 1))
+        target = max(self._minimum(count - 1), self._header.width() - fixed)
+        if self._header.sectionSize(count - 1) != target:
+            self._applying = True
+            try:
+                self._header.resizeSection(count - 1, target)
+            finally:
+                self._applying = False
+
+    def _schedule_layout(self) -> None:
+        """(Re)start the debounced layout pass; the child timer dies with the table."""
+        self._layout_timer.start(0)
+
+    def _run_scheduled_layout(self) -> None:
+        """Capture the stretch sizes on the first header resize, else re-lay out.
+
+        Model changes only ever schedule a re-layout: a table that has never
+        been laid out keeps its stretch mode until its first real resize.
+        """
+        if not self._captured:
+            if not self._capture_requested:
+                return
+            self._capture_requested = False
+            self._captured = True
+            widths = [
+                max(self._header.sectionSize(column), self._minimum(column))
+                for column in range(self._header.count())
+            ]
+            self._switch_and_apply(widths)
+        else:
+            self._relayout()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Debounce the header resizes, then capture the settled stretch sizes.
+        """Request the initial capture and a layout pass on header resizes.
 
-        The first layout can resize the header several times (construction,
-        window restore, show), so each resize restarts a zero-delay capture;
-        only the last one runs, after the geometry has settled. Returns False
-        so the event continues to be processed normally.
+        Only header resizes (first show, window resizes, scrollbar changes)
+        may trigger the capture of the stretch sizes; later passes just re-run
+        the automatic layout. Returns False so events proceed normally.
         """
         if event.type() == QEvent.Type.Resize:
-            self._capture_generation += 1
-            generation = self._capture_generation
-            QTimer.singleShot(0, lambda: self._capture_defaults(generation))
+            self._capture_requested = True
+            self._schedule_layout()
         return False
 
-    def _capture_defaults(self, generation: int) -> None:
-        """Capture the settled stretch sizes and switch to interactive mode."""
-        if generation != self._capture_generation:
-            return  # a newer resize superseded this capture
-        self._header.removeEventFilter(self)
-        widths = [
-            self._header.sectionSize(column) for column in range(self._header.count())
-        ]
-        self._switch_and_apply(widths)
+    # -- user drags -------------------------------------------------------
 
     def _on_section_resized(self, column: int, old_size: int, new_size: int) -> None:
-        """Persist the widths after a user resize (unless one is being applied).
+        """Clamp at the content minimum, re-lay out, and persist the widths.
 
-        Only interactive-mode resizes of non-last columns are saved: the
-        last column merely absorbs remaining space, and stretch-mode layout
-        passes (before the capture) are not user drags.
+        Only interactive-mode resizes of non-last columns are user drags: the
+        last column is an output of the layout pass, and stretch-mode layout
+        passes (before the capture) are not user input.
         """
-        if self._applying or column == self._header.count() - 1:
+        if self._applying:
+            return
+        count = self._header.count()
+        if column == count - 1:
             return
         if self._header.sectionResizeMode(column) != QHeaderView.Interactive:
             return
+        minimum = self._minimum(column)
+        if new_size < minimum:
+            self._applying = True
+            try:
+                self._header.resizeSection(column, minimum)
+            finally:
+                self._applying = False
+        self._relayout()
         self._save()
 
     def _save(self) -> None:
@@ -311,6 +401,7 @@ class ColumnWidths(QObject):
             for column in range(self._header.count() - 1)
         ]
         self.settings.setValue(self._settings_key(), widths)
+
 
 
 def _as_bool(value) -> bool:
