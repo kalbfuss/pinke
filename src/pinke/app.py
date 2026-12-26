@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from kivy.app import App
+from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
@@ -13,18 +14,28 @@ from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
-from kivy.uix.widget import Widget
 
 from pinke.cbs import entry_depths
 from pinke.models import LineItem, Project, format_amount, line_total
 from pinke.storage import Storage
+from pinke.theme import (
+    BACKGROUND,
+    ERROR_COLOR,
+    INDENT_WIDTH,
+    SELECTED_COLOR,
+    SURFACE,
+    TEXT,
+    Table,
+    cell_button,
+    cell_label,
+    make_app_bar,
+    make_toolbar,
+    styled_button,
+)
 from pinke.validation import ValidationError, parse_number
 
 DB_FILENAME = "pinke.db"
-ERROR_COLOR = (1, 0.3, 0.3, 1)
-SELECTED_COLOR = (0.35, 0.55, 0.85, 1)
 TOP_LEVEL_LABEL = "top level"
-INDENT_WIDTH = 16
 
 
 def entry_label(entry) -> str:
@@ -32,23 +43,61 @@ def entry_label(entry) -> str:
     return f"{entry.code} — {entry.description}" if entry.description else entry.code
 
 
-def left_aligned_button(text: str, on_release) -> Button:
-    """A full-width, left-aligned button used as a selectable list row.
+def build_app_bar(screen) -> BoxLayout:
+    """App bar with the app title and the File / CBS / Help dropdown menus."""
 
-    halign only takes effect when text_size is bound, so bind it to the width.
-    """
-    btn = Button(text=text, halign="left")
-    btn.bind(width=lambda inst, w: setattr(inst, "text_size", (w, None)))
-    btn.bind(on_release=on_release)
-    return btn
+    def goto(name):
+        def _go():
+            manager = screen.manager
+            if manager is None:
+                return
+            manager.get_screen(name).refresh()
+            manager.current = name
+
+        return _go
+
+    def new_project():
+        manager = screen.manager
+        if manager is None:
+            return
+        list_screen = manager.get_screen("list")
+        list_screen.refresh()
+        manager.current = "list"
+        list_screen.name_input.focus = True
+
+    def quit_app():
+        App.get_running_app().stop()
+
+    def about():
+        popup = Popup(
+            title="About pinke",
+            content=Label(text="pinke 0.1.0\nProject cost estimation software"),
+            size_hint=(0.6, 0.4),
+        )
+        popup.open()
+
+    return make_app_bar(
+        {
+            "File": [("New project", new_project), ("Quit", quit_app)],
+            "CBS": [("CBS templates", goto("cbs"))],
+            "Help": [("About", about)],
+        }
+    )
 
 
 class ProjectListScreen(Screen):
-    """Shows all projects; lets the user create, open, and delete them."""
+    """Project list with app bar, toolbar, and the new-project form."""
 
     def __init__(self, storage: Storage, **kwargs) -> None:
         super().__init__(**kwargs)
         self.storage = storage
+        self.app_bar = build_app_bar(self)
+        self.toolbar = make_toolbar(
+            [
+                ("Add project", self.add_project, 110),
+                ("CBS templates", self.open_cbs, 130),
+            ]
+        )
 
         self.title_label = Label(text="Projects", size_hint_y=None, height=40)
         self.empty_label = Label(text="No projects yet")
@@ -59,19 +108,15 @@ class ProjectListScreen(Screen):
 
         self.name_input = TextInput(hint_text="Project name", multiline=False, size_hint_y=None, height=40)
         self.template_spinner = Spinner(text="", size_hint_x=None, width=120, size_hint_y=None, height=40)
-        self.add_button = Button(text="Add", size_hint_y=None, height=40)
-        self.add_button.bind(on_release=lambda *_: self.add_project())
-        self.cbs_button = Button(text="CBS", size_hint_x=None, width=60, size_hint_y=None, height=40)
-        self.cbs_button.bind(on_release=lambda *_: self.open_cbs())
         self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         bottom = BoxLayout(size_hint_y=None, height=40, spacing=8)
         bottom.add_widget(self.name_input)
         bottom.add_widget(self.template_spinner)
-        bottom.add_widget(self.add_button)
-        bottom.add_widget(self.cbs_button)
 
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
+        root.add_widget(self.app_bar)
+        root.add_widget(self.toolbar)
         root.add_widget(self.title_label)
         root.add_widget(self.scroll)
         root.add_widget(self.error_label)
@@ -157,45 +202,50 @@ class ProjectListScreen(Screen):
 
 
 class ProjectDetailScreen(Screen):
-    """Shows one project's line items and its computed total."""
+    """Project detail: line items in a table, the total, and the add-item form."""
 
     def __init__(self, storage: Storage, **kwargs) -> None:
         super().__init__(**kwargs)
         self.storage = storage
         self.project: Project | None = None
         self._entry_codes: list[str] = []
+        self.app_bar = build_app_bar(self)
+        self.toolbar = make_toolbar(
+            [
+                ("Back", self.go_back, 70),
+                ("Add item", self.add_line_item, 90),
+            ]
+        )
 
-        self.back_button = Button(text="Back", size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.back_button.bind(on_release=lambda *_: self.go_back())
-        self.title_label = Label(text="")
+        self.title_label = Label(text="", size_hint_y=None, height=40)
         self.template_label = Label(text="", size_hint_x=None, width=140)
         header = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        header.add_widget(self.back_button)
         header.add_widget(self.title_label)
         header.add_widget(self.template_label)
 
         self.total_label = Label(text="Total: 0.00", size_hint_y=None, height=40)
-        self.items_box = BoxLayout(orientation="vertical", size_hint_y=None)
-        self.items_box.bind(minimum_height=self.items_box.setter("height"))
+        self.items_table = Table(
+            ["CBS code", "Description", "Qty", "Unit price", "Total", ""],
+            [0.12, 1.0, 0.08, 0.10, 0.10, 0.08],
+        )
         self.scroll = ScrollView()
-        self.scroll.add_widget(self.items_box)
+        self.scroll.add_widget(self.items_table)
 
         self.desc_input = TextInput(hint_text="Description", multiline=False, size_hint_y=None, height=40)
         self.code_spinner = Spinner(text="", size_hint_x=None, width=150, size_hint_y=None, height=40)
         self.qty_input = TextInput(hint_text="Qty", multiline=False, size_hint_x=None, width=70, size_hint_y=None, height=40)
         self.price_input = TextInput(hint_text="Price", multiline=False, size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.add_button = Button(text="Add item", size_hint_x=None, width=100, size_hint_y=None, height=40)
-        self.add_button.bind(on_release=lambda *_: self.add_line_item())
         inputs = BoxLayout(size_hint_y=None, height=40, spacing=8)
         inputs.add_widget(self.desc_input)
         inputs.add_widget(self.code_spinner)
         inputs.add_widget(self.qty_input)
         inputs.add_widget(self.price_input)
-        inputs.add_widget(self.add_button)
 
         self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
+        root.add_widget(self.app_bar)
+        root.add_widget(self.toolbar)
         root.add_widget(header)
         root.add_widget(self.total_label)
         root.add_widget(self.scroll)
@@ -223,23 +273,28 @@ class ProjectDetailScreen(Screen):
         ]
         if self._entry_codes and self.code_spinner.text not in self.code_spinner.values:
             self.code_spinner.text = self.code_spinner.values[0]
-        self.items_box.clear_widgets()
+        self.items_table.clear_rows()
         for item in self.storage.line_items_for_project(self.project.id):
-            self.items_box.add_widget(self._item_row(item))
+            self.items_table.add_row(self._item_cells(item))
         self.total_label.text = f"Total: {format_amount(self.storage.project_total(self.project.id))}"
 
-    def _item_row(self, item: LineItem) -> BoxLayout:
-        row = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        row.add_widget(
-            Label(
-                text=f"{item.cbs_code} {item.description} - {item.quantity:g} x "
-                f"{format_amount(item.unit_price)} = {format_amount(line_total(item))}"
-            )
+    def _item_cells(self, item: LineItem) -> list:
+        """One table row for a line item: code, description, qty, price, total, delete."""
+        delete_btn = styled_button(
+            "Delete",
+            lambda *_a, i=item: self.delete_line_item(i),
+            width=70,
+            color=SURFACE,
+            text_color=TEXT,
         )
-        delete_btn = Button(text="Delete", size_hint_x=None, width=90)
-        delete_btn.bind(on_release=lambda *_args, i=item: self.delete_line_item(i))
-        row.add_widget(delete_btn)
-        return row
+        return [
+            cell_label(item.cbs_code),
+            cell_label(item.description),
+            cell_label(f"{item.quantity:g}"),
+            cell_label(format_amount(item.unit_price)),
+            cell_label(format_amount(line_total(item))),
+            delete_btn,
+        ]
 
     def selected_code(self) -> str:
         values = list(self.code_spinner.values)
@@ -280,44 +335,41 @@ class ProjectDetailScreen(Screen):
 
 
 class CbsManagerScreen(Screen):
-    """Template overview: select a Kostenstrukturplan, then act via single buttons."""
+    """Template overview: CBS templates as a selectable table, actions in the toolbar."""
 
     def __init__(self, storage: Storage, **kwargs) -> None:
         super().__init__(**kwargs)
         self.storage = storage
         self._selected_id: int | None = None
+        self.app_bar = build_app_bar(self)
+        self.toolbar = make_toolbar(
+            [
+                ("New", self.new_template, 60),
+                ("Rename", self.rename_selected, 70),
+                ("Open", self.open_selected, 60),
+                ("Delete", self.delete_selected, 70),
+            ]
+        )
 
-        self.back_button = Button(text="Back", size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.back_button.bind(on_release=lambda *_: self.go_back())
+        self.back_button = styled_button("Back", lambda *_: self.go_back(), width=70, color=SURFACE, text_color=TEXT)
         self.title_label = Label(text="CBS templates", size_hint_y=None, height=40)
         header = BoxLayout(size_hint_y=None, height=40, spacing=8)
         header.add_widget(self.back_button)
         header.add_widget(self.title_label)
 
-        self.list_box = BoxLayout(orientation="vertical", size_hint_y=None)
-        self.list_box.bind(minimum_height=self.list_box.setter("height"))
+        self.templates_table = Table(["Template", "Kind"], [1.0, 0.15])
         self.scroll = ScrollView()
-        self.scroll.add_widget(self.list_box)
+        self.scroll.add_widget(self.templates_table)
 
         self.name_input = TextInput(hint_text="Template name", multiline=False, size_hint_y=None, height=40)
-        self.new_button = Button(text="New", size_hint_x=None, width=60, size_hint_y=None, height=40)
-        self.new_button.bind(on_release=lambda *_: self.new_template())
-        self.rename_button = Button(text="Rename", size_hint_x=None, width=70, size_hint_y=None, height=40)
-        self.rename_button.bind(on_release=lambda *_: self.rename_selected())
-        self.open_button = Button(text="Open", size_hint_x=None, width=60, size_hint_y=None, height=40)
-        self.open_button.bind(on_release=lambda *_: self.open_selected())
-        self.delete_button = Button(text="Delete", size_hint_x=None, width=70, size_hint_y=None, height=40)
-        self.delete_button.bind(on_release=lambda *_: self.delete_selected())
         self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         bottom = BoxLayout(size_hint_y=None, height=40, spacing=8)
         bottom.add_widget(self.name_input)
-        bottom.add_widget(self.new_button)
-        bottom.add_widget(self.rename_button)
-        bottom.add_widget(self.open_button)
-        bottom.add_widget(self.delete_button)
 
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
+        root.add_widget(self.app_bar)
+        root.add_widget(self.toolbar)
         root.add_widget(header)
         root.add_widget(self.scroll)
         root.add_widget(self.error_label)
@@ -325,17 +377,17 @@ class CbsManagerScreen(Screen):
         self.add_widget(root)
 
     def refresh(self) -> None:
-        self.list_box.clear_widgets()
+        self.templates_table.clear_rows()
         for template in self.storage.list_templates():
-            btn = left_aligned_button(
+            name_btn = cell_button(
                 template.name + (" (built-in)" if template.is_builtin else ""),
                 lambda *_args, t=template: self.select_template(t),
             )
-            btn.size_hint_y = None
-            btn.height = 40
+            kind = cell_label("built-in" if template.is_builtin else "user")
+            cells = self.templates_table.add_row([name_btn, kind])
             if template.id == self._selected_id:
-                btn.background_color = SELECTED_COLOR
-            self.list_box.add_widget(btn)
+                for cell in cells:
+                    cell.background_color = SELECTED_COLOR
 
     def select_template(self, template) -> None:
         """Select a template row and show its name in the input."""
@@ -418,9 +470,9 @@ class CbsManagerScreen(Screen):
 class CbsEntriesScreen(Screen):
     """Selection-based editor for the entries of one CBS template.
 
-    Click an entry row to select it; its details appear in the form below the
-    list, and the single action buttons (Add, Save, Up, Down, In, Out, Delete)
-    apply to the selection.
+    The entries are a selectable table; the selected entry's details appear in
+    the form below the list, and the toolbar buttons (Add, Save, Up, Down, In,
+    Out, Delete) apply to the selection.
     """
 
     def __init__(self, storage: Storage, **kwargs) -> None:
@@ -429,18 +481,29 @@ class CbsEntriesScreen(Screen):
         self.template = None
         self._selected_id: int | None = None
         self._parent_ids: list[int | None] = [None]
+        self.app_bar = build_app_bar(self)
+        self.toolbar = make_toolbar(
+            [
+                ("Back", self.go_back, 60),
+                ("Add", self.add_entry, 60),
+                ("Save", self.save_entry, 60),
+                ("Up", lambda: self.move_selected(-1), 45),
+                ("Down", lambda: self.move_selected(1), 55),
+                ("In", self.indent_selected, 40),
+                ("Out", self.outdent_selected, 45),
+                ("Delete", self.delete_selected, 65),
+            ]
+        )
 
-        self.back_button = Button(text="Back", size_hint_x=None, width=90, size_hint_y=None, height=40)
-        self.back_button.bind(on_release=lambda *_: self.go_back())
         self.title_label = Label(text="", size_hint_y=None, height=40)
         header = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        header.add_widget(self.back_button)
         header.add_widget(self.title_label)
 
-        self.list_box = BoxLayout(orientation="vertical", size_hint_y=None)
-        self.list_box.bind(minimum_height=self.list_box.setter("height"))
+        self.entries_table = Table(["Code", "Description"], [0.2, 1.0])
         self.scroll = ScrollView()
-        self.scroll.add_widget(self.list_box)
+        self.scroll.add_widget(self.entries_table)
+
+        self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
 
         # detail form below the list: shows the selected entry (blank for a new one)
         self.code_input = TextInput(hint_text="Code", multiline=False, size_hint_x=None, width=80, size_hint_y=None, height=40)
@@ -451,35 +514,13 @@ class CbsEntriesScreen(Screen):
         form.add_widget(self.desc_input)
         form.add_widget(self.parent_spinner)
 
-        self.add_button = Button(text="Add", size_hint_x=None, width=60, size_hint_y=None, height=40)
-        self.add_button.bind(on_release=lambda *_: self.add_entry())
-        self.save_button = Button(text="Save", size_hint_x=None, width=60, size_hint_y=None, height=40)
-        self.save_button.bind(on_release=lambda *_: self.save_entry())
-        self.up_button = Button(text="Up", size_hint_x=None, width=45, size_hint_y=None, height=40)
-        self.up_button.bind(on_release=lambda *_: self.move_selected(-1))
-        self.down_button = Button(text="Down", size_hint_x=None, width=55, size_hint_y=None, height=40)
-        self.down_button.bind(on_release=lambda *_: self.move_selected(1))
-        self.in_button = Button(text="In", size_hint_x=None, width=40, size_hint_y=None, height=40)
-        self.in_button.bind(on_release=lambda *_: self.indent_selected())
-        self.out_button = Button(text="Out", size_hint_x=None, width=45, size_hint_y=None, height=40)
-        self.out_button.bind(on_release=lambda *_: self.outdent_selected())
-        self.delete_button = Button(text="Delete", size_hint_x=None, width=65, size_hint_y=None, height=40)
-        self.delete_button.bind(on_release=lambda *_: self.delete_selected())
-        actions = BoxLayout(size_hint_y=None, height=40, spacing=8)
-        for btn in (
-            self.add_button, self.save_button, self.up_button, self.down_button,
-            self.in_button, self.out_button, self.delete_button,
-        ):
-            actions.add_widget(btn)
-
-        self.error_label = Label(text="", color=ERROR_COLOR, size_hint_y=None, height=30)
-
         root = BoxLayout(orientation="vertical", padding=8, spacing=8)
+        root.add_widget(self.app_bar)
+        root.add_widget(self.toolbar)
         root.add_widget(header)
         root.add_widget(self.scroll)
         root.add_widget(self.error_label)
         root.add_widget(form)
-        root.add_widget(actions)
         self.add_widget(root)
 
     def open_template(self, template) -> None:
@@ -507,19 +548,16 @@ class CbsEntriesScreen(Screen):
         if self._selected_id not in {entry.id for entry in entries}:
             self._selected_id = None
             self.clear_form()
-        self.list_box.clear_widgets()
+        self.entries_table.clear_rows()
         for entry in entries:
             depth = depths.get(entry.id, 0)
-            row = BoxLayout(size_hint_y=None, height=40, spacing=4)
-            if depth:
-                row.add_widget(Widget(size_hint_x=None, width=depth * INDENT_WIDTH))
-            btn = left_aligned_button(
-                entry_label(entry), lambda *_a, e=entry: self.select_entry(e)
-            )
+            code_btn = cell_button(entry.code, lambda *_a, e=entry: self.select_entry(e))
+            code_btn.padding = (depth * INDENT_WIDTH, 0, 0, 0)
+            desc_btn = cell_button(entry.description, lambda *_a, e=entry: self.select_entry(e))
+            cells = self.entries_table.add_row([code_btn, desc_btn])
             if entry.id == self._selected_id:
-                btn.background_color = SELECTED_COLOR
-            row.add_widget(btn)
-            self.list_box.add_widget(row)
+                for cell in cells:
+                    cell.background_color = SELECTED_COLOR
 
     def select_entry(self, entry) -> None:
         """Select an entry row and show its details in the form below the list."""
@@ -657,6 +695,7 @@ class PinkeApp(App):
         self.storage: Storage | None = None
 
     def build(self) -> ScreenManager:
+        Window.clearcolor = BACKGROUND
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = Storage(self.db_path)
         manager = ScreenManager()

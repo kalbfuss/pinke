@@ -4,16 +4,17 @@ from sqlalchemy.exc import ResourceClosedError
 from unittest.mock import Mock
 
 import pytest
+from kivy.core.window import Window
 from kivy.uix.button import Button
 
 import pinke.app as app_module
 from pinke.app import (
     DB_FILENAME,
-    SELECTED_COLOR,
     PinkeApp,
     ProjectDetailScreen,
     ProjectListScreen,
 )
+from pinke.theme import BACKGROUND, INDENT_WIDTH, SELECTED_COLOR, Table
 
 
 def make_app(tmp_path):
@@ -41,13 +42,11 @@ def count_buttons(widget, text):
     return count
 
 
-def find_row_with_entry(list_box, text):
-    """Find the entry row whose selectable button starts with the given text."""
-    for row in list_box.children:
-        for child in row.children:
-            if isinstance(child, Button) and child.text.startswith(text):
-                return row
-    return None
+def table_rows(table):
+    """Rows of a theme.Table in visual order (first row is the header)."""
+    ncols = len(table.weights)
+    cells = list(reversed(table.children))
+    return [cells[i : i + ncols] for i in range(0, len(cells), ncols)]
 
 
 def test_build_shows_empty_state(tmp_path):
@@ -55,6 +54,50 @@ def test_build_shows_empty_state(tmp_path):
     screen = root.get_screen("list")
     assert screen.empty_label.parent is not None
     assert root.current == "list"
+
+
+def test_window_background_uses_theme(tmp_path):
+    make_app(tmp_path)
+    assert list(Window.clearcolor) == list(BACKGROUND)
+
+
+def test_app_bar_with_menus_on_all_screens(tmp_path):
+    app, root = make_app(tmp_path)
+    for name in ("list", "detail", "cbs", "cbs_entries"):
+        screen = root.get_screen(name)
+        assert screen.app_bar is not None
+        for menu in ("File", "CBS", "Help"):
+            assert find_button(screen.app_bar, menu) is not None
+        assert set(screen.app_bar.dropdowns) == {"File", "CBS", "Help"}
+    list_screen = root.get_screen("list")
+    assert find_button(list_screen.app_bar.dropdowns["File"], "New project") is not None
+    assert find_button(list_screen.app_bar.dropdowns["File"], "Quit") is not None
+    assert find_button(list_screen.app_bar.dropdowns["CBS"], "CBS templates") is not None
+    assert find_button(list_screen.app_bar.dropdowns["Help"], "About") is not None
+
+
+def test_menu_action_navigates(tmp_path):
+    app, root = make_app(tmp_path)
+    list_screen = root.get_screen("list")
+    find_button(list_screen.app_bar.dropdowns["CBS"], "CBS templates").dispatch("on_release")
+    assert root.current == "cbs"
+    cbs = root.get_screen("cbs")
+    find_button(cbs.app_bar.dropdowns["File"], "New project").dispatch("on_release")
+    assert root.current == "list"
+
+
+def test_toolbar_buttons_once_per_screen(tmp_path):
+    app, root = make_app(tmp_path)
+    expected = {
+        "list": ["Add project", "CBS templates"],
+        "detail": ["Back", "Add item"],
+        "cbs": ["New", "Rename", "Open", "Delete"],
+        "cbs_entries": ["Back", "Add", "Save", "Up", "Down", "In", "Out", "Delete"],
+    }
+    for name, labels in expected.items():
+        screen = root.get_screen(name)
+        for label in labels:
+            assert count_buttons(screen.toolbar, label) == 1, (name, label)
 
 
 def test_create_project_flow(tmp_path):
@@ -109,6 +152,34 @@ def test_project_detail_line_items_and_total(tmp_path):
     item = app.storage.line_items_for_project(project.id)[0]
     detail.delete_line_item(item)
     assert detail.total_label.text == "Total: 31.50"
+
+
+def test_detail_line_items_rendered_as_table(tmp_path):
+    """Line items appear as rows of a table with a header row and columns."""
+    app, root = make_app(tmp_path)
+    list_screen = root.get_screen("list")
+    list_screen.name_input.text = "Demo"
+    list_screen.add_project()
+    detail = root.get_screen("detail")
+    detail.open_project(app.storage.list_projects()[0])
+
+    detail.desc_input.text = "a"
+    detail.qty_input.text = "2"
+    detail.price_input.text = "50"
+    detail.add_line_item()
+
+    table = detail.items_table
+    assert isinstance(table, Table)
+    assert table.cols == 6
+    rows = table_rows(table)
+    assert [c.text for c in rows[0]] == ["CBS code", "Description", "Qty", "Unit price", "Total", ""]
+    assert len(rows) == 2  # header + one item
+    item_row = rows[1]
+    assert item_row[1].text == "a"
+    assert item_row[2].text == "2"
+    assert item_row[3].text == "50.00"
+    assert item_row[4].text == "100.00"
+    assert isinstance(item_row[5], Button) and item_row[5].text == "Delete"
 
 
 def test_delete_project_flow(tmp_path):
@@ -212,9 +283,9 @@ def test_cbs_manager_flow(tmp_path):
     cbs = root.get_screen("cbs")
     assert any(t.is_builtin for t in app.storage.list_templates())
 
-    # each action button appears exactly once in the overview
+    # each action button appears exactly once in the overview toolbar
     for text in ("New", "Rename", "Open", "Delete"):
-        assert count_buttons(cbs, text) == 1
+        assert count_buttons(cbs.toolbar, text) == 1
 
     # actions without a selection show an error
     cbs.rename_selected()
@@ -230,19 +301,26 @@ def test_cbs_manager_flow(tmp_path):
     assert "empty" in cbs.error_label.text
 
 
-def test_cbs_manager_select_rename_delete_selected(tmp_path):
+def test_cbs_manager_table_select_rename_delete(tmp_path):
     app, root = make_app(tmp_path)
     cbs = root.get_screen("cbs")
     cbs.refresh()
     builtin = [t for t in app.storage.list_templates() if t.is_builtin][0]
 
-    # create and select a user template by clicking its row
+    # the overview is a table with header row and columns Template / Kind
+    table = cbs.templates_table
+    assert isinstance(table, Table) and table.cols == 2
+    rows = table_rows(table)
+    assert [c.text for c in rows[0]] == ["Template", "Kind"]
+    assert any(r[0].text == builtin.name + " (built-in)" for r in rows[1:])
+
+    # create and select a user template by clicking its name cell
     cbs.name_input.text = "My plan"
     cbs.new_template()
-    row = find_button(cbs.list_box, "My plan")
-    row.dispatch("on_release")
+    find_button(cbs.templates_table, "My plan").dispatch("on_release")
     assert cbs._selected_id is not None
-    assert list(row.background_color) == list(SELECTED_COLOR)
+    row = next(r for r in table_rows(cbs.templates_table)[1:] if r[0].text == "My plan")
+    assert all(list(c.background_color) == list(SELECTED_COLOR) for c in row)
     assert cbs.name_input.text == "My plan"
 
     # rename the selected template via the overview's name input + Rename
@@ -251,13 +329,13 @@ def test_cbs_manager_select_rename_delete_selected(tmp_path):
     assert "Renamed" in [t.name for t in app.storage.list_templates()]
 
     # built-in template cannot be deleted
-    find_button(cbs.list_box, builtin.name + " (built-in)").dispatch("on_release")
+    find_button(cbs.templates_table, builtin.name + " (built-in)").dispatch("on_release")
     cbs.delete_selected()
     assert "cannot be deleted" in cbs.error_label.text
     assert app.storage.get_template(builtin.id) is not None
 
     # delete the selected user template
-    find_button(cbs.list_box, "Renamed").dispatch("on_release")
+    find_button(cbs.templates_table, "Renamed").dispatch("on_release")
     cbs.delete_selected()
     assert "Renamed" not in [t.name for t in app.storage.list_templates()]
     assert cbs._selected_id is None
@@ -284,45 +362,36 @@ def test_cbs_entries_screen_add_and_reject_duplicate(tmp_path):
     assert "already exists" in entries_screen.error_label.text
 
 
-def test_cbs_entries_screen_parent_picker_and_tree_display(tmp_path):
-    """Entries can be added under a parent; rows are indented and left-aligned."""
-    from kivy.uix.label import Label
-    from kivy.uix.widget import Widget
-
+def test_cbs_entries_table_structure_and_indent(tmp_path):
+    """Entries render as a Code/Description table; depth shows as code-cell indent."""
     app, root = make_app(tmp_path)
     builtin = app.storage.list_templates()[0]
-    entries_screen = root.get_screen("cbs_entries")
-    entries_screen.open_template(builtin)
+    screen = root.get_screen("cbs_entries")
+    screen.open_template(builtin)
 
     # the parent picker offers "top level" plus every entry of the template
-    values = list(entries_screen.parent_spinner.values)
+    values = list(screen.parent_spinner.values)
     assert values[0] == "top level"
     assert "2 — Gebäude" in values
-    assert entries_screen.selected_parent_id() is None
+    assert screen.selected_parent_id() is None
 
     # add a child entry under chapter 2 via the picker
-    entries_screen.parent_spinner.text = "2 — Gebäude"
-    parent_id = entries_screen.selected_parent_id()
-    entries_screen.code_input.text = "2X"
-    entries_screen.desc_input.text = "Custom child"
-    entries_screen.add_entry()
+    screen.parent_spinner.text = "2 — Gebäude"
+    parent_id = screen.selected_parent_id()
+    screen.code_input.text = "2X"
+    screen.desc_input.text = "Custom child"
+    screen.add_entry()
     entries = {e.code: e for e in app.storage.entries_for_template(builtin.id)}
     assert entries["2X"].parent_id == parent_id == entries["2"].id
 
-    # the list shows the new row indented (depth 1 spacer) and left-aligned
-    entries_screen.refresh()
-    rows = [
-        w for w in entries_screen.list_box.children
-        if any(type(c) is Widget and c.size_hint_x is None for c in w.children)
-    ]
-    assert rows, "expected at least one indented entry row"
-    labels = [
-        c for w in entries_screen.list_box.children for c in w.children
-        if isinstance(c, Label) and not isinstance(c, Button)
-    ]
-    assert labels and all(l.halign == "left" for l in labels)
-    child_labels = [l for l in labels if l.text.startswith("2X")]
-    assert child_labels and "Custom child" in child_labels[0].text
+    table = screen.entries_table
+    assert isinstance(table, Table) and table.cols == 2
+    rows = table_rows(table)
+    assert [c.text for c in rows[0]] == ["Code", "Description"]
+    row = next(r for r in rows[1:] if r[0].text == "2X")
+    assert row[1].text == "Custom child"
+    assert row[0].padding[0] == INDENT_WIDTH  # depth 1 -> indented code cell
+    assert row[0].halign == "left" and row[1].halign == "left"
 
 
 def test_project_detail_code_spinner_shows_tree_order(tmp_path):
@@ -338,56 +407,16 @@ def test_project_detail_code_spinner_shows_tree_order(tmp_path):
     assert values.index("2 — Gebäude") < values.index("    21 — Rohbau 1")
 
 
-def test_cbs_entries_screen_parent_picker_and_tree_display(tmp_path):
-    """Entries can be added under a parent; rows are indented and left-aligned."""
-    from kivy.uix.widget import Widget
-
-    app, root = make_app(tmp_path)
-    builtin = app.storage.list_templates()[0]
-    entries_screen = root.get_screen("cbs_entries")
-    entries_screen.open_template(builtin)
-
-    # the parent picker offers "top level" plus every entry of the template
-    values = list(entries_screen.parent_spinner.values)
-    assert values[0] == "top level"
-    assert "2 — Gebäude" in values
-    assert entries_screen.selected_parent_id() is None
-
-    # add a child entry under chapter 2 via the picker
-    entries_screen.parent_spinner.text = "2 — Gebäude"
-    parent_id = entries_screen.selected_parent_id()
-    entries_screen.code_input.text = "2X"
-    entries_screen.desc_input.text = "Custom child"
-    entries_screen.add_entry()
-    entries = {e.code: e for e in app.storage.entries_for_template(builtin.id)}
-    assert entries["2X"].parent_id == parent_id == entries["2"].id
-
-    # the list shows the new row indented (depth 1 spacer) and left-aligned
-    entries_screen.refresh()
-    rows = [
-        w for w in entries_screen.list_box.children
-        if any(type(c) is Widget and c.size_hint_x is None for c in w.children)
-    ]
-    assert rows, "expected at least one indented entry row"
-    row_buttons = [
-        c for w in entries_screen.list_box.children for c in w.children
-        if isinstance(c, Button)
-    ]
-    assert row_buttons and all(b.halign == "left" for b in row_buttons)
-    child_buttons = [b for b in row_buttons if b.text.startswith("2X")]
-    assert child_buttons and "Custom child" in child_buttons[0].text
-
-
 def test_cbs_entries_screen_selection_editor(tmp_path):
-    """Select an entry row; the single buttons below the list act on the selection."""
+    """Select an entry row; the toolbar buttons act on the selection."""
     app, root = make_app(tmp_path)
     template = app.storage.create_template("Editor")
     screen = root.get_screen("cbs_entries")
     screen.open_template(template)
 
-    # each action button appears exactly once below the list
+    # each action button appears exactly once in the toolbar
     for text in ("Add", "Save", "Up", "Down", "In", "Out", "Delete"):
-        assert count_buttons(screen, text) == 1
+        assert count_buttons(screen.toolbar, text) == 1
 
     # insert two entries via the detail form
     screen.code_input.text = "A"
@@ -398,38 +427,37 @@ def test_cbs_entries_screen_selection_editor(tmp_path):
     screen.add_entry()
     assert [e.code for e in app.storage.entries_for_template(template.id)] == ["A", "B"]
 
-    # selecting a row shows its details in the form below the list
-    row_b = find_row_with_entry(screen.list_box, "B")
-    row_button = find_button(row_b, "B — Beta")
-    row_button.dispatch("on_release")
+    # selecting a row (click its code cell) shows its details in the form below the list
+    find_button(screen.entries_table, "B").dispatch("on_release")
     assert screen._selected_id is not None
     assert screen.code_input.text == "B"
     assert screen.desc_input.text == "Beta"
-    assert list(row_button.background_color) == list(SELECTED_COLOR)
+    row = next(r for r in table_rows(screen.entries_table)[1:] if r[0].text == "B")
+    assert all(list(c.background_color) == list(SELECTED_COLOR) for c in row)
 
     # Save applies the form to the selected entry
     screen.desc_input.text = "Beta v2"
-    screen.save_button.dispatch("on_release")
+    find_button(screen.toolbar, "Save").dispatch("on_release")
     entries = {e.code: e for e in app.storage.entries_for_template(template.id)}
     assert entries["B"].description == "Beta v2"
 
     # Up/Down reorder the selection
-    screen.up_button.dispatch("on_release")
+    find_button(screen.toolbar, "Up").dispatch("on_release")
     assert [e.code for e in app.storage.entries_for_template(template.id)] == ["B", "A"]
-    screen.down_button.dispatch("on_release")
+    find_button(screen.toolbar, "Down").dispatch("on_release")
     assert [e.code for e in app.storage.entries_for_template(template.id)] == ["A", "B"]
 
     # In indents the selection under the previous sibling, Out reverses it
-    screen.in_button.dispatch("on_release")
+    find_button(screen.toolbar, "In").dispatch("on_release")
     entries = {e.code: e for e in app.storage.entries_for_template(template.id)}
     assert entries["B"].parent_id == entries["A"].id
-    screen.out_button.dispatch("on_release")
+    find_button(screen.toolbar, "Out").dispatch("on_release")
     entries = {e.code: e for e in app.storage.entries_for_template(template.id)}
     assert entries["B"].parent_id is None
     assert [e.code for e in app.storage.entries_for_template(template.id)] == ["A", "B"]
 
     # Delete removes the selection and clears the form
-    screen.delete_button.dispatch("on_release")
+    find_button(screen.toolbar, "Delete").dispatch("on_release")
     assert [e.code for e in app.storage.entries_for_template(template.id)] == ["A"]
     assert screen._selected_id is None
     assert screen.code_input.text == ""

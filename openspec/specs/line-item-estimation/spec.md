@@ -47,8 +47,12 @@ The system SHALL display the project total as the sum of quantity × unit price 
 - **THEN** the displayed project total is 0.00
 
 ### Requirement: Show the CBS code with each line item
-The system SHALL display the CBS code together with each line item in the project's line-item list.
+The system SHALL display the project's line items in a table with a header row and the columns CBS code, Description, Qty, Unit price, and Total, plus a Delete action per row; each line-item row displays its CBS code in the first column.
 
 #### Scenario: Viewing line items with codes
 - **WHEN** the project detail view shows line items that have CBS codes
-- **THEN** each line-item row displays its CBS code next to the description
+- **THEN** each line-item row displays its CBS code in the table's CBS code column
+
+#### Scenario: Line-item table with header
+- **WHEN** the project detail view shows line items
+- **THEN** the line items are shown as table rows under a header row with the columns CBS code, Description, Qty, Unit price, Total, and a Delete action per row

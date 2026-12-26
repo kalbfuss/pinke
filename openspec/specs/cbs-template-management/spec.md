@@ -18,15 +18,19 @@ The system SHALL allow creating a CBS template with a non-empty name that is uni
 - **THEN** no template is created and an error message is shown
 
 ### Requirement: List all CBS templates
-The system SHALL show every stored CBS template in the CBS management view, including the built-in SIA BKP template, and SHALL allow selecting a template by clicking its row (the selected row is highlighted).
+The system SHALL show every stored CBS template in the CBS management view as a table with a header row and the columns Template and Kind (built-in or user), including the built-in SIA BKP template, and SHALL allow selecting a template by clicking its row (the selected row is highlighted).
 
 #### Scenario: Viewing the template list
 - **WHEN** the CBS management view is displayed
-- **THEN** every stored template is listed by name
+- **THEN** every stored template is listed by name in the table
 
 #### Scenario: Selecting a template
-- **WHEN** the user clicks a template's row in the template list
-- **THEN** that template is selected (highlighted) and the action buttons apply to it
+- **WHEN** the user clicks a template's row in the template table
+- **THEN** that template is selected (highlighted) and the toolbar buttons apply to it
+
+#### Scenario: Template table has a header row
+- **WHEN** the CBS management view is displayed
+- **THEN** the template table shows a header row with the columns Template and Kind above the rows
 
 ### Requirement: Rename a CBS template
 The system SHALL allow renaming a template via the name input in the template overview and a single Rename button that applies to the selected template, subject to the same non-empty, unique name rule as creation.
@@ -92,7 +96,7 @@ The system SHALL allow inserting a new entry via a single Add button below the e
 - **THEN** the entry appears at the chosen position among the top-level entries
 
 ### Requirement: Each action button appears only once and applies to the selection
-The system SHALL show every action button exactly once per CBS view — New, Rename, Open, Delete in the template overview and Add, Save, Up, Down, In, Out, Delete in the entry view — below the list, each applying to the currently selected row; no per-row action buttons SHALL be shown. The details of the selected entry SHALL be displayed in the form below the entry list.
+The system SHALL show every action button exactly once per CBS view — New, Rename, Open, Delete in the template overview and Add, Save, Up, Down, In, Out, Delete in the entry view — in the view's toolbar, each applying to the currently selected row; no per-row action buttons SHALL be shown. The details of the selected entry SHALL be displayed in the form below the entry list.
 
 #### Scenario: Entry view buttons
 - **WHEN** the entry view of a template is displayed
@@ -105,6 +109,17 @@ The system SHALL show every action button exactly once per CBS view — New, Ren
 #### Scenario: Details of the selected entry below the list
 - **WHEN** the user selects an entry row in the entry view
 - **THEN** the selected entry's code, description, and parent are shown in the detail form below the entry list
+
+### Requirement: Show entries in a table
+The system SHALL show the entries of a CBS template in a table with a header row and the columns Code and Description; rows are selectable (selected row highlighted).
+
+#### Scenario: Entry table with header
+- **WHEN** the entry view of a template is displayed
+- **THEN** the entries are shown as table rows under a header row with the columns Code and Description
+
+#### Scenario: Selecting an entry row in the table
+- **WHEN** the user clicks a cell of an entry row in the entry table
+- **THEN** the whole row is selected (highlighted) and its details appear in the form below the list
 
 ### Requirement: Seed the SIA BKP as a built-in template
 The system SHALL create the SIA BKP template, marked as built-in, on first run when it does not exist yet, seeded with the full BKP code hierarchy as listed at https://edict.ch/de/bkp — main chapters, groups, trades, and sub-positions (codes such as `2`, `21`, `211`, `211.0`) with their official titles and parent links.
