@@ -2,10 +2,12 @@
 
 The window follows MVC: models in ``pinke.models``/``pinke.cbs``, shared rules
 in ``pinke.validation``, controller in ``pinke.storage``, and this module holds
-the Qt views. The main window has a native menu bar (File/CBS/Help), one
-toolbar whose actions are rebuilt per screen (each exactly once), and a
-stacked widget with the four views. Tables are ``QTableWidget`` with
-whole-row selection; toolbar actions act on the selected row.
+the Qt views. The main window has a native menu bar (File/CBS/Help), one icon
+toolbar rebuilt for the active tab, and a tab widget as the central workspace:
+a permanent project overview tab plus one closable tab per open project or CBS
+template. Tables are ``QTableWidget`` with whole-row selection and stretched
+columns; toolbar actions act on the selected row. Creation dialogs live in
+``pinke.dialogs``.
 """
 from __future__ import annotations
 
@@ -13,38 +15,35 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QStackedWidget,
+    QStyle,
+    QTabBar,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from pinke.cbs import entry_depths
+from pinke.cbs import INDENT, entry_depths, entry_label
+from pinke.dialogs import LineItemDialog, ProjectDialog
 from pinke.models import LineItem, Project, format_amount, line_total
 from pinke.storage import Storage
-from pinke.validation import ValidationError, parse_number
+from pinke.validation import ValidationError
 
 DB_FILENAME = "pinke.db"
 TOP_LEVEL_LABEL = "top level"
-INDENT = "    "  # one indent step per hierarchy depth in the CBS entry table
-
-
-def entry_label(entry) -> str:
-    """Display text of a CBS entry: code plus description when present."""
-    return f"{entry.code} — {entry.description}" if entry.description else entry.code
 
 
 def _default_data_dir() -> str:
@@ -59,9 +58,10 @@ def _default_data_dir() -> str:
 
 
 def make_table(headers: list[str]) -> QTableWidget:
-    """Read-only table widget with a header row and whole-row single selection."""
+    """Read-only, full-width table with a header row and whole-row selection."""
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -105,91 +105,90 @@ def make_combo(width: int = 170) -> QComboBox:
 
 
 class ProjectListScreen(QWidget):
-    """Project list with the new-project form (name input + template picker)."""
+    """Project overview tab: projects as a table, double-click opens a tab.
+
+    The toolbar actions (Add project, Delete) act on the selected row; Add
+    project opens the creation dialog from ``pinke.dialogs``.
+    """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
         self.window = window
         self.storage = window.storage
-        self.templates: list = []
+        self._project_ids: list[int] = []
+        self._selected_id: int | None = None
+        self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel("Projects")
         self.empty_label = QLabel("No projects yet")
-        self.list_container = QWidget()
-        self.list_layout = QVBoxLayout(self.list_container)
-        self.list_layout.setContentsMargins(0, 0, 0, 0)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(self.list_container)
-
-        self.name_input = make_line_edit("Project name")
-        self.template_combo = make_combo(140)
+        self.table = make_table(["Project", "CBS template"])
+        self.table.itemSelectionChanged.connect(self._on_selection)
+        self.table.cellDoubleClicked.connect(self._on_double_click)
         self.error_label = make_error_label()
-
-        bottom = QHBoxLayout()
-        bottom.addWidget(self.name_input)
-        bottom.addWidget(self.template_combo)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
-        layout.addWidget(self.scroll)
+        layout.addWidget(self.empty_label)
+        layout.addWidget(self.table)
         layout.addWidget(self.error_label)
-        layout.addLayout(bottom)
 
     def refresh(self) -> None:
-        self.templates = sorted(
-            self.storage.list_templates(),
-            key=lambda t: (not t.is_builtin, t.name, t.id or 0),
-        )
-        self.template_combo.clear()
-        for template in self.templates:
-            self.template_combo.addItem(template.name, userData=template.id)
-        if self.template_combo.count():
-            self.template_combo.setCurrentIndex(0)
-        while self.list_layout.count():
-            item = self.list_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        """Rebuild the table rows from storage, keeping the selection if possible."""
         projects = self.storage.list_projects()
-        if not projects:
-            self.list_layout.addWidget(self.empty_label)
-            return
+        self._project_ids = [project.id for project in projects]
+        self.empty_label.setVisible(not projects)
+        rows = []
         for project in projects:
-            row = QHBoxLayout()
-            open_btn = QPushButton(project.name)
-            open_btn.clicked.connect(lambda _checked=False, p=project: self.open_project(p))
-            delete_btn = QPushButton("Delete")
-            delete_btn.clicked.connect(lambda _checked=False, p=project: self.ask_delete(p))
-            row.addWidget(open_btn, stretch=1)
-            row.addWidget(delete_btn)
-            wrapper = QWidget()
-            wrapper.setLayout(row)
-            self.list_layout.addWidget(wrapper)
+            template = self.storage.get_template(project.cbs_template_id)
+            rows.append((project.name, template.name if template else ""))
+        self._syncing = True
+        set_table_rows(self.table, rows)
+        self._syncing = False
+        if self._selected_id not in self._project_ids:
+            self._selected_id = None
+        else:
+            self._syncing = True
+            self.table.selectRow(self._project_ids.index(self._selected_id))
+            self._syncing = False
 
-    def selected_template_id(self) -> int | None:
-        data = self.template_combo.currentData()
-        return int(data) if data is not None else None
+    def _on_selection(self) -> None:
+        if self._syncing:
+            return
+        selected = self.table.selectedItems()
+        if selected:
+            self.select_row(selected[0].row())
+
+    def select_row(self, row_index: int) -> None:
+        """Select a project row by its index in the table."""
+        if 0 <= row_index < len(self._project_ids):
+            self._selected_id = self._project_ids[row_index]
+            self.error_label.setText("")
+
+    def _on_double_click(self, row: int, column: int) -> None:
+        """Open the double-clicked project in its own tab."""
+        if 0 <= row < len(self._project_ids):
+            project = self.storage.get_project(self._project_ids[row])
+            if project is not None:
+                self.window.open_project(project)
+
+    def _selected_project(self) -> Project | None:
+        if self._selected_id is None:
+            return None
+        return self.storage.get_project(self._selected_id)
 
     def add_project(self) -> None:
-        try:
-            self.storage.create_project(
-                self.name_input.text(), self.selected_template_id()
-            )
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
+        """Open the Add project dialog; refresh the table after creation."""
+        dialog = ProjectDialog(self.storage, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.error_label.setText("")
+            self.refresh()
+
+    def delete_selected(self) -> None:
+        """Delete the selected project after confirmation, closing its tab."""
+        project = self._selected_project()
+        if project is None:
+            self.error_label.setText("select a project first")
             return
-        self.name_input.clear()
-        self.error_label.setText("")
-        self.refresh()
-
-    def open_cbs(self) -> None:
-        self.window.show_screen("cbs")
-
-    def open_project(self, project: Project) -> None:
-        self.window.show_screen("detail", project=project)
-
-    def ask_delete(self, project: Project) -> None:
         answer = QMessageBox.question(
             self,
             "Delete project",
@@ -197,22 +196,27 @@ class ProjectListScreen(QWidget):
             QMessageBox.Yes | QMessageBox.Cancel,
         )
         if answer == QMessageBox.Yes:
-            self.delete_project(project)
-
-    def delete_project(self, project: Project) -> None:
-        self.storage.delete_project(project.id)
-        self.refresh()
+            self.storage.delete_project(project.id)
+            self.window.close_project_tab(project.id)
+            self._selected_id = None
+            self.error_label.setText("")
+            self.refresh()
 
 
 class ProjectDetailScreen(QWidget):
-    """Project detail: line items in a table, the total, and the add-item form."""
+    """Project detail tab: line items table, the total, selection-based delete.
+
+    New line items are captured in the Add item dialog (``pinke.dialogs``);
+    there is no input row below the table.
+    """
+
+    title_changed = Signal(str)
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
         self.window = window
         self.storage = window.storage
         self.project: Project | None = None
-        self._entry_codes: list[str] = []
         self._item_ids: list[int] = []
         self._selected_item_id: int | None = None
         self._syncing = False  # True while the table is rebuilt programmatically
@@ -226,50 +230,29 @@ class ProjectDetailScreen(QWidget):
         self.total_label = QLabel("Total: 0.00")
         self.items_table = make_table(["CBS code", "Description", "Qty", "Unit price", "Total"])
         self.items_table.itemSelectionChanged.connect(self._on_selection)
-
-        self.desc_input = make_line_edit("Description")
-        self.code_combo = make_combo(170)
-        self.qty_input = make_line_edit("Qty", 80)
-        self.price_input = make_line_edit("Price", 100)
         self.error_label = make_error_label()
-
-        inputs = QHBoxLayout()
-        inputs.addWidget(self.desc_input)
-        inputs.addWidget(self.code_combo)
-        inputs.addWidget(self.qty_input)
-        inputs.addWidget(self.price_input)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
         layout.addWidget(self.total_label)
         layout.addWidget(self.items_table)
         layout.addWidget(self.error_label)
-        layout.addLayout(inputs)
 
     def open_project(self, project: Project) -> None:
+        """Bind this tab to a project and show its line items."""
         self.project = project
         self._selected_item_id = None
         self.title_label.setText(project.name)
         template = self.storage.get_template(project.cbs_template_id)
         self.template_label.setText(template.name if template else "")
         self.error_label.setText("")
+        self.title_changed.emit(project.name)
         self.refresh()
 
     def refresh(self) -> None:
+        """Rebuild the line-item table and the total from storage."""
         if self.project is None:
             return
-        template = self.storage.get_template(self.project.cbs_template_id)
-        entries = self.storage.entries_for_template(template.id) if template else []
-        depths = entry_depths(entries)
-        self._entry_codes = [entry.code for entry in entries]
-        self.code_combo.clear()
-        for entry in entries:
-            self.code_combo.addItem(
-                INDENT * depths.get(entry.id, 0) + entry_label(entry),
-                userData=entry.code,
-            )
-        if self.code_combo.count():
-            self.code_combo.setCurrentIndex(0)
         items = self.storage.line_items_for_project(self.project.id)
         self._item_ids = [item.id for item in items]
         self._syncing = True
@@ -316,30 +299,17 @@ class ProjectDetailScreen(QWidget):
                 return item
         return None
 
-    def selected_code(self) -> str:
-        data = self.code_combo.currentData()
-        return data if data is not None else (self._entry_codes[0] if self._entry_codes else "")
-
-    def add_line_item(self) -> None:
+    def add_item(self) -> None:
+        """Open the Add item dialog; refresh table and total after adding."""
         if self.project is None:
             return
-        try:
-            quantity = parse_number(self.qty_input.text(), "quantity")
-            price = parse_number(self.price_input.text(), "unit price")
-            self.storage.add_line_item(
-                self.project.id, self.desc_input.text(), quantity, price,
-                self.selected_code(),
-            )
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return
-        self.desc_input.clear()
-        self.qty_input.clear()
-        self.price_input.clear()
-        self.error_label.setText("")
-        self.refresh()
+        dialog = LineItemDialog(self.storage, self.project, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.error_label.setText("")
+            self.refresh()
 
     def delete_line_item(self, item: LineItem) -> None:
+        """Delete a line item and refresh the table and total."""
         self.storage.delete_line_item(item.id)
         self.refresh()
 
@@ -352,12 +322,13 @@ class ProjectDetailScreen(QWidget):
         self.delete_line_item(item)
         self._selected_item_id = None
 
-    def go_back(self) -> None:
-        self.window.show_screen("list")
-
 
 class CbsManagerScreen(QWidget):
-    """Template overview: CBS templates as a selectable table, actions in the toolbar."""
+    """CBS overview tab: templates as a selectable table, actions in the toolbar.
+
+    Double-clicking a template row opens its entry editor tab; the name input
+    below the table is used for New and Rename.
+    """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
@@ -370,6 +341,7 @@ class CbsManagerScreen(QWidget):
         self.title_label = QLabel("CBS templates")
         self.templates_table = make_table(["Template", "Kind"])
         self.templates_table.itemSelectionChanged.connect(self._on_selection)
+        self.templates_table.cellDoubleClicked.connect(self._on_double_click)
 
         self.name_input = make_line_edit("Template name")
         self.error_label = make_error_label()
@@ -381,6 +353,7 @@ class CbsManagerScreen(QWidget):
         layout.addWidget(self.name_input)
 
     def refresh(self) -> None:
+        """Rebuild the template table, keeping the selection if possible."""
         templates = self.storage.list_templates()
         self._template_ids = [template.id for template in templates]
         self._syncing = True
@@ -411,6 +384,13 @@ class CbsManagerScreen(QWidget):
         if selected:
             self.select_row(selected[0].row())
 
+    def _on_double_click(self, row: int, column: int) -> None:
+        """Open the double-clicked template in its own editor tab."""
+        if 0 <= row < len(self._template_ids):
+            template = self.storage.get_template(self._template_ids[row])
+            if template is not None:
+                self.open_template(template)
+
     def select_row(self, row_index: int) -> None:
         """Select a template row by its index in the table."""
         if 0 <= row_index < len(self._template_ids):
@@ -430,6 +410,7 @@ class CbsManagerScreen(QWidget):
         return self.storage.get_template(self._selected_id)
 
     def new_template(self) -> None:
+        """Create a template from the name input and select it."""
         try:
             template = self.storage.create_template(self.name_input.text())
         except ValidationError as exc:
@@ -441,6 +422,7 @@ class CbsManagerScreen(QWidget):
         self.refresh()
 
     def rename_selected(self) -> None:
+        """Rename the selected template to the name input's text."""
         template = self._selected_template()
         if template is None:
             self.error_label.setText("select a template first")
@@ -458,6 +440,7 @@ class CbsManagerScreen(QWidget):
         self.refresh()
 
     def delete_selected(self) -> None:
+        """Delete the selected user template, closing its editor tab."""
         template = self._selected_template()
         if template is None:
             self.error_label.setText("select a template first")
@@ -467,12 +450,14 @@ class CbsManagerScreen(QWidget):
         except ValidationError as exc:
             self.error_label.setText(str(exc))
             return
+        self.window.close_template_tab(template.id)
         self._selected_id = None
         self.name_input.clear()
         self.error_label.setText("")
         self.refresh()
 
     def open_selected(self) -> None:
+        """Open the selected template's entry editor tab."""
         template = self._selected_template()
         if template is None:
             self.error_label.setText("select a template first")
@@ -480,19 +465,19 @@ class CbsManagerScreen(QWidget):
         self.open_template(template)
 
     def open_template(self, template) -> None:
-        self.window.show_screen("cbs_entries", template=template)
-
-    def go_back(self) -> None:
-        self.window.show_screen("list")
+        """Ask the main window to open the template's editor tab."""
+        self.window.open_template(template)
 
 
 class CbsEntriesScreen(QWidget):
-    """Selection-based editor for the entries of one CBS template.
+    """Entry editor tab for one CBS template.
 
     The entries are a selectable table; the selected entry's details appear in
-    the form below the list, and the toolbar buttons (Add, Save, Up, Down, In,
+    the form below the list, and the toolbar actions (Add, Save, Up, Down, In,
     Out, Delete) apply to the selection.
     """
+
+    title_changed = Signal(str)
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
@@ -526,6 +511,7 @@ class CbsEntriesScreen(QWidget):
         layout.addLayout(form)
 
     def open_template(self, template) -> None:
+        """Bind this tab to a template and show its entries."""
         self.template = template
         self._selected_id = None
         self.title_label.setText(template.name)
@@ -533,12 +519,14 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        """Rebuild the entry table and parent picker from storage."""
         if self.template is None:
             return
         self.template = self.storage.get_template(self.template.id)
         if self.template is None:
             return
         self.title_label.setText(self.template.name)
+        self.title_changed.emit(self.template.name)
         entries = self.storage.entries_for_template(self.template.id)
         depths = entry_depths(entries)
         self._entry_ids = [entry.id for entry in entries]
@@ -614,11 +602,13 @@ class CbsEntriesScreen(QWidget):
         self.parent_combo.setCurrentIndex(index)
 
     def clear_form(self) -> None:
+        """Reset the detail form to blank (new entry) values."""
         self.code_input.clear()
         self.desc_input.clear()
         self.parent_combo.setCurrentIndex(0)
 
     def selected_parent_id(self) -> int | None:
+        """The id of the picked parent entry, or None for top level."""
         data = self.parent_combo.currentData()
         return int(data) if data is not None else None
 
@@ -661,6 +651,7 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def move_selected(self, direction: int) -> None:
+        """Move the selected entry up (direction -1) or down (direction 1)."""
         entry = self._require_selection()
         if entry is None:
             return
@@ -669,6 +660,7 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def indent_selected(self) -> None:
+        """Indent the selected entry under its previous sibling."""
         entry = self._require_selection()
         if entry is None:
             return
@@ -677,6 +669,7 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def outdent_selected(self) -> None:
+        """Outdent the selected entry to its parent's level."""
         entry = self._require_selection()
         if entry is None:
             return
@@ -685,6 +678,7 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def delete_selected(self) -> None:
+        """Delete the selected entry and clear the form."""
         entry = self._require_selection()
         if entry is None:
             return
@@ -693,12 +687,14 @@ class CbsEntriesScreen(QWidget):
         self.error_label.setText("")
         self.refresh()
 
-    def go_back(self) -> None:
-        self.window.show_screen("cbs")
-
 
 class MainWindow(QMainWindow):
-    """Main window: native menu bar, one toolbar, and the stacked screens."""
+    """Main window: native menu bar, icon toolbar, and the tabbed workspace.
+
+    The central widget is a ``QTabWidget``: a permanent project overview tab
+    plus one closable tab per open project or CBS template. The toolbar is
+    rebuilt with the active tab's icon actions on every tab change.
+    """
 
     def __init__(self, db_path: str | Path, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -706,20 +702,26 @@ class MainWindow(QMainWindow):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = Storage(str(db_path))
 
-        self.screens = {
-            "list": ProjectListScreen(self, objectName="list"),
-            "detail": ProjectDetailScreen(self, objectName="detail"),
-            "cbs": CbsManagerScreen(self, objectName="cbs"),
-            "cbs_entries": CbsEntriesScreen(self, objectName="cbs_entries"),
-        }
-        self.stack = QStackedWidget()
-        for screen in self.screens.values():
-            self.stack.addWidget(screen)
-        self.setCentralWidget(self.stack)
+        self.overview = ProjectListScreen(self, objectName="overview")
+        self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
+        self._project_tabs: dict[int, QWidget] = {}
+        self._template_tabs: dict[int, QWidget] = {}
 
-        self._build_menus()
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(True)
+        self.tabs.tabCloseRequested.connect(self.close_tab)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.setCentralWidget(self.tabs)
+
         self.toolbar = self.addToolBar("Actions")
-        self.show_screen("list")
+        self._build_menus()
+
+        overview_index = self.tabs.addTab(self.overview, "Projects")
+        # the project overview tab is permanent: no close button
+        self.tabs.tabBar().setTabButton(overview_index, QTabBar.RightSide, None)
+        self.overview.refresh()
+        self._build_toolbar()
 
     def _build_menus(self) -> None:
         """Native menu bar: File (New project, Quit), CBS (CBS templates), Help (About)."""
@@ -731,56 +733,144 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(QApplication.quit)
         cbs_menu = menu_bar.addMenu("CBS")
         cbs_action = cbs_menu.addAction("CBS templates")
-        cbs_action.triggered.connect(lambda: self.show_screen("cbs"))
+        cbs_action.triggered.connect(self.open_cbs_overview)
         help_menu = menu_bar.addMenu("Help")
         about_action = help_menu.addAction("About")
         about_action.triggered.connect(self._about)
         self.menus = {"File": file_menu, "CBS": cbs_menu, "Help": help_menu}
 
     def _new_project(self) -> None:
-        self.show_screen("list")
-        self.screens["list"].name_input.setFocus()
+        """Show the overview and open the Add project dialog."""
+        self.show_overview()
+        self.overview.add_project()
 
     def _about(self) -> None:
+        """Show the About dialog."""
         QMessageBox.about(
             self, "About pinke", "pinke 0.1.0\nProject cost estimation software"
         )
 
-    def show_screen(self, name: str, **context) -> None:
-        """Switch to a screen, rebuild the toolbar with its actions (each once)."""
-        screen = self.screens[name]
-        if "project" in context:
-            self.screens["detail"].open_project(context["project"])
-        if "template" in context:
-            self.screens["cbs_entries"].open_template(context["template"])
-        screen.refresh()
-        self.stack.setCurrentWidget(screen)
+    def show_overview(self) -> None:
+        """Focus the permanent project overview tab."""
+        self.tabs.setCurrentWidget(self.overview)
+
+    def open_cbs_overview(self) -> None:
+        """Open the CBS overview tab, or focus it when already open."""
+        index = self.tabs.indexOf(self.cbs_overview)
+        if index < 0:
+            index = self.tabs.addTab(self.cbs_overview, "CBS templates")
+        self.cbs_overview.refresh()
+        self.tabs.setCurrentIndex(index)
+
+    def open_project(self, project: Project) -> None:
+        """Open the project's detail tab, focusing it when already open."""
+        existing = self._project_tabs.get(project.id)
+        if existing is not None:
+            self.tabs.setCurrentWidget(existing)
+            return
+        screen = ProjectDetailScreen(self)
+        screen.title_changed.connect(
+            lambda text, s=screen: self._set_tab_text(s, text)
+        )
+        screen.open_project(project)
+        self._project_tabs[project.id] = screen
+        self.tabs.addTab(screen, project.name)
+        self.tabs.setCurrentWidget(screen)
+
+    def close_project_tab(self, project_id: int) -> None:
+        """Close a project's tab, e.g. when the project is deleted."""
+        screen = self._project_tabs.pop(project_id, None)
+        if screen is not None:
+            self._remove_tab_widget(screen)
+
+    def open_template(self, template) -> None:
+        """Open the template's entry editor tab, focusing it when already open."""
+        existing = self._template_tabs.get(template.id)
+        if existing is not None:
+            self.tabs.setCurrentWidget(existing)
+            return
+        screen = CbsEntriesScreen(self)
+        screen.title_changed.connect(
+            lambda text, s=screen: self._set_tab_text(s, text)
+        )
+        screen.open_template(template)
+        self._template_tabs[template.id] = screen
+        self.tabs.addTab(screen, template.name)
+        self.tabs.setCurrentWidget(screen)
+
+    def close_template_tab(self, template_id: int) -> None:
+        """Close a template's editor tab, e.g. when the template is deleted."""
+        screen = self._template_tabs.pop(template_id, None)
+        if screen is not None:
+            self._remove_tab_widget(screen)
+
+    def close_tab(self, index: int) -> None:
+        """Close the tab at the given index; the overview tab stays open."""
+        widget = self.tabs.widget(index)
+        if widget is None or widget is self.overview:
+            return
+        for registry in (self._project_tabs, self._template_tabs):
+            for key, screen in list(registry.items()):
+                if screen is widget:
+                    del registry[key]
+        self._remove_tab_widget(widget)
+
+    def _remove_tab_widget(self, widget: QWidget) -> None:
+        """Remove a tab widget from the tab bar and schedule its deletion."""
+        index = self.tabs.indexOf(widget)
+        if index >= 0:
+            self.tabs.removeTab(index)
+        widget.deleteLater()
+
+    def _set_tab_text(self, widget: QWidget, text: str) -> None:
+        """Update a detail tab's label when its screen's title changes."""
+        index = self.tabs.indexOf(widget)
+        if index >= 0:
+            self.tabs.setTabText(index, text)
+
+    def _on_tab_changed(self, index: int) -> None:
+        """Rebuild the toolbar for the newly active tab."""
+        self._build_toolbar()
+
+    def _build_toolbar(self) -> None:
+        """Rebuild the toolbar with the active view's icon actions."""
         self.toolbar.clear()
-        for label, handler in self._toolbar_actions(name):
-            action = self.toolbar.addAction(label)
+        for label, icon, handler in self._toolbar_actions(self.tabs.currentWidget()):
+            action = self.toolbar.addAction(self.style().standardIcon(icon), label)
+            action.setToolTip(label)
             action.triggered.connect(lambda _checked=False, cb=handler: cb())
 
-    def _toolbar_actions(self, name: str) -> list[tuple[str, object]]:
-        """The screen's primary actions, each exactly once."""
-        list_screen = self.screens["list"]
-        detail = self.screens["detail"]
-        cbs = self.screens["cbs"]
-        entries = self.screens["cbs_entries"]
-        return {
-            "list": [("Add project", list_screen.add_project), ("CBS templates", list_screen.open_cbs)],
-            "detail": [("Back", detail.go_back), ("Add item", detail.add_line_item), ("Delete", detail.delete_selected_item)],
-            "cbs": [("New", cbs.new_template), ("Rename", cbs.rename_selected), ("Open", cbs.open_selected), ("Delete", cbs.delete_selected)],
-            "cbs_entries": [
-                ("Back", entries.go_back),
-                ("Add", entries.add_entry),
-                ("Save", entries.save_entry),
-                ("Up", lambda: entries.move_selected(-1)),
-                ("Down", lambda: entries.move_selected(1)),
-                ("In", entries.indent_selected),
-                ("Out", entries.outdent_selected),
-                ("Delete", entries.delete_selected),
-            ],
-        }[name]
+    def _toolbar_actions(self, widget: QWidget | None) -> list[tuple]:
+        """The active view's primary actions as (label, standard icon, handler)."""
+        if widget is self.overview:
+            return [
+                ("Add project", QStyle.SP_FileDialogNewFolder, self.overview.add_project),
+                ("Delete", QStyle.SP_TrashIcon, self.overview.delete_selected),
+                ("CBS templates", QStyle.SP_DirIcon, self.open_cbs_overview),
+            ]
+        if isinstance(widget, ProjectDetailScreen):
+            return [
+                ("Add item", QStyle.SP_FileDialogNewFolder, widget.add_item),
+                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected_item),
+            ]
+        if widget is self.cbs_overview:
+            return [
+                ("New", QStyle.SP_FileDialogNewFolder, widget.new_template),
+                ("Rename", QStyle.SP_DialogApplyButton, widget.rename_selected),
+                ("Open", QStyle.SP_DialogOpenButton, widget.open_selected),
+                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected),
+            ]
+        if isinstance(widget, CbsEntriesScreen):
+            return [
+                ("Add", QStyle.SP_FileDialogNewFolder, widget.add_entry),
+                ("Save", QStyle.SP_DialogSaveButton, widget.save_entry),
+                ("Up", QStyle.SP_ArrowUp, lambda: widget.move_selected(-1)),
+                ("Down", QStyle.SP_ArrowDown, lambda: widget.move_selected(1)),
+                ("In", QStyle.SP_ArrowForward, widget.indent_selected),
+                ("Out", QStyle.SP_ArrowBack, widget.outdent_selected),
+                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected),
+            ]
+        return []
 
     def closeEvent(self, event) -> None:
         """Close the storage connection when the window closes."""
@@ -807,4 +897,5 @@ class PinkeApp:
 
 
 def main() -> None:
+    """Run the pinke application."""
     PinkeApp().run()

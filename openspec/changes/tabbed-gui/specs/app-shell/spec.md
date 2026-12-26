@@ -1,0 +1,81 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Navigation between project list and project detail
+The system SHALL navigate between views by switching tabs in a tab widget below the toolbar instead of swapping a single stacked screen: the project overview is a permanent tab, and each opened project or CBS template is shown in its own closable tab. The former Back actions are removed; users return to the overview by selecting its tab or by closing a detail tab.
+
+#### Scenario: Opening a project
+- **WHEN** the user opens a project from the project overview
+- **THEN** a tab with that project's detail view is opened and selected
+
+#### Scenario: Returning to the list
+- **WHEN** the user selects the project overview tab or closes a project tab
+- **THEN** the project overview is shown again
+
+#### Scenario: Two projects open at the same time
+- **WHEN** the user opens a second project while a first project tab is open
+- **THEN** both project tabs exist and each shows its own project
+
+### Requirement: Menu bar with dropdown menus
+The system SHALL show a native menu bar (QMenuBar) at the top of the main window with the menus File, CBS, and Help. Each menu opens as a dropdown list of actions: File offers New project and Quit; CBS offers CBS templates; Help offers About. New project opens the Add project dialog; CBS templates opens or focuses the CBS overview tab.
+
+#### Scenario: Opening a menu
+- **WHEN** the user activates a menu in the menu bar (e.g. CBS)
+- **THEN** a dropdown with that menu's actions is shown
+
+#### Scenario: Menu actions navigate
+- **WHEN** the user picks "CBS templates" in the CBS menu or "New project" in the File menu
+- **THEN** the CBS overview tab is opened or focused, or the Add project dialog is shown
+
+#### Scenario: Quit and About
+- **WHEN** the user picks Quit in the File menu
+- **THEN** the application closes
+- **WHEN** the user picks About in the Help menu
+- **THEN** a dialog with application information is shown
+
+### Requirement: Toolbar with the screen's primary actions
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions.
+
+#### Scenario: Toolbar on the project list
+- **WHEN** the project overview tab is active
+- **THEN** the toolbar shows icon actions with tooltips for Add project, Delete (acting on the selected project row), and CBS templates, each exactly once
+
+#### Scenario: Toolbar on a project detail tab
+- **WHEN** a project detail tab is active
+- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row), each exactly once
+
+#### Scenario: Toolbar on the CBS overview tab
+- **WHEN** the CBS overview tab is active
+- **THEN** the toolbar shows icon actions with tooltips for New, Rename, Open, and Delete (acting on the selected template row), each exactly once
+
+#### Scenario: Toolbar on the CBS editor
+- **WHEN** the entry view of a template is displayed in its tab
+- **THEN** the toolbar shows icon actions with tooltips for Add, Save, Up, Down, In, Out, Delete, each exactly once, and they act on the selected entry row
+
+## ADDED Requirements
+
+### Requirement: Permanent project overview tab
+The system SHALL present the project overview as a tab that is always present and cannot be closed.
+
+#### Scenario: Attempting to close the overview tab
+- **WHEN** the user tries to close the project overview tab
+- **THEN** the tab remains open and the overview stays available
+
+### Requirement: One tab per open project or template
+The system SHALL open each project and each CBS template in its own tab and SHALL focus the existing tab instead of opening a duplicate when the same project or template is opened again.
+
+#### Scenario: Reopening an already open project
+- **WHEN** the user opens a project whose tab is already open
+- **THEN** the existing tab is focused and no second tab for that project is opened
+
+#### Scenario: Opening two different projects
+- **WHEN** the user opens two different projects
+- **THEN** two separate project tabs exist, each showing its own project
+
+### Requirement: Tables use the full available width
+The system SHALL stretch the columns of every table so the table uses the full width available in its view.
+
+#### Scenario: Resizing the window
+- **WHEN** the user widens or narrows the main window
+- **THEN** the table columns grow or shrink so the table still fills the available width

@@ -2,7 +2,13 @@
 import os
 
 import pytest
-from PySide6.QtWidgets import QAbstractItemView, QTableWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QHeaderView,
+    QTabBar,
+    QTableWidget,
+)
 
 import pinke.app as app_module
 from pinke.app import (
@@ -11,7 +17,9 @@ from pinke.app import (
     TOP_LEVEL_LABEL,
     MainWindow,
     PinkeApp,
+    ProjectDetailScreen,
 )
+from pinke.dialogs import LineItemDialog, ProjectDialog
 
 
 @pytest.fixture
@@ -58,10 +66,40 @@ def table_row(table, row_index):
     return [table.item(row_index, c).text() for c in range(table.columnCount())]
 
 
-def test_build_shows_empty_state(window):
-    screen = window.screens["list"]
-    assert window.stack.currentWidget() is screen
-    assert screen.empty_label.isVisibleTo(window) or screen.empty_label.parent() is not None
+def make_project(win, name="Demo"):
+    """Create a project in storage and refresh the overview table."""
+    project = win.storage.create_project(name)
+    win.overview.refresh()
+    return project
+
+
+def open_project_tab(win, project):
+    """Open a project's detail tab and return its screen."""
+    win.open_project(project)
+    return win._project_tabs[project.id]
+
+
+def fake_dialog_exec(monkeypatch, dialog_class, fill):
+    """Patch a dialog class's exec: fill the fields, accept, return the result.
+
+    Mirrors a real modal run: the result is Accepted only when the dialog's
+    accept logic succeeded.
+    """
+
+    def fake_exec(dialog):
+        fill(dialog)
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(dialog_class, "exec", fake_exec)
+
+
+def test_build_shows_permanent_overview_tab(window):
+    assert window.tabs.currentWidget() is window.overview
+    assert window.tabs.count() == 1
+    # the overview tab has no close button
+    assert window.tabs.tabBar().tabButton(0, QTabBar.RightSide) is None
+    assert not window.overview.empty_label.isHidden()
 
 
 def test_native_menu_bar_with_menus(window):
@@ -74,90 +112,237 @@ def test_native_menu_bar_with_menus(window):
     assert menu_action(window, "Help", "About") is not None
 
 
-def test_menu_action_navigates(window):
+def test_menu_cbs_templates_opens_tab(window):
     menu_action(window, "CBS", "CBS templates").trigger()
-    assert window.stack.currentWidget() is window.screens["cbs"]
+    assert window.tabs.currentWidget() is window.cbs_overview
+    # triggering again focuses the existing tab instead of duplicating it
+    menu_action(window, "CBS", "CBS templates").trigger()
+    assert window.tabs.count() == 2
+
+
+def test_menu_new_project_opens_dialog(window, monkeypatch):
+    fake_dialog_exec(monkeypatch, ProjectDialog, lambda d: d.name_input.setText("Demo"))
     menu_action(window, "File", "New project").trigger()
-    assert window.stack.currentWidget() is window.screens["list"]
-
-
-def test_toolbar_actions_once_per_screen(window):
-    expected = {
-        "list": ["Add project", "CBS templates"],
-        "detail": ["Back", "Add item", "Delete"],
-        "cbs": ["New", "Rename", "Open", "Delete"],
-        "cbs_entries": ["Back", "Add", "Save", "Up", "Down", "In", "Out", "Delete"],
-    }
-    for name, labels in expected.items():
-        window.show_screen(name)
-        texts = action_texts(window)
-        for label in labels:
-            assert texts.count(label) == 1, (name, label)
-
-
-def test_create_project_flow(window):
-    screen = window.screens["list"]
-
-    screen.name_input.setText("")
-    screen.add_project()
-    assert "empty" in screen.error_label.text()
-    assert window.storage.list_projects() == []
-
-    screen.name_input.setText("Demo")
-    screen.add_project()
-    assert screen.error_label.text() == ""
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
+    assert window.tabs.currentWidget() is window.overview
+    assert window.overview.table.rowCount() == 1
 
 
-def test_project_detail_line_items_and_total(window):
-    list_screen = window.screens["list"]
-    detail = window.screens["detail"]
+def test_toolbar_icon_actions_per_active_tab(window):
+    # project overview tab
+    texts = action_texts(window)
+    for label in ("Add project", "Delete", "CBS templates"):
+        assert texts.count(label) == 1
+    assert "Back" not in texts
+    for action in toolbar_actions(window):
+        assert not action.icon().isNull()
+        assert action.toolTip() == action.text()
 
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    project = window.storage.list_projects()[0]
-    detail.open_project(project)
+    # project detail tab
+    project = make_project(window)
+    open_project_tab(window, project)
+    texts = action_texts(window)
+    for label in ("Add item", "Delete"):
+        assert texts.count(label) == 1
+    assert "Back" not in texts
+
+    # CBS overview tab
+    window.open_cbs_overview()
+    texts = action_texts(window)
+    for label in ("New", "Rename", "Open", "Delete"):
+        assert texts.count(label) == 1
+
+    # CBS editor tab
+    template = window.storage.list_templates()[0]
+    window.open_template(template)
+    texts = action_texts(window)
+    for label in ("Add", "Save", "Up", "Down", "In", "Out", "Delete"):
+        assert texts.count(label) == 1
+    assert "Back" not in texts
+
+
+def test_two_projects_open_in_separate_tabs(window):
+    p1 = make_project(window, "One")
+    p2 = make_project(window, "Two")
+    window.open_project(p1)
+    window.open_project(p2)
+    assert window.tabs.count() == 3  # overview + two project tabs
+    assert window.tabs.currentWidget() is window._project_tabs[p2.id]
+
+
+def test_reopening_project_focuses_existing_tab(window):
+    p1 = make_project(window, "One")
+    p2 = make_project(window, "Two")
+    window.open_project(p1)
+    window.open_project(p2)
+    window.open_project(p1)
+    assert window.tabs.count() == 3
+    assert window.tabs.currentWidget() is window._project_tabs[p1.id]
+
+
+def test_overview_tab_cannot_be_closed(window):
+    project = make_project(window)
+    window.open_project(project)
+    window.close_tab(window.tabs.indexOf(window.overview))
+    assert window.tabs.indexOf(window.overview) >= 0
+    assert window.tabs.count() == 2
+
+
+def test_closing_tab_unregisters_widget(window):
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.close_tab(window.tabs.indexOf(detail))
+    assert project.id not in window._project_tabs
+    assert window.tabs.indexOf(detail) < 0
+    assert window.tabs.count() == 1
+
+
+def test_deleting_project_closes_its_tab(window, monkeypatch):
+    monkeypatch.setattr(
+        app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Yes)
+    )
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    open_project_tab(window, project)
+    window.show_overview()
+    window.overview.table.selectRow(0)
+    window.overview.delete_selected()
+    assert window.storage.list_projects() == []
+    assert project.id not in window._project_tabs
+    assert window.tabs.count() == 1
+
+
+def test_deleting_template_closes_its_editor_tab(window):
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    cbs.name_input.setText("My plan")
+    cbs.new_template()
+    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    window.open_template(template)
+    assert window.tabs.count() == 3  # overview + CBS overview + editor
+
+    cbs.refresh()
+    names = [table_row(cbs.templates_table, r)[0] for r in range(cbs.templates_table.rowCount())]
+    cbs.templates_table.selectRow(names.index("My plan"))
+    cbs.delete_selected()
+    assert template.id not in window._template_tabs
+    assert window.tabs.count() == 2
+
+
+def test_renamed_template_updates_tab_text(window):
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    cbs.name_input.setText("My plan")
+    cbs.new_template()
+    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    index = window.tabs.indexOf(screen)
+    assert window.tabs.tabText(index) == "My plan"
+
+    window.storage.rename_template(template.id, "Renamed")
+    screen.refresh()
+    assert window.tabs.tabText(index) == "Renamed"
+
+
+def test_overview_lists_projects_as_table(window):
+    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
+    make_project(window, "Demo")
+    table = window.overview.table
+    assert isinstance(table, QTableWidget)
+    assert table.selectionBehavior() == QAbstractItemView.SelectRows
+    assert table_headers(table) == ["Project", "CBS template"]
+    assert table_row(table, 0) == ["Demo", builtin.name]
+
+
+def test_overview_double_click_opens_project_tab(window):
+    project = make_project(window)
+    window.overview.table.cellDoubleClicked.emit(0, 0)
+    assert window.tabs.currentWidget() is window._project_tabs[project.id]
+
+
+def test_overview_delete_requires_selection(window):
+    make_project(window)
+    window.overview.delete_selected()
+    assert "select" in window.overview.error_label.text()
+    assert len(window.storage.list_projects()) == 1
+
+
+def test_overview_delete_cancel_keeps_project(window, monkeypatch):
+    monkeypatch.setattr(
+        app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Cancel)
+    )
+    project = make_project(window)
+    window.overview.table.selectRow(0)
+    window.overview.delete_selected()
+    assert window.storage.get_project(project.id) is not None
+
+
+def test_add_project_action_opens_dialog_and_refreshes(window, monkeypatch):
+    fake_dialog_exec(monkeypatch, ProjectDialog, lambda d: d.name_input.setText("Demo"))
+    trigger_action(window, "Add project")
+    assert [p.name for p in window.storage.list_projects()] == ["Demo"]
+    assert window.overview.table.rowCount() == 1
+    assert table_row(window.overview.table, 0)[0] == "Demo"
+
+
+def test_detail_has_no_input_row(window):
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    for attribute in ("desc_input", "code_combo", "qty_input", "price_input"):
+        assert not hasattr(detail, attribute)
+
+
+def test_detail_add_item_via_dialog(window, monkeypatch):
+    project = make_project(window)
+    detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
     assert detail.total_label.text() == "Total: 0.00"
 
-    detail.desc_input.setText("a")
-    detail.qty_input.setText("2")
-    detail.price_input.setText("50")
-    detail.add_line_item()
-    detail.desc_input.setText("b")
-    detail.qty_input.setText("3")
-    detail.price_input.setText("10.5")
-    detail.add_line_item()
+    def fill_a(dialog):
+        dialog.desc_input.setText("a")
+        dialog.qty_input.setText("2")
+        dialog.price_input.setText("50")
+
+    fake_dialog_exec(monkeypatch, LineItemDialog, fill_a)
+    trigger_action(window, "Add item")
+    assert detail.total_label.text() == "Total: 100.00"
+    assert detail.items_table.rowCount() == 1
+    assert table_row(detail.items_table, 0)[1] == "a"
+
+    def fill_b(dialog):
+        dialog.desc_input.setText("b")
+        dialog.qty_input.setText("3")
+        dialog.price_input.setText("10.5")
+
+    fake_dialog_exec(monkeypatch, LineItemDialog, fill_b)
+    detail.add_item()
     assert detail.total_label.text() == "Total: 131.50"
+    assert detail.items_table.rowCount() == 2
 
-    detail.desc_input.setText("bad")
-    detail.qty_input.setText("0")
-    detail.price_input.setText("1")
-    detail.add_line_item()
-    assert "greater than zero" in detail.error_label.text()
-    assert len(window.storage.line_items_for_project(project.id)) == 2
 
-    detail.qty_input.setText("abc")
-    detail.add_line_item()
-    assert "number" in detail.error_label.text()
+def test_detail_add_item_invalid_input_adds_nothing(window, monkeypatch):
+    project = make_project(window)
+    detail = open_project_tab(window, project)
 
-    item = window.storage.line_items_for_project(project.id)[0]
-    detail.delete_line_item(item)
-    assert detail.total_label.text() == "Total: 31.50"
+    def fill(dialog):
+        dialog.desc_input.setText("bad")
+        dialog.qty_input.setText("0")
+        dialog.price_input.setText("1")
+
+    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
+    detail.add_item()
+    assert window.storage.line_items_for_project(project.id) == []
+    assert detail.items_table.rowCount() == 0
+    assert detail.total_label.text() == "Total: 0.00"
 
 
 def test_detail_line_items_rendered_as_table(window):
     """Line items appear as rows of a QTableWidget with header and columns."""
-    list_screen = window.screens["list"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    detail = window.screens["detail"]
-    detail.open_project(window.storage.list_projects()[0])
-
-    detail.desc_input.setText("a")
-    detail.qty_input.setText("2")
-    detail.price_input.setText("50")
-    detail.add_line_item()
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
 
     table = detail.items_table
     assert isinstance(table, QTableWidget)
@@ -169,31 +354,22 @@ def test_detail_line_items_rendered_as_table(window):
     assert qty == "2"
     assert price == "50.00"
     assert total == "100.00"
-    assert code  # CBS code shown in the first column
+    assert code == "2"
 
 
 def test_detail_delete_acts_on_selected_row(window):
     """Selecting a line-item row and pressing the toolbar Delete removes it."""
-    list_screen = window.screens["list"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    detail = window.screens["detail"]
-    detail.open_project(window.storage.list_projects()[0])
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    window.storage.add_line_item(project.id, "b", 3, 10.5, "2")
+    detail.refresh()
 
-    for desc, qty, price in (("a", "2", "50"), ("b", "3", "10.5")):
-        detail.desc_input.setText(desc)
-        detail.qty_input.setText(qty)
-        detail.price_input.setText(price)
-        detail.add_line_item()
-
-    window.show_screen("detail")
-    # row selection selects the row
     detail.items_table.selectRow(0)
     assert detail._selected_item_id == detail._item_ids[0]
 
-    # toolbar Delete removes the selected row and recomputes the total
     trigger_action(window, "Delete")
-    assert len(window.storage.line_items_for_project(detail.project.id)) == 1
+    assert len(window.storage.line_items_for_project(project.id)) == 1
     assert detail.total_label.text() == "Total: 31.50"
     assert detail._selected_item_id is None
 
@@ -202,54 +378,28 @@ def test_detail_delete_acts_on_selected_row(window):
     assert "select" in detail.error_label.text()
 
 
-def test_delete_project_flow(window, monkeypatch):
-    monkeypatch.setattr(
-        app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Yes)
-    )
-    list_screen = window.screens["list"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    project = window.storage.list_projects()[0]
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
-
-    list_screen.delete_project(project)
-    assert window.storage.list_projects() == []
-
-
-def test_delete_project_confirmation_cancel(window, monkeypatch):
-    monkeypatch.setattr(
-        app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Cancel)
-    )
-    list_screen = window.screens["list"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    project = window.storage.list_projects()[0]
-
-    list_screen.ask_delete(project)
-    assert window.storage.get_project(project.id) is not None
-
-
-def test_navigation_between_screens(window):
-    list_screen = window.screens["list"]
-    detail = window.screens["detail"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    project = window.storage.list_projects()[0]
-    list_screen.open_project(project)
-    assert window.stack.currentWidget() is detail
-    assert detail.project.id == project.id
-    detail.go_back()
-    assert window.stack.currentWidget() is list_screen
+def test_tables_stretch_to_full_width(window):
+    """Every table stretches its columns over the available width."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.open_cbs_overview()
+    for table in (
+        window.overview.table,
+        detail.items_table,
+        window.cbs_overview.templates_table,
+    ):
+        header = table.horizontalHeader()
+        for column in range(table.columnCount()):
+            assert header.sectionResizeMode(column) == QHeaderView.Stretch
 
 
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
     """Views no-op gracefully when no project is selected."""
     win = MainWindow(str(tmp_path / "bare.db"))
     qtbot.addWidget(win)
-    detail = win.screens["detail"]
+    detail = ProjectDetailScreen(win)
     detail.refresh()
-    detail.add_line_item()
-    detail.go_back()
+    detail.add_item()
     assert detail.project is None
     assert win.storage.list_projects() == []
 
@@ -273,14 +423,12 @@ def test_close_closes_storage(window, qapp):
 
 
 def test_cbs_manager_flow(window):
-    list_screen = window.screens["list"]
-    list_screen.open_cbs()
-    assert window.stack.currentWidget() is window.screens["cbs"]
-    cbs = window.screens["cbs"]
+    window.open_cbs_overview()
+    assert window.tabs.currentWidget() is window.cbs_overview
+    cbs = window.cbs_overview
     assert any(t.is_builtin for t in window.storage.list_templates())
 
     # each action appears exactly once in the overview toolbar
-    window.show_screen("cbs")
     for text in ("New", "Rename", "Open", "Delete"):
         assert action_texts(window).count(text) == 1
 
@@ -299,8 +447,8 @@ def test_cbs_manager_flow(window):
 
 
 def test_cbs_manager_table_select_rename_delete(window):
-    cbs = window.screens["cbs"]
-    cbs.refresh()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
     builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
 
     # the overview is a QTableWidget with header row and columns Template / Kind
@@ -346,27 +494,44 @@ def test_cbs_manager_table_select_rename_delete(window):
     assert "select" in cbs.error_label.text()
 
 
+def test_cbs_overview_double_click_opens_editor_tab(window):
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
+    names = [table_row(cbs.templates_table, r)[0] for r in range(cbs.templates_table.rowCount())]
+    row = names.index(builtin.name + " (built-in)")
+
+    cbs.templates_table.cellDoubleClicked.emit(row, 0)
+    assert window.tabs.currentWidget() is window._template_tabs[builtin.id]
+
+    # double-clicking again focuses the existing editor tab
+    window.show_overview()
+    cbs.templates_table.cellDoubleClicked.emit(row, 0)
+    assert window.tabs.count() == 3  # overview + CBS overview + one editor tab
+    assert window.tabs.currentWidget() is window._template_tabs[builtin.id]
+
+
 def test_cbs_entries_screen_add_and_reject_duplicate(window):
     builtin = window.storage.list_templates()[0]
-    entries_screen = window.screens["cbs_entries"]
-    entries_screen.open_template(builtin)
-    assert entries_screen.title_label.text() == builtin.name
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+    assert screen.title_label.text() == builtin.name
 
-    entries_screen.code_input.setText("X1")
-    entries_screen.desc_input.setText("Excavation")
-    entries_screen.add_entry()
+    screen.code_input.setText("X1")
+    screen.desc_input.setText("Excavation")
+    screen.add_entry()
     assert "X1" in [e.code for e in window.storage.entries_for_template(builtin.id)]
 
-    entries_screen.code_input.setText("X1")
-    entries_screen.add_entry()
-    assert "already exists" in entries_screen.error_label.text()
+    screen.code_input.setText("X1")
+    screen.add_entry()
+    assert "already exists" in screen.error_label.text()
 
 
 def test_cbs_entries_table_structure_and_indent(window):
     """Entries render as a Code/Description table; depth shows as code-cell indent."""
     builtin = window.storage.list_templates()[0]
-    screen = window.screens["cbs_entries"]
-    screen.open_template(builtin)
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
 
     # the parent picker offers "top level" plus every entry of the template
     values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
@@ -394,24 +559,11 @@ def test_cbs_entries_table_structure_and_indent(window):
     assert row[0] == INDENT + "2X"  # depth 1 -> indented code cell
 
 
-def test_project_detail_code_combo_shows_tree_order(window):
-    list_screen = window.screens["list"]
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    detail = window.screens["detail"]
-    detail.open_project(window.storage.list_projects()[0])
-    values = [detail.code_combo.itemText(i) for i in range(detail.code_combo.count())]
-    assert "2 — Gebäude" in values
-    assert INDENT + "21 — Rohbau 1" in values  # group indented by depth
-    assert values.index("2 — Gebäude") < values.index(INDENT + "21 — Rohbau 1")
-
-
 def test_cbs_entries_screen_selection_editor(window):
     """Select an entry row; the toolbar buttons act on the selection."""
     template = window.storage.create_template("Editor")
-    screen = window.screens["cbs_entries"]
-    screen.open_template(template)
-    window.show_screen("cbs_entries", template=template)
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
 
     # each action appears exactly once in the toolbar
     for text in ("Add", "Save", "Up", "Down", "In", "Out", "Delete"):
@@ -463,29 +615,3 @@ def test_cbs_entries_screen_selection_editor(window):
     # Save without a selection shows an error
     screen.save_entry()
     assert "select" in screen.error_label.text()
-
-
-def test_project_form_template_and_detail_code(window):
-    list_screen = window.screens["list"]
-    builtin = window.storage.list_templates()[0]
-    assert list_screen.template_combo.currentText() == builtin.name
-
-    list_screen.name_input.setText("Demo")
-    list_screen.add_project()
-    project = window.storage.list_projects()[0]
-    assert project.cbs_template_id == builtin.id
-
-    detail = window.screens["detail"]
-    detail.open_project(project)
-    assert detail.template_label.text() == builtin.name
-    assert "2" in detail._entry_codes
-
-    index = [detail.code_combo.itemText(i) for i in range(detail.code_combo.count())].index("2 — Gebäude")
-    detail.code_combo.setCurrentIndex(index)
-    detail.desc_input.setText("a")
-    detail.qty_input.setText("2")
-    detail.price_input.setText("50")
-    detail.add_line_item()
-    item = window.storage.line_items_for_project(project.id)[0]
-    assert item.cbs_code == "2"
-    assert detail.total_label.text() == "Total: 100.00"

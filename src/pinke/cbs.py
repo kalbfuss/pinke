@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
+INDENT = "    "  # one indent step per hierarchy depth in entry tables
 
 
 @dataclass
@@ -48,6 +49,11 @@ class CbsTemplate:
             if entry.id == entry_id:
                 return entry
         return None
+
+
+def entry_label(entry: CbsEntry) -> str:
+    """Display text of a CBS entry: code plus description when present."""
+    return f"{entry.code} — {entry.description}" if entry.description else entry.code
 
 
 def _key(entry: CbsEntry) -> int:
