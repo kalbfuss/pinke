@@ -5,6 +5,7 @@ import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QHeaderView,
     QTabBar,
@@ -1125,3 +1126,48 @@ def test_status_bar_indicator_follows_preferences_dialog(window, monkeypatch):
     menu_action(window, "File", "Preferences…").trigger()
     assert window.language_button.text() == "DE"
     assert language_menu_action(window, "de").isChecked()
+
+
+def click_language_menu_action(qtbot, win, value):
+    """Open the language menu with a real click and click the given action."""
+    qtbot.mouseClick(win.language_button, Qt.LeftButton)
+    menu = win.language_menu
+    assert menu.isVisible()
+    rect = menu.actionGeometry(win._language_actions[value])
+    qtbot.mouseClick(menu, Qt.LeftButton, pos=rect.center())
+    QApplication.instance().processEvents()
+
+
+def checked_language_values(win):
+    """The preference values of all currently checked language actions."""
+    return [v for v, a in win._language_actions.items() if a.isChecked()]
+
+
+def test_language_menu_marks_exactly_one_choice(window, qtbot):
+    """Picking choices via real mouse clicks always marks exactly one."""
+    window.show()
+    assert checked_language_values(window) == ["system"]
+
+    click_language_menu_action(qtbot, window, "de")
+    assert checked_language_values(window) == ["de"]
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
+
+    click_language_menu_action(qtbot, window, "en")
+    assert checked_language_values(window) == ["en"]
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "en"
+
+    click_language_menu_action(qtbot, window, "system")
+    assert checked_language_values(window) == ["system"]
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "system"
+
+
+def test_language_menu_clicking_selected_choice_keeps_it(window, qtbot):
+    """Clicking the already-selected choice does not unmark it."""
+    window.show()
+    click_language_menu_action(qtbot, window, "de")
+    assert checked_language_values(window) == ["de"]
+
+    click_language_menu_action(qtbot, window, "de")
+    assert checked_language_values(window) == ["de"]
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
+    assert window.overview.title_label.text() == "Projekte"

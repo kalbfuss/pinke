@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, QSettings, Qt, Signal
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -962,18 +963,23 @@ class MainWindow(QMainWindow):
         two-letter code; clicking it opens a menu with the same choices as
         the Preferences dialog. The actions are built once and updated in
         place by ``_retranslate_status_bar`` (never cleared while the menu
-        may be executing a selection).
+        may be executing a selection). They form an exclusive
+        ``QActionGroup`` so at most one choice is ever marked selected,
+        independent of handler timing.
         """
         self.language_button = QToolButton()
         self.language_button.setPopupMode(QToolButton.InstantPopup)
         self.language_menu = QMenu(self.language_button)
         self.language_button.setMenu(self.language_menu)
         self.statusBar().addPermanentWidget(self.language_button)
+        self._language_group = QActionGroup(self.language_menu)
+        self._language_group.setExclusive(True)
         self._language_actions = {}
         for value, _label in language_choices():
             action = self.language_menu.addAction("")
             action.setData(value)
             action.setCheckable(True)
+            self._language_group.addAction(action)
             action.triggered.connect(
                 lambda _checked=False, v=value: self._select_language(v)
             )
