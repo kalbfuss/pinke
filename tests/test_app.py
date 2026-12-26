@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 import pinke.app as app_module
 from pinke.app import (
     DB_FILENAME,
+    DEFAULT_WINDOW_HEIGHT,
+    DEFAULT_WINDOW_WIDTH,
     INDENT,
     TOP_LEVEL_LABEL,
     MainWindow,
@@ -26,7 +28,8 @@ from pinke.dialogs import LineItemDialog, ProjectDialog
 @pytest.fixture
 def window(tmp_path, qapp, qtbot):
     """A MainWindow on a fresh temp database; closed (and storage closed) after the test."""
-    win = MainWindow(str(tmp_path / "app.db"))
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win)
     return win
 
@@ -111,6 +114,17 @@ def test_native_menu_bar_with_menus(window):
     assert menu_action(window, "File", "Quit") is not None
     assert menu_action(window, "CBS", "CBS templates") is not None
     assert menu_action(window, "Help", "About") is not None
+
+
+def test_menu_quit_closes_window_and_saves_size(window, qapp):
+    window.show()
+    window.resize(640, 480)
+    qapp.processEvents()
+    menu_action(window, "File", "Quit").trigger()
+    qapp.processEvents()
+    assert not window.isVisible()
+    assert int(window.settings.value("window/width")) == 640
+    assert int(window.settings.value("window/height")) == 480
 
 
 def test_menu_cbs_templates_opens_tab(window):
@@ -472,7 +486,8 @@ def test_tables_stretch_to_full_width(window):
 
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
     """Views no-op gracefully when no project is selected."""
-    win = MainWindow(str(tmp_path / "bare.db"))
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "bare.db"), settings=settings)
     qtbot.addWidget(win)
     detail = ProjectDetailScreen(win)
     detail.refresh()
@@ -833,3 +848,44 @@ def test_cbs_entry_table_is_not_sortable(window):
     after = [table_row(table, r)[0] for r in range(table.rowCount())]
     assert after == before
     assert not header.isSortIndicatorShown()
+
+
+def make_settings(tmp_path):
+    """A temporary QSettings INI file for window-state tests."""
+    return QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+
+
+def test_first_start_uses_larger_default_size(tmp_path, qapp, qtbot):
+    win = MainWindow(str(tmp_path / "a.db"), settings=make_settings(tmp_path))
+    qtbot.addWidget(win)
+    assert win.width() == DEFAULT_WINDOW_WIDTH
+    assert win.height() == DEFAULT_WINDOW_HEIGHT
+
+
+def test_window_size_is_restored(tmp_path, qapp, qtbot):
+    settings = make_settings(tmp_path)
+    win = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    qtbot.addWidget(win)
+    available = win.screen().availableGeometry()
+    width = max(200, available.width() // 2)
+    height = max(200, available.height() // 2)
+    win.resize(width, height)
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    qtbot.addWidget(win2)
+    assert win2.width() == width
+    assert win2.height() == height
+
+
+def test_maximized_state_is_restored(tmp_path, qapp, qtbot):
+    settings = make_settings(tmp_path)
+    win = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    qtbot.addWidget(win)
+    win.showMaximized()
+    assert win.isMaximized()
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    qtbot.addWidget(win2)
+    assert win2.isMaximized()

@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -45,6 +45,8 @@ from pinke.validation import ValidationError
 
 DB_FILENAME = "pinke.db"
 TOP_LEVEL_LABEL = "top level"
+DEFAULT_WINDOW_WIDTH = 1280
+DEFAULT_WINDOW_HEIGHT = 800
 
 
 def _default_data_dir() -> str:
@@ -160,6 +162,13 @@ def make_error_label() -> QLabel:
     label = QLabel("")
     label.setStyleSheet("color: red")
     return label
+
+
+def _as_bool(value) -> bool:
+    """Interpret a QSettings value as bool (INI roundtrips may yield strings)."""
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return bool(value)
 
 
 def make_line_edit(hint: str, width: int | None = None) -> QLineEdit:
@@ -802,14 +811,22 @@ class MainWindow(QMainWindow):
 
     The central widget is a ``QTabWidget``: a permanent project overview tab
     plus one closable tab per open project or CBS template. The toolbar is
-    rebuilt with the active tab's icon actions on every tab change.
+    rebuilt with the active tab's icon actions on every tab change. The window
+    size and maximized state are saved on close (QSettings) and restored on
+    construction.
     """
 
-    def __init__(self, db_path: str | Path, **kwargs) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        settings: QSettings | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(**kwargs)
         self.setWindowTitle("pinke")
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = Storage(str(db_path))
+        self.settings = settings if settings is not None else QSettings("pinke", "pinke")
 
         self.overview = ProjectListScreen(self, objectName="overview")
         self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
@@ -831,6 +848,7 @@ class MainWindow(QMainWindow):
         self.tabs.tabBar().setTabButton(overview_index, QTabBar.RightSide, None)
         self.overview.refresh()
         self._build_toolbar()
+        self._restore_window_geometry()
 
     def _build_menus(self) -> None:
         """Native menu bar: File (New project, Quit), CBS (CBS templates), Help (About)."""
@@ -839,7 +857,7 @@ class MainWindow(QMainWindow):
         new_project_action = file_menu.addAction("New project")
         new_project_action.triggered.connect(self._new_project)
         quit_action = file_menu.addAction("Quit")
-        quit_action.triggered.connect(QApplication.quit)
+        quit_action.triggered.connect(self.close)
         cbs_menu = menu_bar.addMenu("CBS")
         cbs_action = cbs_menu.addAction("CBS templates")
         cbs_action.triggered.connect(self.open_cbs_overview)
@@ -984,8 +1002,35 @@ class MainWindow(QMainWindow):
             ]
         return []
 
+    def _restore_window_geometry(self) -> None:
+        """Restore the saved window size or apply the larger default size."""
+        if self.settings.contains("window/width"):
+            width = self._settings_int("window/width", DEFAULT_WINDOW_WIDTH)
+            height = self._settings_int("window/height", DEFAULT_WINDOW_HEIGHT)
+        else:
+            width, height = DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT
+        self.resize(width, height)
+        if _as_bool(self.settings.value("window/maximized", False)):
+            self.setWindowState(self.windowState() | Qt.WindowMaximized)
+
+    def _settings_int(self, key: str, default: int) -> int:
+        """Read an integer setting, falling back to default on bad values."""
+        try:
+            return int(self.settings.value(key, default))
+        except (TypeError, ValueError):
+            return default
+
     def closeEvent(self, event) -> None:
-        """Close the storage connection when the window closes."""
+        """Save the window size and maximized state, then close the storage.
+
+        normalGeometry() is the pre-maximize geometry, so a maximized window
+        still saves the size it returns to when unmaximized.
+        """
+        geometry = self.normalGeometry()
+        self.settings.setValue("window/width", geometry.width())
+        self.settings.setValue("window/height", geometry.height())
+        self.settings.setValue("window/maximized", self.isMaximized())
+        self.settings.sync()
         self.storage.close()
         super().closeEvent(event)
 
