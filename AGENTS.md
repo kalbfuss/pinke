@@ -117,3 +117,15 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
   them before writing or changing OpenSpec artifacts.
 - After implementing a change, sync specs with `openspec-sync-specs` and
   archive with `openspec-archive-change`.
+- Keep the implementation pace up: run targeted tests for the modules you
+  touch while implementing, and start the full suite exactly once at the
+  end as a background process — use its ~2 minute runtime for the spec sync
+  and archive instead of waiting idle.
+- Keep OpenSpec artifacts proportional to the change: short proposals,
+  designs, and task lists for small changes, and batch the CLI checks
+  (`validate`, `status`, `instructions`) instead of running them one by
+  one. `openspec/config.yaml` sets no depth rules, so brevity is fine.
+- For deltas with only ADDED requirements, try `openspec archive -y
+  <change>` first — one command syncs and archives. Keep the agent-driven
+  merge for MODIFIED/REMOVED/RENAMED deltas: the CLI's deterministic spec
+  merge is in maintenance mode.
