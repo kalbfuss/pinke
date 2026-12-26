@@ -692,3 +692,144 @@ def test_cbs_entries_screen_selection_editor(window):
     # Save without a selection shows an error
     screen.save_entry()
     assert "select" in screen.error_label.text()
+
+
+def test_overview_sort_by_header_click(window):
+    """First click sorts ascending with arrow, second click descending."""
+    make_project(window, "Bravo")
+    make_project(window, "Alpha")
+    make_project(window, "Charlie")
+    table = window.overview.table
+    header = table.horizontalHeader()
+
+    # natural order (by name), no sort indicator yet
+    assert [table_row(table, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
+    assert not header.isSortIndicatorShown()
+
+    header.sectionClicked.emit(0)
+    assert header.isSortIndicatorShown()
+    assert header.sortIndicatorSection() == 0
+    assert header.sortIndicatorOrder() == Qt.AscendingOrder
+    assert [table_row(table, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
+
+    header.sectionClicked.emit(0)
+    assert header.sortIndicatorOrder() == Qt.DescendingOrder
+    assert [table_row(table, r)[0] for r in range(3)] == ["Charlie", "Bravo", "Alpha"]
+
+    # clicking another column switches to ascending by that column
+    header.sectionClicked.emit(2)
+    assert header.sortIndicatorSection() == 2
+    assert header.sortIndicatorOrder() == Qt.AscendingOrder
+
+
+def test_overview_sort_by_total_keeps_row_mapping(window):
+    """Sorting by Total reorders rows; double-click opens the right project."""
+    p_high = make_project(window, "High")
+    p_low = make_project(window, "Low")
+    window.storage.add_line_item(p_high.id, "x", 2, 50.0, "2")  # 100.00
+    window.storage.add_line_item(p_low.id, "x", 1, 10.0, "2")  # 10.00
+    window.overview.refresh()
+    table = window.overview.table
+
+    table.horizontalHeader().sectionClicked.emit(2)  # Total ascending
+    assert [table_row(table, r)[0] for r in range(2)] == ["Low", "High"]
+
+    # double-click on the first (sorted) row opens the low project's tab
+    table.cellDoubleClicked.emit(0, 0)
+    assert window.tabs.currentWidget() is window._project_tabs[p_low.id]
+
+    # selection acts on the sorted row's project
+    window.show_overview()
+    table.selectRow(1)  # "High" after ascending sort
+    assert window.overview._selected_id == p_high.id
+
+
+def test_line_items_sort_numeric_and_keep_row_mapping(window, monkeypatch):
+    """Qty sorts numerically (2 before 10); selection/edit/delete follow the sort."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "ten", 10, 1.0, "2")
+    window.storage.add_line_item(project.id, "two", 2, 1.0, "2")
+    detail.refresh()
+    table = detail.items_table
+    header = table.horizontalHeader()
+
+    # natural order is insertion order
+    assert [table_row(table, r)[1] for r in range(2)] == ["ten", "two"]
+
+    header.sectionClicked.emit(2)  # Qty ascending: numeric, so 2 before 10
+    assert [table_row(table, r)[1] for r in range(2)] == ["two", "ten"]
+    assert header.sortIndicatorOrder() == Qt.AscendingOrder
+
+    items = window.storage.line_items_for_project(project.id)  # insertion order
+    table.selectRow(0)  # visual row 0 is "two" after sorting
+    assert detail._selected_item_id == items[1].id
+
+    # double-click edits the item of the sorted row
+    def fill(dialog):
+        assert dialog.desc_input.text() == "two"
+        dialog.desc_input.setText("TWO")
+
+    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
+    table.cellDoubleClicked.emit(0, 0)
+    descriptions = {i.description for i in window.storage.line_items_for_project(project.id)}
+    assert descriptions == {"ten", "TWO"}
+
+    # toolbar Delete removes the selected sorted row's item
+    table.selectRow(0)
+    trigger_action(window, "Delete")
+    remaining = [i.description for i in window.storage.line_items_for_project(project.id)]
+    assert remaining == ["ten"]
+
+
+def test_sort_survives_data_refresh(window):
+    """An active sort is re-applied when the table's data changes."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "b", 2, 1.0, "2")
+    detail.refresh()
+    header = detail.items_table.horizontalHeader()
+    header.sectionClicked.emit(1)  # Description ascending
+
+    window.storage.add_line_item(project.id, "a", 1, 1.0, "2")
+    detail.refresh()
+    table = detail.items_table
+    assert [table_row(table, r)[1] for r in range(2)] == ["a", "b"]
+    assert header.isSortIndicatorShown()
+    assert header.sortIndicatorSection() == 1
+
+
+def test_cbs_templates_sort_and_selection(window):
+    """The template table sorts by header click; selection follows the sort."""
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    cbs.name_input.setText("My plan")
+    cbs.new_template()
+    table = cbs.templates_table
+    header = table.horizontalHeader()
+
+    header.sectionClicked.emit(1)  # Kind ascending: built-in before user
+    kinds = [table_row(table, r)[1] for r in range(table.rowCount())]
+    assert kinds == sorted(kinds)
+    assert header.isSortIndicatorShown()
+
+    names = [table_row(table, r)[0] for r in range(table.rowCount())]
+    table.selectRow(names.index("My plan"))
+    assert cbs.name_input.text() == "My plan"
+    assert cbs._selected_id is not None
+
+
+def test_cbs_entry_table_is_not_sortable(window):
+    """The entry table keeps tree order; its header is not clickable."""
+    builtin = window.storage.list_templates()[0]
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+    table = screen.entries_table
+    header = table.horizontalHeader()
+    assert not header.sectionsClickable()
+
+    before = [table_row(table, r)[0] for r in range(table.rowCount())]
+    header.sectionClicked.emit(0)
+    after = [table_row(table, r)[0] for r in range(table.rowCount())]
+    assert after == before
+    assert not header.isSortIndicatorShown()

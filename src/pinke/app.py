@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -57,15 +58,22 @@ def _default_data_dir() -> str:
     return str(Path.home() / ".local" / "share" / "pinke")
 
 
-def make_table(headers: list[str], numeric_columns: tuple[int, ...] = ()) -> QTableWidget:
+def make_table(
+    headers: list[str],
+    numeric_columns: tuple[int, ...] = (),
+    sortable: bool = True,
+) -> QTableWidget:
     """Read-only, full-width table with a header row and whole-row selection.
 
     Columns whose index is in ``numeric_columns`` are right-aligned (cells
-    and header); all other columns are left-aligned.
+    and header); all other columns are left-aligned. When ``sortable`` is
+    false, the header sections are not clickable (the CBS entry table stays
+    in tree order).
     """
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    table.horizontalHeader().setSectionsClickable(sortable)
     table.numeric_columns = frozenset(numeric_columns)
     for column in range(len(headers)):
         table.horizontalHeaderItem(column).setTextAlignment(
@@ -95,6 +103,56 @@ def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
             cell.setTextAlignment(column_alignment(table, column))
             table.setItem(row_index, column, cell)
     table.setUpdatesEnabled(True)
+
+
+def _sort_key(value: str, numeric: bool) -> float | str:
+    """Sort key of a cell value: numeric value for numeric columns, text else."""
+    return float(value) if numeric else str(value)
+
+
+class TableSort:
+    """Clickable column sorting for one table.
+
+    Owns the sort state (column, direction), toggles it on header clicks, and
+    reorders rows and their row-id list together in ``apply`` so the screens'
+    ``ids[row]`` mapping always matches the visible row. The header arrow is
+    rendered natively via the sort indicator. The sort is stable: equal keys
+    keep their natural order.
+    """
+
+    def __init__(self, table: QTableWidget, on_change: Callable[[], None]) -> None:
+        self.table = table
+        self.column: int | None = None
+        self.descending = False
+        self._on_change = on_change
+        table.horizontalHeader().sectionClicked.connect(self._on_section_clicked)
+
+    def _on_section_clicked(self, column: int) -> None:
+        """Sort by a new column ascending; clicking the same column reverses."""
+        if self.column == column:
+            self.descending = not self.descending
+        else:
+            self.column = column
+            self.descending = False
+        self._on_change()
+
+    def apply(self, rows: list[tuple], ids: list[int]) -> tuple[list[tuple], list[int]]:
+        """Return rows and ids in display order and update the sort indicator."""
+        header = self.table.horizontalHeader()
+        if self.column is None:
+            header.setSortIndicatorShown(False)
+            return rows, ids
+        numeric = self.column in self.table.numeric_columns
+        order = sorted(
+            range(len(rows)),
+            key=lambda i: _sort_key(rows[i][self.column], numeric),
+            reverse=self.descending,
+        )
+        header.setSortIndicator(
+            self.column, Qt.DescendingOrder if self.descending else Qt.AscendingOrder
+        )
+        header.setSortIndicatorShown(True)
+        return [rows[i] for i in order], [ids[i] for i in order]
 
 
 def make_error_label() -> QLabel:
@@ -140,6 +198,7 @@ class ProjectListScreen(QWidget):
         self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.table.cellDoubleClicked.connect(self._on_double_click)
+        self.sort = TableSort(self.table, on_change=self.refresh)
         self.error_label = make_error_label()
 
         layout = QVBoxLayout(self)
@@ -163,6 +222,7 @@ class ProjectListScreen(QWidget):
                     format_amount(self.storage.project_total(project.id)),
                 )
             )
+        rows, self._project_ids = self.sort.apply(rows, self._project_ids)
         self._syncing = True
         set_table_rows(self.table, rows)
         self._syncing = False
@@ -256,6 +316,7 @@ class ProjectDetailScreen(QWidget):
         )
         self.items_table.itemSelectionChanged.connect(self._on_selection)
         self.items_table.cellDoubleClicked.connect(self._on_double_click)
+        self.sort = TableSort(self.items_table, on_change=self.refresh)
         self.error_label = make_error_label()
 
         layout = QVBoxLayout(self)
@@ -280,21 +341,19 @@ class ProjectDetailScreen(QWidget):
         if self.project is None:
             return
         items = self.storage.line_items_for_project(self.project.id)
-        self._item_ids = [item.id for item in items]
+        rows = [
+            (
+                item.cbs_code,
+                item.description,
+                f"{item.quantity:g}",
+                format_amount(item.unit_price),
+                format_amount(line_total(item)),
+            )
+            for item in items
+        ]
+        rows, self._item_ids = self.sort.apply(rows, [item.id for item in items])
         self._syncing = True
-        set_table_rows(
-            self.items_table,
-            [
-                (
-                    item.cbs_code,
-                    item.description,
-                    f"{item.quantity:g}",
-                    format_amount(item.unit_price),
-                    format_amount(line_total(item)),
-                )
-                for item in items
-            ],
-        )
+        set_table_rows(self.items_table, rows)
         if self._selected_item_id not in self._item_ids:
             self._selected_item_id = None
         else:
@@ -391,6 +450,7 @@ class CbsManagerScreen(QWidget):
         self.templates_table = make_table(["Template", "Kind"])
         self.templates_table.itemSelectionChanged.connect(self._on_selection)
         self.templates_table.cellDoubleClicked.connect(self._on_double_click)
+        self.sort = TableSort(self.templates_table, on_change=self.refresh)
 
         self.name_input = make_line_edit("Template name")
         self.error_label = make_error_label()
@@ -404,18 +464,18 @@ class CbsManagerScreen(QWidget):
     def refresh(self) -> None:
         """Rebuild the template table, keeping the selection if possible."""
         templates = self.storage.list_templates()
-        self._template_ids = [template.id for template in templates]
-        self._syncing = True
-        set_table_rows(
-            self.templates_table,
-            [
-                (
-                    template.name + (" (built-in)" if template.is_builtin else ""),
-                    "built-in" if template.is_builtin else "user",
-                )
-                for template in templates
-            ],
+        rows = [
+            (
+                template.name + (" (built-in)" if template.is_builtin else ""),
+                "built-in" if template.is_builtin else "user",
+            )
+            for template in templates
+        ]
+        rows, self._template_ids = self.sort.apply(
+            rows, [template.id for template in templates]
         )
+        self._syncing = True
+        set_table_rows(self.templates_table, rows)
         self._syncing = False
         if self._selected_id not in self._template_ids:
             self._selected_id = None
@@ -538,7 +598,7 @@ class CbsEntriesScreen(QWidget):
         self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel("")
-        self.entries_table = make_table(["Code", "Description"])
+        self.entries_table = make_table(["Code", "Description"], sortable=False)
         self.entries_table.itemSelectionChanged.connect(self._on_selection)
 
         self.error_label = make_error_label()
