@@ -57,11 +57,20 @@ def _default_data_dir() -> str:
     return str(Path.home() / ".local" / "share" / "pinke")
 
 
-def make_table(headers: list[str]) -> QTableWidget:
-    """Read-only, full-width table with a header row and whole-row selection."""
+def make_table(headers: list[str], numeric_columns: tuple[int, ...] = ()) -> QTableWidget:
+    """Read-only, full-width table with a header row and whole-row selection.
+
+    Columns whose index is in ``numeric_columns`` are right-aligned (cells
+    and header); all other columns are left-aligned.
+    """
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    table.numeric_columns = frozenset(numeric_columns)
+    for column in range(len(headers)):
+        table.horizontalHeaderItem(column).setTextAlignment(
+            column_alignment(table, column)
+        )
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -69,14 +78,21 @@ def make_table(headers: list[str]) -> QTableWidget:
     return table
 
 
+def column_alignment(table: QTableWidget, column: int) -> Qt.AlignmentFlag:
+    """Alignment of a column's cells and header: right for numeric, left for text."""
+    if column in table.numeric_columns:
+        return Qt.AlignRight | Qt.AlignVCenter
+    return Qt.AlignLeft | Qt.AlignVCenter
+
+
 def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
-    """Replace all rows of a table widget; cells are left-aligned text."""
+    """Replace all rows of a table widget; cells aligned per column type."""
     table.setUpdatesEnabled(False)
     table.setRowCount(len(rows))
     for row_index, row in enumerate(rows):
         for column, value in enumerate(row):
             cell = QTableWidgetItem(str(value))
-            cell.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            cell.setTextAlignment(column_alignment(table, column))
             table.setItem(row_index, column, cell)
     table.setUpdatesEnabled(True)
 
@@ -121,7 +137,7 @@ class ProjectListScreen(QWidget):
 
         self.title_label = QLabel("Projects")
         self.empty_label = QLabel("No projects yet")
-        self.table = make_table(["Project", "CBS template", "Total"])
+        self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.error_label = make_error_label()
@@ -234,8 +250,12 @@ class ProjectDetailScreen(QWidget):
         header.addWidget(self.template_label)
 
         self.total_label = QLabel("Total: 0.00")
-        self.items_table = make_table(["CBS code", "Description", "Qty", "Unit price", "Total"])
+        self.items_table = make_table(
+            ["CBS code", "Description", "Qty", "Unit price", "Total"],
+            numeric_columns=(2, 3, 4),
+        )
         self.items_table.itemSelectionChanged.connect(self._on_selection)
+        self.items_table.cellDoubleClicked.connect(self._on_double_click)
         self.error_label = make_error_label()
 
         layout = QVBoxLayout(self)
@@ -297,13 +317,19 @@ class ProjectDetailScreen(QWidget):
             self._selected_item_id = self._item_ids[row_index]
             self.error_label.setText("")
 
-    def _selected_item(self) -> LineItem | None:
-        if self._selected_item_id is None or self.project is None:
+    def _find_item(self, item_id: int) -> LineItem | None:
+        """The line item with the given id in this project, if it still exists."""
+        if self.project is None:
             return None
         for item in self.storage.line_items_for_project(self.project.id):
-            if item.id == self._selected_item_id:
+            if item.id == item_id:
                 return item
         return None
+
+    def _selected_item(self) -> LineItem | None:
+        if self._selected_item_id is None:
+            return None
+        return self._find_item(self._selected_item_id)
 
     def add_item(self) -> None:
         """Open the Add item dialog; refresh table and total after adding."""
@@ -313,6 +339,23 @@ class ProjectDetailScreen(QWidget):
         if dialog.exec() == QDialog.Accepted:
             self.error_label.setText("")
             self.refresh()
+
+    def edit_item(self, item: LineItem) -> None:
+        """Open the edit dialog for a line item; refresh table and total on accept."""
+        if self.project is None:
+            return
+        dialog = LineItemDialog(self.storage, self.project, self, item=item)
+        if dialog.exec() == QDialog.Accepted:
+            self.error_label.setText("")
+            self.refresh()
+
+    def _on_double_click(self, row: int, column: int) -> None:
+        """Open the edit dialog for the double-clicked line-item row."""
+        if not (0 <= row < len(self._item_ids)):
+            return
+        item = self._find_item(self._item_ids[row])
+        if item is not None:
+            self.edit_item(item)
 
     def delete_line_item(self, item: LineItem) -> None:
         """Delete a line item and refresh the table and total."""

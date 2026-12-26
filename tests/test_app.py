@@ -2,6 +2,7 @@
 import os
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -251,7 +252,7 @@ def test_overview_lists_projects_as_table(window):
     table = window.overview.table
     assert isinstance(table, QTableWidget)
     assert table.selectionBehavior() == QAbstractItemView.SelectRows
-    assert table_headers(table) == ["Project", "CBS template", "Total"]
+    assert table_headers(table) == ["Project", "CBS", "Total"]
     assert table_row(table, 0) == ["Demo", builtin.name, "0.00"]
 
 
@@ -264,7 +265,7 @@ def test_overview_shows_total_column(window):
     window.overview.refresh()
 
     table = window.overview.table
-    assert table_headers(table) == ["Project", "CBS template", "Total"]
+    assert table_headers(table) == ["Project", "CBS", "Total"]
     rows = {table_row(table, r)[0]: table_row(table, r) for r in range(table.rowCount())}
     assert rows["Demo"][2] == "131.50"
     assert rows["Empty"][2] == "0.00"
@@ -404,6 +405,54 @@ def test_detail_delete_acts_on_selected_row(window):
     # Delete without a selection shows an error
     detail.delete_selected_item()
     assert "select" in detail.error_label.text()
+
+
+def test_table_column_alignment(window):
+    """Text columns are left-aligned, numeric columns and headers right-aligned."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail = open_project_tab(window, project)
+    window.overview.refresh()
+
+    def align_of(item):
+        alignment = item.textAlignment()
+        return "right" if alignment & Qt.AlignRight else "left"
+
+    overview = window.overview.table
+    for column, expected in enumerate(["left", "left", "right"]):
+        assert align_of(overview.horizontalHeaderItem(column)) == expected
+        assert align_of(overview.item(0, column)) == expected
+
+    items = detail.items_table
+    for column, expected in enumerate(["left", "left", "right", "right", "right"]):
+        assert align_of(items.horizontalHeaderItem(column)) == expected
+        assert align_of(items.item(0, column)) == expected
+
+
+def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
+    """Double-clicking a line-item row opens the edit dialog and applies changes."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Edit item"
+        assert dialog.desc_input.text() == "a"  # prefilled with the item's values
+        dialog.desc_input.setText("edited")
+        dialog.qty_input.setText("1")
+        dialog.price_input.setText("99")
+
+    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
+    detail.items_table.cellDoubleClicked.emit(0, 0)
+
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].description == "edited"
+    assert items[0].quantity == 1
+    assert items[0].unit_price == 99.0
+    assert detail.total_label.text() == "Total: 99.00"
+    assert table_row(detail.items_table, 0)[1] == "edited"
 
 
 def test_tables_stretch_to_full_width(window):

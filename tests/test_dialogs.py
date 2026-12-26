@@ -78,7 +78,7 @@ def test_line_item_dialog_adds_valid_item(storage, project, qapp):
         "2 — Gebäude"
     )
     dialog.code_combo.setCurrentIndex(index)
-    item = dialog.add_line_item()
+    item = dialog.save()
     assert item is not None
     assert item.cbs_code == "2"
     assert dialog.error_label.text() == ""
@@ -90,11 +90,11 @@ def test_line_item_dialog_rejects_invalid_values(storage, project, qapp):
     dialog.desc_input.setText("bad")
     dialog.qty_input.setText("0")
     dialog.price_input.setText("1")
-    assert dialog.add_line_item() is None
+    assert dialog.save() is None
     assert "greater than zero" in dialog.error_label.text()
 
     dialog.qty_input.setText("abc")
-    assert dialog.add_line_item() is None
+    assert dialog.save() is None
     assert "number" in dialog.error_label.text()
     assert storage.line_items_for_project(project.id) == []
 
@@ -112,3 +112,40 @@ def test_line_item_dialog_accept_only_on_success(storage, project, qapp):
     dialog.accept()
     assert dialog.result() == QDialog.Accepted
     assert dialog.created_item is not None
+
+
+def test_line_item_dialog_edit_mode_prefills_fields(storage, project, qapp):
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    dialog = LineItemDialog(storage, project, item=item)
+    assert dialog.windowTitle() == "Edit item"
+    assert dialog.desc_input.text() == "a"
+    assert dialog.qty_input.text() == "2"
+    assert dialog.price_input.text() == "50.00"
+    assert dialog.selected_code() == "2"
+
+
+def test_line_item_dialog_edit_updates_item(storage, project, qapp):
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    dialog = LineItemDialog(storage, project, item=item)
+    dialog.desc_input.setText("b")
+    dialog.qty_input.setText("3")
+    dialog.price_input.setText("10.5")
+    updated = dialog.save()
+    assert updated is not None
+    assert updated.id == item.id
+    items = storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].description == "b"
+    assert items[0].quantity == 3
+    assert items[0].unit_price == 10.5
+
+
+def test_line_item_dialog_edit_rejects_invalid(storage, project, qapp):
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    dialog = LineItemDialog(storage, project, item=item)
+    dialog.qty_input.setText("0")
+    assert dialog.save() is None
+    assert "greater than zero" in dialog.error_label.text()
+    unchanged = storage.line_items_for_project(project.id)[0]
+    assert unchanged.description == "a"
+    assert unchanged.quantity == 2

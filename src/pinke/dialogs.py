@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.cbs import INDENT, entry_depths, entry_label
-from pinke.models import LineItem, Project
+from pinke.models import LineItem, Project, format_amount
 from pinke.storage import Storage
 from pinke.validation import ValidationError, parse_number
 
@@ -108,16 +108,25 @@ class ProjectDialog(QDialog):
 
 
 class LineItemDialog(QDialog):
-    """Modal dialog for adding a line item to a project."""
+    """Modal dialog for adding a line item to a project or editing an existing one.
+
+    Without ``item`` the dialog adds a new line item on accept; with ``item``
+    it is prefilled with that item's values and updates it on accept.
+    """
 
     def __init__(
-        self, storage: Storage, project: Project, parent: QWidget | None = None
+        self,
+        storage: Storage,
+        project: Project,
+        parent: QWidget | None = None,
+        item: LineItem | None = None,
     ) -> None:
         super().__init__(parent)
         self.storage = storage
         self.project = project
+        self.item = item
         self.created_item: LineItem | None = None
-        self.setWindowTitle("Add item")
+        self.setWindowTitle("Edit item" if item is not None else "Add item")
 
         self.desc_input = _make_line_edit("Description")
         self.code_combo = QComboBox()
@@ -141,6 +150,17 @@ class LineItemDialog(QDialog):
         layout.addWidget(self.buttons)
 
         self._load_codes()
+        if item is not None:
+            self._fill_fields(item)
+
+    def _fill_fields(self, item: LineItem) -> None:
+        """Prefill the dialog fields with an existing line item's values."""
+        self.desc_input.setText(item.description)
+        self.qty_input.setText(f"{item.quantity:g}")
+        self.price_input.setText(format_amount(item.unit_price))
+        index = self.code_combo.findData(item.cbs_code)
+        if index >= 0:
+            self.code_combo.setCurrentIndex(index)
 
     def _load_codes(self) -> None:
         """Fill the CBS code picker with the project template's entries."""
@@ -161,31 +181,43 @@ class LineItemDialog(QDialog):
         data = self.code_combo.currentData()
         return data if data is not None else ""
 
-    def add_line_item(self) -> LineItem | None:
-        """Add the line item from the dialog fields.
+    def save(self) -> LineItem | None:
+        """Add or update the line item from the dialog fields.
 
-        Returns the new line item, or None after showing the validation error
-        in the dialog's error label.
+        Returns the saved line item, or None after showing the validation
+        error in the dialog's error label.
         """
         try:
             quantity = parse_number(self.qty_input.text(), "quantity")
             price = parse_number(self.price_input.text(), "unit price")
-            item = self.storage.add_line_item(
-                self.project.id,
-                self.desc_input.text(),
-                quantity,
-                price,
-                self.selected_code(),
-            )
+            if self.item is None:
+                item = self.storage.add_line_item(
+                    self.project.id,
+                    self.desc_input.text(),
+                    quantity,
+                    price,
+                    self.selected_code(),
+                )
+            else:
+                item = self.storage.update_line_item(
+                    self.item.id,
+                    self.desc_input.text(),
+                    quantity,
+                    price,
+                    self.selected_code(),
+                )
         except ValidationError as exc:
             self.error_label.setText(str(exc))
+            return None
+        if item is None:
+            self.error_label.setText("line item does not exist")
             return None
         self.error_label.setText("")
         return item
 
     def accept(self) -> None:
-        """Close with Accept only when the line item was added successfully."""
-        item = self.add_line_item()
+        """Close with Accept only when the line item was saved successfully."""
+        item = self.save()
         if item is not None:
             self.created_item = item
             super().accept()
