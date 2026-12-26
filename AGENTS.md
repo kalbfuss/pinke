@@ -94,6 +94,10 @@ env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bk
   straightforward control flow, no unnecessary complexity.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
+- When a change is fully carried through (implemented, tested, spec-synced,
+  archived, committed), say so explicitly at the end of the turn — name the
+  change, the test result, and the commit — instead of leaving the
+  completion status ambiguous.
 
 ## Devcontainer
 
