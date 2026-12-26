@@ -1049,3 +1049,79 @@ def test_builtin_titles_follow_language_user_data_does_not(window, monkeypatch):
     uscreen = window._template_tabs[user.id]
     values = [uscreen.parent_combo.itemText(i) for i in range(uscreen.parent_combo.count())]
     assert "A — Alpha" in values
+
+
+def language_menu_action(win, value):
+    """The status bar language menu action for a preference value."""
+    return win._language_actions[value]
+
+
+def test_status_bar_shows_active_language_code(window):
+    """The status bar indicator shows the resolved language as a code."""
+    assert window.language_button.text() == "EN"
+    assert window.language_button.toolTip() == "Language"
+    # the menu offers the same choices as the Preferences dialog
+    values = [a.data() for a in window.language_menu.actions()]
+    assert values == ["system", "en", "de"]
+    labels = [a.text() for a in window.language_menu.actions()]
+    assert labels == ["System language", "English", "Deutsch"]
+    # the saved preference (default: system) is checked
+    assert language_menu_action(window, "system").isChecked()
+    assert not language_menu_action(window, "de").isChecked()
+
+
+def test_status_bar_indicator_with_saved_german_preference(tmp_path, qapp, qtbot):
+    """A saved "de" preference shows "DE" on construction."""
+    win = make_window(tmp_path, qtbot, preference="de")
+    assert win.language_button.text() == "DE"
+    assert language_menu_action(win, "de").isChecked()
+
+
+def test_status_bar_menu_switches_language_and_persists(window):
+    """Picking a language in the indicator menu applies and saves it at once."""
+    language_menu_action(window, "de").trigger()
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
+    assert window.overview.title_label.text() == "Projekte"
+    assert window.language_button.text() == "DE"
+    assert language_menu_action(window, "de").isChecked()
+    assert not language_menu_action(window, "system").isChecked()
+    # menu labels follow the new active language
+    assert language_menu_action(window, "system").text() == "Systemsprache"
+    assert window.language_button.toolTip() == "Sprache"
+
+    # the preference survives a relaunch
+    win2 = MainWindow(str(window.storage.path), settings=window.settings)
+    assert win2.language_button.text() == "DE"
+    assert win2.overview.title_label.text() == "Projekte"
+    win2.close()
+
+
+def test_status_bar_menu_system_choice_resolves_locale(window, monkeypatch):
+    """Picking "System language" saves "system" and resolves the stubbed locale."""
+
+    class FakeLocale:
+        def name(self):
+            return "de_CH"
+
+    class FakeQLocale:
+        @staticmethod
+        def system():
+            return FakeLocale()
+
+    monkeypatch.setattr(app_module, "QLocale", FakeQLocale)
+    language_menu_action(window, "system").trigger()
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "system"
+    assert window.language_button.text() == "DE"
+    assert window.overview.title_label.text() == "Projekte"
+
+
+def test_status_bar_indicator_follows_preferences_dialog(window, monkeypatch):
+    """A language change via the Preferences dialog updates the indicator."""
+
+    def fill(dialog):
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+    assert window.language_button.text() == "DE"
+    assert language_menu_action(window, "de").isChecked()

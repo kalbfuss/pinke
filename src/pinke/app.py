@@ -27,12 +27,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QStyle,
     QTabBar,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -47,6 +49,8 @@ from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
     SYSTEM,
+    current_language,
+    language_choices,
     resolve_language,
     set_language,
     tr,
@@ -881,9 +885,10 @@ class MainWindow(QMainWindow):
 
     The central widget is a ``QTabWidget``: a permanent project overview tab
     plus one closable tab per open project or CBS template. The toolbar is
-    rebuilt with the active tab's icon actions on every tab change. The window
-    size and maximized state are saved on close (QSettings) and restored on
-    construction.
+    rebuilt with the active tab's icon actions on every tab change. The
+    status bar's right edge holds a language indicator menu for quick
+    language switching. The window size and maximized state are saved on
+    close (QSettings) and restored on construction.
     """
 
     def __init__(
@@ -913,6 +918,7 @@ class MainWindow(QMainWindow):
 
         self.toolbar = self.addToolBar(tr("Actions"))
         self._build_menus()
+        self._build_status_bar()
 
         overview_index = self.tabs.addTab(self.overview, tr("Projects"))
         # the project overview tab is permanent: no close button
@@ -949,6 +955,47 @@ class MainWindow(QMainWindow):
         # internal keys are the English source names, independent of the UI language
         self.menus = {"File": self.menu_file, "CBS": self.menu_cbs, "Help": self.menu_help}
 
+    def _build_status_bar(self) -> None:
+        """Status bar with a language indicator menu pinned to its right edge.
+
+        The button shows the resolved active language as an uppercase
+        two-letter code; clicking it opens a menu with the same choices as
+        the Preferences dialog. The actions are built once and updated in
+        place by ``_retranslate_status_bar`` (never cleared while the menu
+        may be executing a selection).
+        """
+        self.language_button = QToolButton()
+        self.language_button.setPopupMode(QToolButton.InstantPopup)
+        self.language_menu = QMenu(self.language_button)
+        self.language_button.setMenu(self.language_menu)
+        self.statusBar().addPermanentWidget(self.language_button)
+        self._language_actions = {}
+        for value, _label in language_choices():
+            action = self.language_menu.addAction("")
+            action.setData(value)
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda _checked=False, v=value: self._select_language(v)
+            )
+            self._language_actions[value] = action
+
+    def _select_language(self, preference: str) -> None:
+        """Save a language choice from the status bar menu and apply it at once."""
+        self.settings.setValue(LANGUAGE_SETTING_KEY, preference)
+        self.settings.sync()
+        self._resolve_language()
+        self.apply_language()
+
+    def _retranslate_status_bar(self) -> None:
+        """Update the language indicator: code, tooltip, menu texts, check state."""
+        preference = str(self.settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
+        for value, label in language_choices():
+            action = self._language_actions[value]
+            action.setText(label)
+            action.setChecked(value == preference)
+        self.language_button.setText(current_language().upper())
+        self.language_button.setToolTip(tr("Language"))
+
     def retranslate(self) -> None:
         """Re-apply the active language to menus, tab titles, and the toolbar."""
         self.menu_file.setTitle(tr("File"))
@@ -967,6 +1014,7 @@ class MainWindow(QMainWindow):
             self.tabs.setTabText(cbs_index, tr("CBS templates"))
         self.toolbar.setWindowTitle(tr("Actions"))
         self._build_toolbar()
+        self._retranslate_status_bar()
 
     def apply_language(self) -> None:
         """Retranslate the whole window after the active language changed."""
