@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, QSettings, Qt, Signal
-from PySide6.QtGui import QActionGroup
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -58,7 +58,13 @@ from pinke.i18n import (
     trf,
 )
 from pinke.models import LineItem, Project, format_amount, line_total
-from pinke.storage import Storage
+from pinke.storage import DatabaseState, Storage
+from pinke.undo import (
+    DEFAULT_MAX_UNDO_STEPS,
+    UNDO_STEPS_SETTING_KEY,
+    UndoableStorage,
+    UndoStack,
+)
 from pinke.validation import ValidationError
 
 DB_FILENAME = "pinke.db"
@@ -199,6 +205,15 @@ def _as_bool(value) -> bool:
     if isinstance(value, str):
         return value.strip().lower() == "true"
     return bool(value)
+
+
+def _deduplicated_shortcuts(*keys: QKeySequence) -> list[QKeySequence]:
+    """Shortcut list with duplicates removed (platform keys may coincide)."""
+    unique: list[QKeySequence] = []
+    for key in keys:
+        if key not in unique:
+            unique.append(key)
+    return unique
 
 
 def make_line_edit(hint: str, width: int | None = None) -> QLineEdit:
@@ -886,10 +901,13 @@ class MainWindow(QMainWindow):
 
     The central widget is a ``QTabWidget``: a permanent project overview tab
     plus one closable tab per open project or CBS template. The toolbar is
-    rebuilt with the active tab's icon actions on every tab change. The
-    status bar's right edge holds a language indicator menu for quick
-    language switching. The window size and maximized state are saved on
-    close (QSettings) and restored on construction.
+    rebuilt with the active tab's icon actions on every tab change, followed
+    by the universal Undo/Redo actions. The status bar's right edge holds a
+    language indicator menu for quick language switching. The window size
+    and maximized state are saved on close (QSettings) and restored on
+    construction. Every data change made through ``self.storage`` (the
+    recording ``UndoableStorage`` facade) is undoable via ``undo()`` /
+    ``redo()`` within the session.
     """
 
     def __init__(
@@ -901,9 +919,16 @@ class MainWindow(QMainWindow):
         super().__init__(**kwargs)
         self.setWindowTitle("pinke")
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self.storage = Storage(str(db_path))
         self.settings = settings if settings is not None else QSettings("pinke", "pinke")
         self._resolve_language()
+        self.undo_stack = UndoStack(
+            self._settings_int(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)
+        )
+        # the facade records every data change made through this object
+        self.storage = UndoableStorage(
+            Storage(str(db_path)), self.undo_stack, on_record=self._update_undo_actions
+        )
+        self._build_undo_actions()
 
         self.overview = ProjectListScreen(self, objectName="overview")
         self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
@@ -932,6 +957,80 @@ class MainWindow(QMainWindow):
         """Resolve the saved language preference and set the active language."""
         preference = str(self.settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
         set_language(resolve_language(preference, QLocale.system().name()))
+
+    def _build_undo_actions(self) -> None:
+        """Create the persistent Undo/Redo actions shown in every toolbar.
+
+        The actions are created once and re-added by every toolbar rebuild;
+        their texts follow the active language in ``retranslate`` and their
+        enabled state follows the stack in ``_update_undo_actions``.
+        """
+        self.action_undo = QAction(
+            QIcon.fromTheme(
+                "edit-undo", self.style().standardIcon(QStyle.SP_ArrowBack)
+            ),
+            "",
+            self,
+        )
+        self.action_undo.setShortcuts(
+            _deduplicated_shortcuts(QKeySequence.Undo, QKeySequence("Ctrl+Z"))
+        )
+        self.action_undo.triggered.connect(self.undo)
+        self.action_redo = QAction(
+            QIcon.fromTheme(
+                "edit-redo", self.style().standardIcon(QStyle.SP_ArrowForward)
+            ),
+            "",
+            self,
+        )
+        self.action_redo.setShortcuts(
+            _deduplicated_shortcuts(
+                QKeySequence.Redo, QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")
+            )
+        )
+        self.action_redo.triggered.connect(self.redo)
+        self._update_undo_actions()
+
+    def _update_undo_actions(self) -> None:
+        """Enable the Undo/Redo actions exactly when steps are available."""
+        self.action_undo.setEnabled(self.undo_stack.can_undo())
+        self.action_redo.setEnabled(self.undo_stack.can_redo())
+
+    def undo(self) -> None:
+        """Restore the previous data state and refresh all open views."""
+        self._restore_state(self.undo_stack.undo(self.storage.snapshot()))
+
+    def redo(self) -> None:
+        """Re-apply the next undone data state and refresh all open views."""
+        self._restore_state(self.undo_stack.redo(self.storage.snapshot()))
+
+    def _restore_state(self, target: DatabaseState | None) -> None:
+        """Restore a stack state, refresh every view, and drop stale tabs."""
+        if target is None:
+            return
+        self.storage.restore(target)
+        self._close_stale_tabs()
+        for screen in (
+            self.overview,
+            self.cbs_overview,
+            *self._project_tabs.values(),
+            *self._template_tabs.values(),
+        ):
+            screen.refresh()
+        self._update_undo_actions()
+
+    def _close_stale_tabs(self) -> None:
+        """Close tabs whose project or template no longer exists."""
+        for project_id in [
+            pid for pid in self._project_tabs if self.storage.get_project(pid) is None
+        ]:
+            self.close_project_tab(project_id)
+        for template_id in [
+            tid
+            for tid in self._template_tabs
+            if self.storage.get_template(tid) is None
+        ]:
+            self.close_template_tab(template_id)
 
     def _build_menus(self) -> None:
         """Native menu bar: File (New project, Preferences, Quit), CBS, Help.
@@ -1019,6 +1118,10 @@ class MainWindow(QMainWindow):
         if cbs_index >= 0:
             self.tabs.setTabText(cbs_index, tr("CBS templates"))
         self.toolbar.setWindowTitle(tr("Actions"))
+        self.action_undo.setText(tr("Undo"))
+        self.action_undo.setToolTip(tr("Undo"))
+        self.action_redo.setText(tr("Redo"))
+        self.action_redo.setToolTip(tr("Redo"))
         self._build_toolbar()
         self._retranslate_status_bar()
 
@@ -1034,9 +1137,13 @@ class MainWindow(QMainWindow):
             screen.retranslate()
 
     def _open_preferences(self) -> None:
-        """Open the Preferences dialog; apply a chosen language immediately."""
+        """Open the Preferences dialog; apply language and undo limit at once."""
         dialog = PreferencesDialog(self.settings, self)
         if dialog.exec() == QDialog.Accepted:
+            self.undo_stack.set_max_steps(
+                self._settings_int(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)
+            )
+            self._update_undo_actions()
             self._resolve_language()
             self.apply_language()
 
@@ -1139,12 +1246,19 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
 
     def _build_toolbar(self) -> None:
-        """Rebuild the toolbar with the active view's icon actions."""
+        """Rebuild the toolbar with the active view's icon actions.
+
+        The Undo/Redo actions follow on every tab after a separator, so they
+        are available universally, independent of the active view.
+        """
         self.toolbar.clear()
         for label, icon, handler in self._toolbar_actions(self.tabs.currentWidget()):
             action = self.toolbar.addAction(self.style().standardIcon(icon), label)
             action.setToolTip(label)
             action.triggered.connect(lambda _checked=False, cb=handler: cb())
+        self.toolbar.addSeparator()
+        self.toolbar.addAction(self.action_undo)
+        self.toolbar.addAction(self.action_redo)
 
     def _toolbar_actions(self, widget: QWidget | None) -> list[tuple]:
         """The active view's primary actions as (label, standard icon, handler)."""

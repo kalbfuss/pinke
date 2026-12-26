@@ -232,3 +232,50 @@ def test_preferences_dialog_german_labels(tmp_path, qapp):
         assert labels[0] == "Systemsprache"
     finally:
         set_language("en")
+
+
+def test_preferences_dialog_undo_steps_default(tmp_path, qapp):
+    """The undo-step spin box defaults to 50 and allows 0..999."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.undo import DEFAULT_MAX_UNDO_STEPS
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    dialog = PreferencesDialog(settings)
+    assert dialog.selected_undo_steps() == DEFAULT_MAX_UNDO_STEPS
+    assert dialog.undo_steps_spin.minimum() == 0
+    assert dialog.undo_steps_spin.maximum() == 999
+
+
+def test_preferences_dialog_persists_undo_steps(tmp_path, qapp):
+    """Accepting saves the step limit; a reopened dialog preselects it."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.undo import UNDO_STEPS_SETTING_KEY
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    dialog = PreferencesDialog(settings)
+    dialog.undo_steps_spin.setValue(12)
+    dialog.accept()
+    assert int(settings.value(UNDO_STEPS_SETTING_KEY)) == 12
+    assert PreferencesDialog(settings).selected_undo_steps() == 12
+
+
+def test_preferences_dialog_german_undo_label(tmp_path, qapp):
+    """The undo-step row label is translated when German is active."""
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QLabel
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+        dialog = PreferencesDialog(settings)
+        texts = [label.text() for label in dialog.findChildren(QLabel)]
+        assert "Maximale Undo-Schritte" in texts
+    finally:
+        set_language("en")

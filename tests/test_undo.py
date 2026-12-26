@@ -1,0 +1,173 @@
+"""Tests for the undo stack and the recording storage facade."""
+import pytest
+
+from pinke.storage import Storage
+from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UndoableStorage, UndoStack
+from pinke.validation import ValidationError
+
+
+def make_state(marker):
+    """A minimal stand-in snapshot; only identity matters for stack tests."""
+    return {"projects": {1: {"name": marker}}}
+
+
+class TestUndoStack:
+    def test_default_limit(self):
+        assert UndoStack().max_steps == DEFAULT_MAX_UNDO_STEPS
+
+    def test_empty_stack_has_no_steps(self):
+        stack = UndoStack()
+        assert not stack.can_undo()
+        assert not stack.can_redo()
+        assert stack.undo(make_state("x")) is None
+        assert stack.redo(make_state("x")) is None
+
+    def test_push_enables_undo_and_clears_redo(self):
+        stack = UndoStack()
+        stack.push(make_state("before"))
+        assert stack.can_undo()
+        stack.undo(make_state("current"))
+        assert stack.can_redo()
+        stack.push(make_state("new before"))
+        assert not stack.can_redo()
+
+    def test_undo_and_redo_are_lifo(self):
+        stack = UndoStack()
+        stack.push(make_state("s0"))
+        stack.push(make_state("s1"))
+        assert stack.undo(make_state("cur")) == make_state("s1")
+        assert stack.undo(make_state("cur2")) == make_state("s0")
+        assert not stack.can_undo()
+        assert stack.redo(make_state("cur3")) == make_state("cur2")
+        assert stack.redo(make_state("cur4")) == make_state("cur")
+        assert not stack.can_redo()
+
+    def test_limit_trims_the_oldest_steps(self):
+        stack = UndoStack(max_steps=2)
+        for marker in ("s0", "s1", "s2", "s3"):
+            stack.push(make_state(marker))
+        assert stack.undo(make_state("cur")) == make_state("s3")
+        assert stack.undo(make_state("cur")) == make_state("s2")
+        assert not stack.can_undo()
+
+    def test_set_max_steps_trims_immediately(self):
+        stack = UndoStack(max_steps=5)
+        for marker in ("s0", "s1", "s2"):
+            stack.push(make_state(marker))
+        stack.set_max_steps(1)
+        assert stack.undo(make_state("cur")) == make_state("s2")
+        assert not stack.can_undo()
+
+    def test_zero_limit_disables_the_history(self):
+        stack = UndoStack(max_steps=0)
+        stack.push(make_state("s0"))
+        assert not stack.can_undo()
+        stack.set_max_steps(3)
+        stack.push(make_state("s1"))
+        assert stack.can_undo()
+        stack.set_max_steps(0)
+        assert not stack.can_undo()
+
+
+@pytest.fixture
+def facade(storage):
+    """An UndoableStorage over the shared storage fixture, with its stack."""
+    stack = UndoStack()
+    return UndoableStorage(storage, stack), stack
+
+
+class TestUndoableStorage:
+    def test_reads_delegate_unchanged(self, facade, storage):
+        wrapped, _stack = facade
+        project = storage.create_project("Demo")
+        assert [p.name for p in wrapped.list_projects()] == ["Demo"]
+        assert wrapped.get_project(project.id).name == "Demo"
+        assert wrapped.path == storage.path
+
+    def test_state_changes_are_recorded(self, facade):
+        wrapped, stack = facade
+        wrapped.create_project("Demo")
+        assert stack.can_undo()
+
+    def test_noop_changes_are_not_recorded(self, facade):
+        wrapped, stack = facade
+        template = [t for t in wrapped.list_templates() if t.is_builtin][0]
+        first_root = wrapped.entries_for_template(template.id)[0]
+        wrapped.move_entry(first_root.id, -1)  # already first: no-op
+        assert not stack.can_undo()
+
+    def test_failed_validation_is_not_recorded(self, facade):
+        wrapped, stack = facade
+        with pytest.raises(ValidationError):
+            wrapped.create_project("")
+        assert not stack.can_undo()
+
+    def test_on_record_callback_fires_only_on_changes(self, storage):
+        calls = []
+        wrapped = UndoableStorage(
+            storage, UndoStack(), on_record=lambda: calls.append(1)
+        )
+        wrapped.create_project("Demo")
+        assert calls == [1]
+        with pytest.raises(ValidationError):
+            wrapped.create_project("")
+        assert calls == [1]
+
+    def test_undo_restores_the_previous_state(self, facade):
+        wrapped, stack = facade
+        project = wrapped.create_project("Demo")
+        wrapped.add_line_item(project.id, "a", 2, 50.0, "2")
+        target = stack.undo(wrapped.snapshot())
+        wrapped.restore(target)
+        assert wrapped.line_items_for_project(project.id) == []
+        assert [p.name for p in wrapped.list_projects()] == ["Demo"]
+
+    def test_redo_reapplies_with_stable_ids(self, facade):
+        wrapped, stack = facade
+        project = wrapped.create_project("Demo")
+        item = wrapped.add_line_item(project.id, "a", 2, 50.0, "2")
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        assert wrapped.list_projects() == []
+        wrapped.restore(stack.redo(wrapped.snapshot()))
+        wrapped.restore(stack.redo(wrapped.snapshot()))
+        assert [p.id for p in wrapped.list_projects()] == [project.id]
+        assert [i.id for i in wrapped.line_items_for_project(project.id)] == [item.id]
+
+    def test_undo_of_template_deletion_restores_entries_and_projects(self, facade):
+        """Deleting a template reassigns projects; undo reverses all of it."""
+        wrapped, stack = facade
+        builtin = [t for t in wrapped.list_templates() if t.is_builtin][0]
+        template = wrapped.create_template("Plan")
+        wrapped.add_entry(template.id, "1", "Entry")
+        project = wrapped.create_project("Demo", cbs_template_id=template.id)
+        wrapped.delete_template(template.id)
+        assert wrapped.get_project(project.id).cbs_template_id == builtin.id
+
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        restored = wrapped.get_template(template.id)
+        assert restored is not None
+        assert [e.code for e in restored.entries] == ["1"]
+        assert wrapped.get_project(project.id).cbs_template_id == template.id
+
+    def test_restores_are_versioned(self, facade, storage):
+        """Undo restores go through the ORM, so sqlalchemy-history sees them."""
+        from sqlalchemy import func, select
+
+        from pinke.storage import Base
+
+        wrapped, stack = facade
+        project = wrapped.create_project("Demo")
+        version_table = Base.metadata.tables["projects_version"]
+
+        def version_count():
+            return storage._session.execute(
+                select(func.count()).select_from(version_table)
+            ).scalar_one()
+
+        before = version_count()
+        wrapped.delete_project(project.id)
+        after_delete = version_count()
+        assert after_delete > before
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        assert version_count() > after_delete

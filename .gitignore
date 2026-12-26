@@ -55,6 +55,10 @@ cover/
 # Translations
 *.mo
 *.pot
+# pinke commits its compiled gettext catalogs and the template: the editable
+# install has no build hook to generate them (see AGENTS.md)
+!src/pinke/locale/*.pot
+!src/pinke/locale/**/*.mo
 
 # Django stuff:
 *.log

@@ -20,6 +20,9 @@ OpenSpec artifacts in English.
 - `src/pinke/app.py` — PySide6 (Qt) UI and entry point (`main`)
 - `src/pinke/i18n.py` — gettext-based internationalization (`tr`, `trf`,
   `bkp_tr`, language resolution)
+- `src/pinke/undo.py` — undo/redo: snapshot stack (`UndoStack`) and the
+  recording storage facade (`UndoableStorage`); when adding a mutating
+  method to `Storage`, register its name in `MUTATING_METHODS`
 - `src/pinke/locale/` — gettext catalogs: `pinke.pot` template,
   `de/LC_MESSAGES/pinke.po` (UI, msgid = English source), and
   `en/LC_MESSAGES/pinke-bkp.po` (BKP titles, msgid = German title);

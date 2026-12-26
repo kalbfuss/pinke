@@ -25,6 +25,7 @@ from pinke.app import (
 )
 from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
 from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
+from pinke.undo import UNDO_STEPS_SETTING_KEY
 
 
 @pytest.fixture
@@ -148,10 +149,12 @@ def test_menu_new_project_opens_dialog(window, monkeypatch):
 def test_toolbar_icon_actions_per_active_tab(window):
     # project overview tab
     texts = action_texts(window)
-    for label in ("Add project", "Delete", "CBS templates"):
+    for label in ("Add project", "Delete", "CBS templates", "Undo", "Redo"):
         assert texts.count(label) == 1
     assert "Back" not in texts
     for action in toolbar_actions(window):
+        if action.isSeparator():
+            continue
         assert not action.icon().isNull()
         assert action.toolTip() == action.text()
 
@@ -159,21 +162,21 @@ def test_toolbar_icon_actions_per_active_tab(window):
     project = make_project(window)
     open_project_tab(window, project)
     texts = action_texts(window)
-    for label in ("Add item", "Delete"):
+    for label in ("Add item", "Delete", "Undo", "Redo"):
         assert texts.count(label) == 1
     assert "Back" not in texts
 
     # CBS overview tab
     window.open_cbs_overview()
     texts = action_texts(window)
-    for label in ("New", "Rename", "Open", "Delete"):
+    for label in ("New", "Rename", "Open", "Delete", "Undo", "Redo"):
         assert texts.count(label) == 1
 
     # CBS editor tab
     template = window.storage.list_templates()[0]
     window.open_template(template)
     texts = action_texts(window)
-    for label in ("Add", "Save", "Up", "Down", "In", "Out", "Delete"):
+    for label in ("Add", "Save", "Up", "Down", "In", "Out", "Delete", "Undo", "Redo"):
         assert texts.count(label) == 1
     assert "Back" not in texts
 
@@ -916,7 +919,14 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert menu_action(win, "File", "Einstellungen…") is not None
     assert menu_action(win, "File", "Beenden") is not None
     assert menu_action(win, "Help", "Über") is not None
-    assert action_texts(win) == ["Projekt hinzufügen", "Löschen", "CBS-Vorlagen"]
+    assert action_texts(win) == [
+        "Projekt hinzufügen",
+        "Löschen",
+        "CBS-Vorlagen",
+        "",
+        "Rückgängig",
+        "Wiederholen",
+    ]
     assert win.tabs.tabText(0) == "Projekte"
 
     project = make_project(win, "Demo")
@@ -929,7 +939,13 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Gesamt",
     ]
     assert detail.total_label.text() == "Gesamt: 0.00"
-    assert action_texts(win) == ["Position hinzufügen", "Löschen"]
+    assert action_texts(win) == [
+        "Position hinzufügen",
+        "Löschen",
+        "",
+        "Rückgängig",
+        "Wiederholen",
+    ]
 
     win.open_cbs_overview()
     assert table_headers(win.cbs_overview.templates_table) == ["Vorlage", "Art"]
@@ -953,7 +969,14 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
     assert window.overview.title_label.text() == "Projekte"
     assert table_headers(window.overview.table) == ["Projekt", "CBS", "Gesamt"]
     assert menu_action(window, "File", "Neues Projekt") is not None
-    assert action_texts(window) == ["Projekt hinzufügen", "Löschen", "CBS-Vorlagen"]
+    assert action_texts(window) == [
+        "Projekt hinzufügen",
+        "Löschen",
+        "CBS-Vorlagen",
+        "",
+        "Rückgängig",
+        "Wiederholen",
+    ]
 
 
 def test_language_switch_retranslates_open_tabs(window, monkeypatch):
@@ -1171,3 +1194,116 @@ def test_language_menu_clicking_selected_choice_keeps_it(window, qtbot):
     assert checked_language_values(window) == ["de"]
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
     assert window.overview.title_label.text() == "Projekte"
+
+
+def test_undo_redo_actions_disabled_without_steps(window):
+    """With an empty history both actions are disabled."""
+    assert not window.action_undo.isEnabled()
+    assert not window.action_redo.isEnabled()
+
+
+def test_undo_button_reverts_change_and_redo_reapplies(window):
+    """The toolbar buttons undo and redo a data change, refreshing views."""
+    make_project(window, "Demo")
+    assert window.action_undo.isEnabled()
+    assert window.overview.table.rowCount() == 1
+
+    window.action_undo.trigger()
+    assert window.storage.list_projects() == []
+    assert window.overview.table.rowCount() == 0
+    assert not window.action_undo.isEnabled()
+    assert window.action_redo.isEnabled()
+
+    window.action_redo.trigger()
+    assert [p.name for p in window.storage.list_projects()] == ["Demo"]
+    assert window.overview.table.rowCount() == 1
+    assert window.action_undo.isEnabled()
+    assert not window.action_redo.isEnabled()
+
+
+def test_undo_redo_shortcuts_are_standard(window):
+    """Ctrl+Z undoes; Ctrl+Shift+Z and Ctrl+Y redo."""
+    assert window.action_undo.shortcut().toString() == "Ctrl+Z"
+    redo = [s.toString() for s in window.action_redo.shortcuts()]
+    assert "Ctrl+Shift+Z" in redo
+    assert "Ctrl+Y" in redo
+
+
+def test_undo_refreshes_open_project_tab(window):
+    """Undoing an item addition updates the open detail tab and its total."""
+    project = make_project(window, "Demo")
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
+    assert detail.items_table.rowCount() == 1
+
+    window.undo()
+    assert detail.items_table.rowCount() == 0
+    assert detail.total_label.text() == "Total: 0.00"
+
+
+def test_redo_closes_tabs_of_newly_deleted_projects(window):
+    """After undo/redo, tabs whose project no longer exists are closed."""
+    project = make_project(window, "Demo")
+    open_project_tab(window, project)
+    window.storage.delete_project(project.id)  # recorded; tab still open
+
+    window.undo()  # project restored: the tab stays and refreshes
+    assert project.id in window._project_tabs
+    assert window.storage.get_project(project.id) is not None
+
+    window.redo()  # project deleted again: the stale tab closes
+    assert project.id not in window._project_tabs
+    assert window.storage.get_project(project.id) is None
+
+
+def test_new_change_clears_redo_history(window):
+    """A new change after an undo makes redo unavailable."""
+    make_project(window, "One")
+    window.undo()
+    assert window.action_redo.isEnabled()
+    make_project(window, "Two")
+    assert not window.action_redo.isEnabled()
+
+
+def test_preferences_limit_trims_undo_history(window, monkeypatch):
+    """Lowering the step limit in Preferences discards the oldest steps."""
+    make_project(window, "One")
+    make_project(window, "Two")
+    make_project(window, "Three")
+
+    def fill(dialog):
+        dialog.undo_steps_spin.setValue(1)
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert window.undo_stack.max_steps == 1
+    assert int(window.settings.value(UNDO_STEPS_SETTING_KEY)) == 1
+    window.undo()  # only the most recent step survives
+    assert [p.name for p in window.storage.list_projects()] == ["One", "Two"]
+    assert not window.action_undo.isEnabled()
+
+
+def test_zero_limit_disables_undo_history(window, monkeypatch):
+    """A limit of 0 records no steps at all."""
+
+    def fill(dialog):
+        dialog.undo_steps_spin.setValue(0)
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    make_project(window, "Demo")
+    assert not window.action_undo.isEnabled()
+    window.undo()  # no-op without steps
+    assert [p.name for p in window.storage.list_projects()] == ["Demo"]
+
+
+def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
+    """A saved limit is applied when a new window opens."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(UNDO_STEPS_SETTING_KEY, 7)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    assert win.undo_stack.max_steps == 7

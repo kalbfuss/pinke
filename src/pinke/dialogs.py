@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -24,6 +25,7 @@ from pinke.cbs import INDENT, entry_depths, localized_entry_label
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr
 from pinke.models import LineItem, Project, format_amount
 from pinke.storage import Storage
+from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
 from pinke.validation import ValidationError, parse_number
 
 
@@ -228,11 +230,13 @@ class LineItemDialog(QDialog):
 
 
 class PreferencesDialog(QDialog):
-    """Modal dialog for application preferences: the interface language.
+    """Modal dialog for application preferences: language and undo depth.
 
-    The picker offers "System language" (the default), English, and German.
-    Accepting persists the choice to the QSettings key ``i18n/language``; the
-    caller applies the new language to the running application.
+    The language picker offers "System language" (the default), English,
+    and German; the spin box sets the maximum number of undo steps (0
+    disables the history). Accepting persists both choices to QSettings
+    (``i18n/language`` and ``undo/max_steps``); the caller applies them to
+    the running application.
     """
 
     def __init__(self, settings: QSettings, parent: QWidget | None = None) -> None:
@@ -247,6 +251,10 @@ class PreferencesDialog(QDialog):
         index = self.language_combo.findData(saved)
         self.language_combo.setCurrentIndex(index if index >= 0 else 0)
 
+        self.undo_steps_spin = QSpinBox()
+        self.undo_steps_spin.setRange(0, 999)
+        self.undo_steps_spin.setValue(self._saved_undo_steps())
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel
         )
@@ -255,16 +263,31 @@ class PreferencesDialog(QDialog):
 
         form = QFormLayout()
         form.addRow(tr("Language"), self.language_combo)
+        form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.buttons)
+
+    def _saved_undo_steps(self) -> int:
+        """The persisted undo-step limit, falling back to the default."""
+        try:
+            return int(
+                self.settings.value(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)
+            )
+        except (TypeError, ValueError):
+            return DEFAULT_MAX_UNDO_STEPS
 
     def selected_language(self) -> str:
         """The picked preference value ("system", "en", or "de")."""
         return str(self.language_combo.currentData())
 
+    def selected_undo_steps(self) -> int:
+        """The picked maximum number of undo steps."""
+        return self.undo_steps_spin.value()
+
     def accept(self) -> None:
-        """Persist the chosen language preference, then close with Accept."""
+        """Persist the chosen preferences, then close with Accept."""
         self.settings.setValue(LANGUAGE_SETTING_KEY, self.selected_language())
+        self.settings.setValue(UNDO_STEPS_SETTING_KEY, self.selected_undo_steps())
         self.settings.sync()
         super().accept()

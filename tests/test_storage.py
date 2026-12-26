@@ -486,3 +486,62 @@ def test_german_storage_messages(storage):
             storage.add_line_item(999, "a", 1, 1.0, "2")
     finally:
         set_language("en")
+
+
+def test_snapshot_captures_all_data_tables(storage):
+    """A snapshot holds every data table keyed by row id and column."""
+    project = storage.create_project("Demo")
+    state = storage.snapshot()
+    assert set(state) == {"projects", "line_items", "cbs_templates", "cbs_entries"}
+    assert state["projects"][project.id]["name"] == "Demo"
+    assert state["cbs_entries"]  # the built-in seed is included
+
+
+def test_restore_is_a_noop_for_an_unchanged_state(storage):
+    """Restoring the current state changes nothing."""
+    storage.create_project("Demo")
+    before = storage.snapshot()
+    storage.restore(before)
+    assert storage.snapshot() == before
+
+
+def test_restore_reverts_updates_with_stable_ids(storage):
+    """Restore rewrites changed columns and keeps row ids."""
+    project = storage.create_project("Demo")
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    target = storage.snapshot()
+    storage.update_line_item(item.id, "b", 1, 10.0, "2")
+    storage.restore(target)
+    restored = storage.line_items_for_project(project.id)[0]
+    assert restored.id == item.id
+    assert (restored.description, restored.quantity, restored.unit_price) == (
+        "a",
+        2,
+        50.0,
+    )
+
+
+def test_restore_resurrects_deleted_rows_with_dependents(storage):
+    """Restore re-inserts deleted rows together with their dependents."""
+    project = storage.create_project("Demo")
+    storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    target = storage.snapshot()
+    storage.delete_project(project.id)
+    assert storage.list_projects() == []
+    storage.restore(target)
+    assert [p.name for p in storage.list_projects()] == ["Demo"]
+    assert [i.description for i in storage.line_items_for_project(project.id)] == ["a"]
+
+
+def test_restore_reverts_entry_reparenting(storage):
+    """Restore brings back deleted entries and their children's parent links."""
+    template = storage.create_template("Plan")
+    parent = storage.add_entry(template.id, "1", "Parent")
+    child = storage.add_entry(template.id, "1.1", "Child", parent_id=parent.id)
+    target = storage.snapshot()
+    storage.delete_entry(parent.id)
+    assert storage.get_template(template.id).entries[0].parent_id is None
+    storage.restore(target)
+    entries = {e.id: e for e in storage.entries_for_template(template.id)}
+    assert parent.id in entries
+    assert entries[child.id].parent_id == parent.id

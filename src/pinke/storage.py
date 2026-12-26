@@ -51,6 +51,9 @@ make_versioned(user_cls=None, options={"strategy": "subquery"})
 
 Base = declarative_base()
 
+DatabaseState = dict[str, dict[int, dict[str, object]]]
+"""Snapshot of all data tables: table name -> row id -> column values."""
+
 
 class ProjectRow(Base):
     """ORM row for the projects table."""
@@ -588,6 +591,58 @@ class Storage:
         return self._to_entry(row)
 
     # -- conversions -----------------------------------------------------
+
+    def snapshot(self) -> DatabaseState:
+        """Plain-data copy of all data tables: table name -> row id -> columns.
+
+        Reads via Core selects (no ORM objects), so taking a snapshot is
+        cheap and never touches the session's identity map. History tables
+        are deliberately excluded: they are an append-only audit trail.
+        """
+        self._require_open()
+        state: DatabaseState = {}
+        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow):
+            table = row_cls.__table__
+            columns = [column.name for column in table.columns]
+            rows = self._session.execute(select(table)).mappings()
+            state[table.name] = {
+                row["id"]: {column: row[column] for column in columns} for row in rows
+            }
+        return state
+
+    def restore(self, state: DatabaseState) -> None:
+        """Restore a snapshot taken by ``snapshot()``, rewriting only differences.
+
+        Deletes run child-first, inserts parent-first with their original ids,
+        then column updates; everything goes through the ORM so
+        sqlalchemy-history versions exactly the changed rows. Rows present in
+        both states keep their ids and untouched columns.
+        """
+        self._require_open()
+        current = self.snapshot()
+        for row_cls in (LineItemRow, CbsEntryRow, ProjectRow, CbsTemplateRow):
+            name = row_cls.__table__.name
+            for row_id in set(current[name]) - set(state[name]):
+                row = self._session.get(row_cls, row_id)
+                if row is not None:
+                    self._session.delete(row)
+            self._session.flush()
+        for row_cls in (CbsTemplateRow, CbsEntryRow, ProjectRow, LineItemRow):
+            name = row_cls.__table__.name
+            for row_id, values in state[name].items():
+                if row_id not in current[name]:
+                    self._session.add(row_cls(**values))
+            self._session.flush()
+        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow):
+            name = row_cls.__table__.name
+            for row_id, values in state[name].items():
+                if row_id in current[name] and current[name][row_id] != values:
+                    row = self._session.get(row_cls, row_id)
+                    if row is not None:
+                        for column, value in values.items():
+                            if getattr(row, column) != value:
+                                setattr(row, column, value)
+        self._session.commit()
 
     def _to_template(self, row: CbsTemplateRow) -> CbsTemplate:
         entries = sort_entries_tree([self._to_entry(entry) for entry in row.entries])
