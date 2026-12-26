@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QSettings, Qt, Signal
+from PySide6.QtCore import QEvent, QLocale, QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -89,19 +89,19 @@ def make_table(
     numeric_columns: tuple[int, ...] = (),
     sortable: bool = True,
 ) -> QTableWidget:
-    """Read-only, full-width table with a header row and whole-row selection.
+    """Read-only table with a header row and whole-row selection.
 
     ``headers`` are English source texts; they are translated via ``tr()`` and
     kept on the table as ``header_keys`` so ``retranslate_table`` can re-apply
     the active language later. Columns whose index is in ``numeric_columns``
     are right-aligned (cells and header); all other columns are left-aligned.
     When ``sortable`` is false, the header sections are not clickable (the CBS
-    entry table stays in tree order).
+    entry table stays in tree order). Column widths are managed per screen by
+    ``ColumnWidths`` (user-resizable and persisted), not here.
     """
     table = QTableWidget(0, len(headers))
     table.header_keys = list(headers)
     table.setHorizontalHeaderLabels([tr(header) for header in headers])
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     table.horizontalHeader().setSectionsClickable(sortable)
     table.numeric_columns = frozenset(numeric_columns)
     for column in range(len(headers)):
@@ -200,6 +200,119 @@ def make_error_label() -> QLabel:
     return label
 
 
+class ColumnWidths(QObject):
+    """User-resizable, persisted column widths for one table.
+
+    Without saved widths the header keeps the stretch mode, so a fresh
+    table looks exactly as before; on the header's first layout resize the
+    current sizes are captured and the header switches to interactive mode
+    with a stretched last section. Saved widths (QSettings key
+    ``columns/<key>``) are applied at construction, and every user resize
+    is persisted at once. Only the non-last columns are persisted: the
+    last column absorbs the remaining space, so its width is derived and
+    window resizes cannot clobber the saved values. Column widths are UI
+    state, not data — they are not part of undo/redo.
+    """
+
+    def __init__(self, table: QTableWidget, settings: QSettings, key: str) -> None:
+        super().__init__(table)
+        self.table = table
+        self.settings = settings
+        self.key = key
+        self._header = table.horizontalHeader()
+        self._applying = False
+        self._capture_generation = 0
+        self._header.sectionResized.connect(self._on_section_resized)
+        saved = self._saved_widths()
+        if saved is not None:
+            self._switch_and_apply(saved)
+        else:
+            self._header.setSectionResizeMode(QHeaderView.Stretch)
+            self._header.installEventFilter(self)
+
+    def _settings_key(self) -> str:
+        """The QSettings key of this table's persisted widths."""
+        return f"columns/{self.key}"
+
+    def _saved_widths(self) -> list[int] | None:
+        """The persisted non-last column widths, or None when absent/invalid."""
+        raw = self.settings.value(self._settings_key())
+        if raw is None:
+            return None
+        if isinstance(raw, (list, tuple)):
+            text = ",".join(str(part) for part in raw)
+        else:
+            text = str(raw)
+        try:
+            widths = [int(part.strip()) for part in text.split(",") if part.strip()]
+        except ValueError:
+            return None
+        expected = self._header.count() - 1  # the last column is not persisted
+        if len(widths) != expected or any(width <= 0 for width in widths):
+            return None
+        return widths
+
+    def _use_interactive_mode(self) -> None:
+        """Switch the header to user-resizable columns, last one stretched."""
+        self._header.setSectionResizeMode(QHeaderView.Interactive)
+        self._header.setStretchLastSection(True)
+
+    def _switch_and_apply(self, widths: list[int]) -> None:
+        """Switch to interactive mode and apply widths, without triggering a save."""
+        self._applying = True
+        try:
+            self._use_interactive_mode()
+            for column, width in enumerate(widths):
+                self._header.resizeSection(column, width)
+        finally:
+            self._applying = False
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Debounce the header resizes, then capture the settled stretch sizes.
+
+        The first layout can resize the header several times (construction,
+        window restore, show), so each resize restarts a zero-delay capture;
+        only the last one runs, after the geometry has settled. Returns False
+        so the event continues to be processed normally.
+        """
+        if event.type() == QEvent.Type.Resize:
+            self._capture_generation += 1
+            generation = self._capture_generation
+            QTimer.singleShot(0, lambda: self._capture_defaults(generation))
+        return False
+
+    def _capture_defaults(self, generation: int) -> None:
+        """Capture the settled stretch sizes and switch to interactive mode."""
+        if generation != self._capture_generation:
+            return  # a newer resize superseded this capture
+        self._header.removeEventFilter(self)
+        widths = [
+            self._header.sectionSize(column) for column in range(self._header.count())
+        ]
+        self._switch_and_apply(widths)
+
+    def _on_section_resized(self, column: int, old_size: int, new_size: int) -> None:
+        """Persist the widths after a user resize (unless one is being applied).
+
+        Only interactive-mode resizes of non-last columns are saved: the
+        last column merely absorbs remaining space, and stretch-mode layout
+        passes (before the capture) are not user drags.
+        """
+        if self._applying or column == self._header.count() - 1:
+            return
+        if self._header.sectionResizeMode(column) != QHeaderView.Interactive:
+            return
+        self._save()
+
+    def _save(self) -> None:
+        """Write the current non-last column widths to the settings."""
+        widths = [
+            self._header.sectionSize(column)
+            for column in range(self._header.count() - 1)
+        ]
+        self.settings.setValue(self._settings_key(), widths)
+
+
 def _as_bool(value) -> bool:
     """Interpret a QSettings value as bool (INI roundtrips may yield strings)."""
     if isinstance(value, str):
@@ -274,6 +387,7 @@ class ProjectListScreen(QWidget):
         self.title_label = QLabel()
         self.empty_label = QLabel()
         self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
+        self.column_widths = ColumnWidths(self.table, window.settings, "overview")
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.table, on_change=self.refresh)
@@ -400,6 +514,9 @@ class ProjectDetailScreen(QWidget):
         self.items_table = make_table(
             ["CBS code", "Description", "Qty", "Unit price", "Total"],
             numeric_columns=(2, 3, 4),
+        )
+        self.column_widths = ColumnWidths(
+            self.items_table, window.settings, "project-items"
         )
         self.items_table.itemSelectionChanged.connect(self._on_selection)
         self.items_table.cellDoubleClicked.connect(self._on_double_click)
@@ -546,6 +663,9 @@ class CbsManagerScreen(QWidget):
 
         self.title_label = QLabel()
         self.templates_table = make_table(["Template", "Kind"])
+        self.column_widths = ColumnWidths(
+            self.templates_table, window.settings, "cbs-templates"
+        )
         self.templates_table.itemSelectionChanged.connect(self._on_selection)
         self.templates_table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.templates_table, on_change=self.refresh)
@@ -708,6 +828,9 @@ class CbsEntriesScreen(QWidget):
 
         self.title_label = QLabel("")
         self.entries_table = make_table(["Code", "Description"], sortable=False)
+        self.column_widths = ColumnWidths(
+            self.entries_table, window.settings, "cbs-entries"
+        )
         self.entries_table.itemSelectionChanged.connect(self._on_selection)
 
         self.error_label = make_error_label()

@@ -1314,3 +1314,62 @@ def test_undo_redo_buttons_use_distinct_symbol_icons(window):
     assert not window.action_undo.icon().isNull()
     assert not window.action_redo.icon().isNull()
     assert window.action_undo.icon().cacheKey() != window.action_redo.icon().cacheKey()
+
+
+def test_column_widths_become_interactive_after_first_layout(window, qapp):
+    """Without saved widths the header switches to interactive, still full-width."""
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = window.overview.table.horizontalHeader()
+    assert header.sectionResizeMode(0) == QHeaderView.Interactive
+    assert header.stretchLastSection()
+    total = sum(header.sectionSize(c) for c in range(header.count()))
+    assert abs(total - header.width()) <= 2
+
+
+def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
+    """A dragged column width is saved and restored on the next start."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    win.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = win.overview.table.horizontalHeader()
+    header.resizeSection(0, 333)  # same signal path as a user drag
+    qapp.processEvents()
+    win.close()  # closeEvent syncs the settings
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    win2.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header2 = win2.overview.table.horizontalHeader()
+    assert header2.sectionSize(0) == 333
+
+
+def test_window_resize_does_not_save_column_widths(window, qapp):
+    """Merely resizing the window persists no column widths."""
+    window.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    window.resize(1600, 900)
+    qapp.processEvents()
+    qapp.processEvents()
+    assert window.settings.value("columns/overview") is None
+
+
+def test_invalid_saved_column_widths_are_ignored(tmp_path, qtbot, qapp):
+    """Malformed saved widths fall back to the stretch capture."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue("columns/overview", "not-a-width")
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    win.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = win.overview.table.horizontalHeader()
+    assert header.sectionResizeMode(0) == QHeaderView.Interactive
+    assert header.sectionSize(0) > 100
