@@ -122,9 +122,12 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
   them before writing or changing OpenSpec artifacts.
 - After implementing a change, sync specs with `openspec-sync-specs` and
   archive with `openspec-archive-change`.
-- Keep the implementation pace up: run targeted tests for the modules you
-  touch while implementing, and run the full suite exactly once at the
-  end. It parallelizes across cores via pytest-xdist (~40 s). This
+- Test scope follows the change type: documentation-only changes
+  (AGENTS.md, specs, OpenSpec artifacts) need no test run at all. Code
+  changes get targeted tests for the touched modules while implementing
+  and exactly one full suite run at the end — the suite parallelizes
+  across cores via pytest-xdist (~40 s), which is cheap insurance because
+  storage, i18n, and the storage facade sit under nearly every test. This
   environment does not support background processes (verified: neither
   the process tool nor nohup survive), so spec sync and archive happen
   before or after the suite run, not during it.
