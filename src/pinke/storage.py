@@ -16,12 +16,12 @@ from sqlalchemy import (
     func,
     inspect,
     select,
-    update,
 )
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy.exc import IntegrityError, ResourceClosedError
-from sqlalchemy.orm import Session, declarative_base, relationship
+from sqlalchemy.orm import Session, configure_mappers, declarative_base, relationship
+from sqlalchemy_history import make_versioned
 
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
@@ -39,12 +39,23 @@ from pinke.validation import (
     require_template_name,
 )
 
+# Versioning must be activated before the row classes below are defined:
+# sqlalchemy-history collects versioned classes via mapper instrumentation
+# events and builds their history models when mappers are configured.
+# user_cls=None: pinke has no user model for the transaction table.
+# strategy="subquery": the validity strategy maintains end_transaction_id
+# with a subquery per version row, which is quadratic for the 917-entry
+# built-in seed load; the subquery strategy appends one history row per
+# change without per-row maintenance.
+make_versioned(user_cls=None, options={"strategy": "subquery"})
+
 Base = declarative_base()
 
 
 class ProjectRow(Base):
     """ORM row for the projects table."""
 
+    __versioned__ = {}
     __tablename__ = "projects"
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False)
@@ -61,6 +72,7 @@ class ProjectRow(Base):
 class LineItemRow(Base):
     """ORM row for the line_items table."""
 
+    __versioned__ = {}
     __tablename__ = "line_items"
     id = Column(Integer, primary_key=True, autoincrement=True)
     project_id = Column(
@@ -76,6 +88,7 @@ class LineItemRow(Base):
 class CbsTemplateRow(Base):
     """ORM row for the cbs_templates table."""
 
+    __versioned__ = {}
     __tablename__ = "cbs_templates"
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False, unique=True)
@@ -92,6 +105,7 @@ class CbsEntryRow(Base):
     position in the hierarchy); NULL marks a top-level entry.
     """
 
+    __versioned__ = {}
     __tablename__ = "cbs_entries"
     __table_args__ = (UniqueConstraint("template_id", "code"),)
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -111,6 +125,10 @@ class Storage:
     def __init__(self, path: str | Path) -> None:
         self.path = str(path)
         self._engine = create_engine(f"sqlite:///{self.path}")
+        # Configure mappers first: sqlalchemy-history builds the history
+        # models into Base.metadata only at mapper configuration time, and
+        # create_all must see them to create the history tables.
+        configure_mappers()
         Base.metadata.create_all(self._engine, checkfirst=True)
         self._migrate()
         self._session = Session(self._engine)
@@ -463,15 +481,20 @@ class Storage:
         return self._to_entry(row)
 
     def delete_entry(self, entry_id: int) -> None:
-        """Delete an entry; its children become top-level entries."""
+        """Delete an entry; its children become top-level entries.
+
+        The reparenting happens via ORM attribute assignment (not a Core
+        bulk update) so sqlalchemy-history versions it like any other
+        update.
+        """
         self._require_open()
         row = self._session.get(CbsEntryRow, entry_id)
         if row is not None:
-            self._session.execute(
-                update(CbsEntryRow)
-                .where(CbsEntryRow.parent_id == entry_id)
-                .values(parent_id=None)
-            )
+            children = self._session.execute(
+                select(CbsEntryRow).where(CbsEntryRow.parent_id == entry_id)
+            ).scalars()
+            for child in children:
+                child.parent_id = None
             self._session.delete(row)
             self._session.commit()
 
