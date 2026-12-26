@@ -74,9 +74,10 @@
         "XAUTHORITY": "/home/vscode/.Xauthority"
     },
 
-    // Richtet Display :77, X-Cookie und Shell-Umgebung ein (Details siehe
-    // .devcontainer/xauth-setup.sh).
-    "postStartCommand": "bash ${containerWorkspaceFolder}/.devcontainer/xauth-setup.sh",
+    // Verlinkt die persistenten Anwendungsdaten im Workspace und richtet
+    // danach Display :77, X-Cookie und Shell-Umgebung ein (Details siehe
+    // .devcontainer/workspace-data-setup.sh und xauth-setup.sh).
+    "postStartCommand": "bash ${containerWorkspaceFolder}/.devcontainer/workspace-data-setup.sh && bash ${containerWorkspaceFolder}/.devcontainer/xauth-setup.sh",
 
     // apt benoetigt root (sudo). npm nicht: Der Node-Feature installiert
     // Node ueber nvm nach /usr/local/share/nvm (gehört vscode), ein
