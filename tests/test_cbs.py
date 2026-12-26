@@ -97,13 +97,24 @@ def test_entry_depths():
     assert depths == {1: 0, 2: 1, 3: 2, 4: 3, 5: 0}
 
 
-def test_every_seed_entry_has_an_english_title():
-    """The English seed translation covers every BKP seed entry code."""
-    from pinke.bkp_seed_en import BKP_TITLES_EN
+def test_every_seed_title_is_in_the_compiled_bkp_catalog():
+    """The compiled pinke-bkp catalog covers every BKP seed title.
 
-    codes = {code for code, _title, _parent in BKP_SEED_ENTRIES}
-    assert set(BKP_TITLES_EN) == codes
-    assert all(BKP_TITLES_EN.values())
+    Membership is checked in the compiled catalog itself (not via
+    ``bkp_tr``) because some translations are identities (e.g. "Gas" stays
+    "Gas") and would be indistinguishable from a missing entry.
+    """
+    import gettext
+
+    from pinke.i18n import BKP_DOMAIN, LOCALE_DIR
+
+    translation = gettext.translation(
+        BKP_DOMAIN, localedir=LOCALE_DIR, languages=["en"]
+    )
+    catalog = translation._catalog  # msgid -> msgstr of the compiled .mo
+    titles = {title for _code, title, _parent in BKP_SEED_ENTRIES}
+    assert titles <= set(catalog), f"missing: {sorted(titles - set(catalog))}"
+    assert all(catalog[title] for title in titles)
 
 
 def test_localized_entry_title_builtin_template():

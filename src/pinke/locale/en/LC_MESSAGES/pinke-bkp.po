@@ -1,0 +1,1389 @@
+# English translations of the built-in BKP seed titles (see bkp_seed.py).
+# msgid is the official German title stored in the database; msgstr is the
+# English title. German needs no catalog: the msgid already is the German
+# title. Generated from the seed glossary once; extend by hand when
+# bkp_seed.py gains new titles.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: pinke 0.1.0\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-26 20:19+0000\n"
+"PO-Revision-Date: 2026-12-26 20:19+0000\n"
+"Last-Translator: pinke contributors\n"
+"Language: en\n"
+"Language-Team: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgid "Grundstück"
+msgstr "Land parcel"
+
+msgid "Vorstudien"
+msgstr "Preliminary studies"
+
+msgid "Übergangsposition"
+msgstr "Transitional item"
+
+msgid "Grundstücksbeurteilung, Machbarkeitsstudien"
+msgstr "Site assessment, feasibility studies"
+
+msgid "Vermessung, Vermarkung"
+msgstr "Surveying, marking out"
+
+msgid "Geotechnische und weitere Gutachten"
+msgstr "Geotechnical and other expert reports"
+
+msgid "Baugrund"
+msgstr "Subsoil"
+
+msgid "Grundwasser"
+msgstr "Groundwater"
+
+msgid "Altlasten"
+msgstr "Contaminated sites"
+
+msgid "Weitere Gutachten"
+msgstr "Further expert reports"
+
+msgid "Quartierplankosten, Richtplankosten"
+msgstr "Neighbourhood plan costs, structure plan costs"
+
+msgid "Umweltverträglichkeitsprüfung"
+msgstr "Environmental impact assessment"
+
+msgid "Übriges"
+msgstr "Miscellaneous"
+
+msgid "Grundstücks- bzw. Baurechtserwerb"
+msgstr "Acquisition of land or building rights"
+
+msgid "Grundstückserwerb"
+msgstr "Land acquisition"
+
+msgid "Baurechtserwerb"
+msgstr "Acquisition of building rights"
+
+msgid "Brandmauereinkauf"
+msgstr "Party wall purchase"
+
+msgid "Sanierung Altlasten"
+msgstr "Remediation of contaminated sites"
+
+msgid "Nebenkosten zu Grundstücks- bzw. Baurechtserwerb"
+msgstr "Incidental costs of land or building-rights acquisition"
+
+msgid "Handänderungssteuer"
+msgstr "Property transfer tax"
+
+msgid "Notariatskosten"
+msgstr "Notary fees"
+
+msgid "Grundbuchgebühren"
+msgstr "Land register fees"
+
+msgid "Anwaltskosten, Gerichtskosten"
+msgstr "Legal fees, court costs"
+
+msgid "Vermittlungsprovisionen"
+msgstr "Brokerage commissions"
+
+msgid "Abfindungen, Servitute, Beiträge"
+msgstr "Compensation, easements, contributions"
+
+msgid "Abfindungen an Mieter und Pächter"
+msgstr "Compensation to tenants and lessees"
+
+msgid "Inkonvenienzentschädigungen"
+msgstr "Inconvenience compensation"
+
+msgid "Errichtung von Servituten"
+msgstr "Creation of easements"
+
+msgid "Ablösung von Servituten"
+msgstr "Redemption of easements"
+
+msgid "Wirtschaftspatente"
+msgstr "Trade patents"
+
+msgid "Beiträge Melioration"
+msgstr "Land improvement contributions"
+
+msgid "Beiträge Güterzusammenlegung"
+msgstr "Land consolidation contributions"
+
+msgid "Perimeterbeiträge"
+msgstr "Perimeter contributions"
+
+msgid "Finanzierung vor Baubeginn"
+msgstr "Financing before construction start"
+
+msgid "Errichten von Hypotheken auf Grundstück"
+msgstr "Creation of mortgages on land"
+
+msgid "Hypothekarzinsen"
+msgstr "Mortgage interest"
+
+msgid "Baurechtszinsen"
+msgstr "Building rights interest"
+
+msgid "Darlehenszinsen"
+msgstr "Loan interest"
+
+msgid "Eigenkapitalzinsen"
+msgstr "Equity interest"
+
+msgid "Grundstücksteuern"
+msgstr "Property taxes"
+
+msgid "Versicherungen bis Baubeginn"
+msgstr "Insurance until construction start"
+
+msgid "Leitungen ausserhalb Grundstück"
+msgstr "Utilities outside the site"
+
+msgid "Erdarbeiten"
+msgstr "Earthworks"
+
+msgid "Kanalisationsleitungen"
+msgstr "Sewer lines"
+
+msgid "Elektroleitungen, Gebäudeautomation"
+msgstr "Electrical lines, building automation"
+
+msgid "Leitungen für HLK-Anlagen"
+msgstr "Lines for HVAC systems"
+
+msgid "Sanitärleitungen"
+msgstr "Plumbing lines"
+
+msgid "Nebenarbeiten"
+msgstr "Incidental works"
+
+msgid "Verkehrsanlagen ausserhalb Grundstück"
+msgstr "Traffic infrastructure outside the site"
+
+msgid "Strassen"
+msgstr "Roads"
+
+msgid "Bahnen"
+msgstr "Railways"
+
+msgid "Wasserwege"
+msgstr "Waterways"
+
+msgid "Honorare"
+msgstr "Fees"
+
+msgid "Architekt"
+msgstr "Architect"
+
+msgid "Bauingenieur"
+msgstr "Civil engineer"
+
+msgid "Elektroingenieur"
+msgstr "Electrical engineer"
+
+msgid "HLK-Ingenieur"
+msgstr "HVAC engineer"
+
+msgid "Sanitäringenieur"
+msgstr "Plumbing engineer"
+
+msgid "Landschaftsarchitekt"
+msgstr "Landscape architect"
+
+msgid "Spezialisten"
+msgstr "Specialists"
+
+msgid "Geometer"
+msgstr "Surveyor"
+
+msgid "Geologe, Geotechniker"
+msgstr "Geologist, geotechnical engineer"
+
+msgid "Bauökonom"
+msgstr "Construction economist"
+
+msgid "Umweltingenieur"
+msgstr "Environmental engineer"
+
+msgid "Verkaufsaufwendungen"
+msgstr "Sales expenses"
+
+msgid "Vorbereitungsarbeiten"
+msgstr "Preparatory works"
+
+msgid "Bestandsaufnahmen, Baugrunduntersuchungen"
+msgstr "Site surveys, subsoil investigations"
+
+msgid "Bestandsaufnahmen"
+msgstr "Site surveys"
+
+msgid "Planaufnahmen"
+msgstr "Measured surveys"
+
+msgid "Schadstoffuntersuchungen"
+msgstr "Contaminant investigations"
+
+msgid "Erschütterungsmessungen"
+msgstr "Vibration measurements"
+
+msgid "Rissprotokolle"
+msgstr "Crack records"
+
+msgid "Bestandsaufnahmen Bausubstanz"
+msgstr "Building fabric surveys"
+
+msgid "Bestandsaufnahmen Gebäudetechnik"
+msgstr "Building services surveys"
+
+msgid "Weitere Aufnahmen"
+msgstr "Further surveys"
+
+msgid "Baugrunduntersuchungen"
+msgstr "Subsoil investigations"
+
+msgid "Grundwasseruntersuchungen"
+msgstr "Groundwater investigations"
+
+msgid "Baugespann"
+msgstr "Construction fencing"
+
+msgid "Räumungen, Terrainvorbereitungen"
+msgstr "Clearances, terrain preparation"
+
+msgid "Rodungen"
+msgstr "Grubbing and clearing"
+
+msgid "Rückbau"
+msgstr "Dismantling"
+
+msgid "Demontagen"
+msgstr "Disassembly"
+
+msgid "Abbrüche"
+msgstr "Demolition"
+
+msgid "Entsorgung spezieller Bauteile"
+msgstr "Disposal of special components"
+
+msgid "Erdbewegungen"
+msgstr "Earth movements"
+
+msgid "Baustelleneinrichtung"
+msgstr "Site installation"
+
+msgid "Bohr- und Schneidarbeiten"
+msgstr "Drilling and cutting works"
+
+msgid "Sicherungen, Provisorien"
+msgstr "Securing works, temporary works"
+
+msgid "Sicherung vorhandener Anlagen"
+msgstr "Protection of existing installations"
+
+msgid "Provisorien"
+msgstr "Temporary works"
+
+msgid "Unterfangungen"
+msgstr "Underpinning"
+
+msgid "Baustelleneinrichtungen"
+msgstr "Site installations"
+
+msgid "Gerüste"
+msgstr "Scaffolding"
+
+msgid "Spezielle Unterfangungsarbeiten"
+msgstr "Special underpinning works"
+
+msgid "Kanalisationen"
+msgstr "Sewer systems"
+
+msgid "Beton- und Stahlbetonarbeiten"
+msgstr "Concrete and reinforced concrete works"
+
+msgid "Maurerarbeiten"
+msgstr "Masonry works"
+
+msgid "Instandsetzungsarbeiten"
+msgstr "Repair works"
+
+msgid "Gemeinsame Baustelleneinrichtung"
+msgstr "Shared site installation"
+
+msgid "Abschrankungen"
+msgstr "Barriers"
+
+msgid "Zufahrten, Plätze"
+msgstr "Access roads, squares"
+
+msgid "Büro Bauleitung"
+msgstr "Site management office"
+
+msgid "Unterkünfte, Verpflegungseinrichtungen"
+msgstr "Accommodation, catering facilities"
+
+msgid "Provisorische Installationen"
+msgstr "Temporary installations"
+
+msgid "Elektro"
+msgstr "Electrical"
+
+msgid "HLK-Anlagen, Gebäudeautomation"
+msgstr "HVAC systems, building automation"
+
+msgid "Wasser"
+msgstr "Water"
+
+msgid "Telekommunikation"
+msgstr "Telecommunications"
+
+msgid "Kosten für Energie, Wasser und dgl."
+msgstr "Costs for energy, water and the like"
+
+msgid "Provisorische Abschlüsse und Abdeckungen"
+msgstr "Temporary closures and coverings"
+
+msgid "Sortierung Bauabfälle"
+msgstr "Sorting of construction waste"
+
+msgid "Anpassungen an bestehenden Bauten"
+msgstr "Adaptations to existing structures"
+
+msgid "Terraingestaltung, Rohbau 1"
+msgstr "Terrain design, shell 1"
+
+msgid "Baumeisterarbeiten"
+msgstr "General contractor works"
+
+msgid "Montagebau in Beton, vorgefertigtem Mauerwerk"
+msgstr "Prefabricated construction in concrete, prefabricated masonry"
+
+msgid "Montagebau in Stahl"
+msgstr "Prefabricated construction in steel"
+
+msgid "Montagebau in Holz"
+msgstr "Prefabricated construction in timber"
+
+msgid "Montagebau als Leichtkonstruktion"
+msgstr "Prefabricated lightweight construction"
+
+msgid "Natur- und Kunststeinarbeiten"
+msgstr "Natural and artificial stone works"
+
+msgid "Schutzraumabschlüsse"
+msgstr "Shelter closures"
+
+msgid "Rohbau 2"
+msgstr "Shell 2"
+
+msgid "Fenster, Aussentüren, Tore"
+msgstr "Windows, exterior doors, gates"
+
+msgid "Spenglerarbeiten"
+msgstr "Sheet metal works"
+
+msgid "Blitzschutzinstallationen"
+msgstr "Lightning protection installations"
+
+msgid "Bedachungsarbeiten"
+msgstr "Roofing works"
+
+msgid "Spezielle Dichtungen und Dämmungen"
+msgstr "Special sealings and insulations"
+
+msgid "Fassadenputze"
+msgstr "Facade plasters"
+
+msgid "Äussere Oberflächenbehandlungen"
+msgstr "Exterior surface treatments"
+
+msgid "Äussere Abschlüsse, Sonnenschutzanlagen"
+msgstr "Exterior closures, sun protection systems"
+
+msgid "Elektroanlagen"
+msgstr "Electrical systems"
+
+msgid "Sanitäranlagen"
+msgstr "Plumbing systems"
+
+msgid "Transportanlagen, Lageranlagen"
+msgstr "Transport systems, storage systems"
+
+msgid "Ausbau 1"
+msgstr "Fit-out 1"
+
+msgid "Gipserarbeiten"
+msgstr "Plastering works"
+
+msgid "Metallbauarbeiten"
+msgstr "Metal construction works"
+
+msgid "Schreinerarbeiten"
+msgstr "Joinery works"
+
+msgid "Innere Spezialverglasungen"
+msgstr "Interior special glazing"
+
+msgid "Schliessanlagen"
+msgstr "Locking systems"
+
+msgid "Innere Abschlüsse"
+msgstr "Interior closures"
+
+msgid "Elementwände"
+msgstr "Element walls"
+
+msgid "Ausbau 2"
+msgstr "Fit-out 2"
+
+msgid "Bodenbeläge"
+msgstr "Floor coverings"
+
+msgid "Wandbeläge, Wandbekleidungen"
+msgstr "Wall coverings, wall linings"
+
+msgid "Deckenbekleidungen"
+msgstr "Ceiling linings"
+
+msgid "Hafnerarbeiten"
+msgstr "Ceramic tiling works"
+
+msgid "Innere Oberflächenbehandlungen"
+msgstr "Interior surface treatments"
+
+msgid "Bautrocknung"
+msgstr "Construction drying"
+
+msgid "Baureinigung"
+msgstr "Construction cleaning"
+
+msgid "Gärtnerarbeiten"
+msgstr "Gardening works"
+
+msgid "Anpassungen an bestehenden Erschliessungsanlagen"
+msgstr "Adaptations to existing development infrastructure"
+
+msgid "Anpassungen an bestehenden Verkehrsanlagen"
+msgstr "Adaptations to existing traffic infrastructure"
+
+msgid "Spezialtiefbau"
+msgstr "Special geotechnical works"
+
+msgid "Pfähle"
+msgstr "Piles"
+
+msgid "Baugrubenabschlüsse"
+msgstr "Excavation pit closures"
+
+msgid "Aussteifungen"
+msgstr "Bracing"
+
+msgid "Anker"
+msgstr "Anchors"
+
+msgid "Grundwasserabdichtungen"
+msgstr "Groundwater sealings"
+
+msgid "Wasserhaltung"
+msgstr "Dewatering"
+
+msgid "Offene Wasserhaltung"
+msgstr "Open dewatering"
+
+msgid "Grundwasserabsenkungen"
+msgstr "Groundwater lowering"
+
+msgid "Baugrundverbesserungen"
+msgstr "Subsoil improvements"
+
+msgid "Fachkoordinator"
+msgstr "Specialist coordinator"
+
+msgid "Gebäudeautomationsingenieur"
+msgstr "Building automation engineer"
+
+msgid "Brandschutzingenieur"
+msgstr "Fire protection engineer"
+
+msgid "Gebäude"
+msgstr "Building"
+
+msgid "Baugrube"
+msgstr "Excavation pit"
+
+msgid "Baugrubenaushub"
+msgstr "Excavation pit dig"
+
+msgid "Kontaminiertes Material"
+msgstr "Contaminated material"
+
+msgid "Rohbau 1"
+msgstr "Shell 1"
+
+msgid "Baumeisteraushub"
+msgstr "Builder excavation"
+
+msgid "Kanalisationen im Gebäude"
+msgstr "Sewer systems inside the building"
+
+msgid "Witterungsbedingte Massnahmen"
+msgstr "Weather-related measures"
+
+msgid "Elemente aus Beton"
+msgstr "Concrete elements"
+
+msgid "Elemente aus vorgefertigtem Mauerwerk"
+msgstr "Prefabricated masonry elements"
+
+msgid "Elemente aus Porenbeton"
+msgstr "Aerated concrete elements"
+
+msgid "Stahlkonstruktionen"
+msgstr "Steel constructions"
+
+msgid "Äussere Bekleidungen"
+msgstr "Exterior claddings"
+
+msgid "Zimmerarbeiten"
+msgstr "Carpentry works"
+
+msgid "Ingenieurholzbau"
+msgstr "Engineered timber construction"
+
+msgid "Holzelementbau"
+msgstr "Timber element construction"
+
+msgid "Äussere Bekleidungen, Gesimse, Treppen"
+msgstr "Exterior claddings, cornices, stairs"
+
+msgid "Geneigte Dächer, Unterkonstruktionen"
+msgstr "Pitched roofs, substructures"
+
+msgid "Fassadenbau"
+msgstr "Facade construction"
+
+msgid "Traggerippe"
+msgstr "Load-bearing frame"
+
+msgid "Natursteinarbeiten"
+msgstr "Natural stone works"
+
+msgid "Kunststeinarbeiten"
+msgstr "Artificial stone works"
+
+msgid "Fenster aus Holz"
+msgstr "Timber windows"
+
+msgid "Fenster aus Holz-Metall"
+msgstr "Timber-metal windows"
+
+msgid "Fenster aus Kunststoff"
+msgstr "Plastic windows"
+
+msgid "Fenster aus Stahl"
+msgstr "Steel windows"
+
+msgid "Fenster aus Aluminium"
+msgstr "Aluminium windows"
+
+msgid "Aussentüren, Tore aus Holz"
+msgstr "Exterior doors, gates in timber"
+
+msgid "Aussentüren, Tore aus Metall"
+msgstr "Exterior doors, gates in metal"
+
+msgid "Schaufensteranlagen"
+msgstr "Shopfront systems"
+
+msgid "Spezielle äussere lichtdurchlässige Bauteile"
+msgstr "Special exterior translucent components"
+
+msgid "Metallbaufertigteile"
+msgstr "Prefabricated metal components"
+
+msgid "Blitzschutzanlagen"
+msgstr "Lightning protection systems"
+
+msgid "Deckungen geneigte Dächer"
+msgstr "Coverings for pitched roofs"
+
+msgid "Dichtungsbeläge Flachdächer"
+msgstr "Sealing layers for flat roofs"
+
+msgid "Glaseinbauten in geneigten Dächern"
+msgstr "Glazing in pitched roofs"
+
+msgid "Glaseinbauten in Flachdächern"
+msgstr "Glazing in flat roofs"
+
+msgid "Fugendichtungen"
+msgstr "Joint sealings"
+
+msgid "Spezielle Dämmungen"
+msgstr "Special insulations"
+
+msgid "Spezielle Feuchtigkeitsabdichtungen"
+msgstr "Special moisture sealings"
+
+msgid "Brandschutzbekleidungen und dgl."
+msgstr "Fire protection linings and the like"
+
+msgid "Aussenputze"
+msgstr "Exterior plasters"
+
+msgid "Verputzte Aussenwärmedämmungen"
+msgstr "Plastered exterior thermal insulations"
+
+msgid "Äussere Malerarbeiten"
+msgstr "Exterior painting works"
+
+msgid "Äussere Holzschutzarbeiten"
+msgstr "Exterior wood protection works"
+
+msgid "Äussere Holzbehandlungsarbeiten"
+msgstr "Exterior wood treatment works"
+
+msgid "Fenster- und Fenstertürläden"
+msgstr "Window and French-door shutters"
+
+msgid "Rollläden"
+msgstr "Roller shutters"
+
+msgid "Lamellenstoren (Raffstoren)"
+msgstr "Venetian blinds (raffstore blinds)"
+
+msgid "Markisen"
+msgstr "Awnings"
+
+msgid "Blendschutzanlagen"
+msgstr "Glare protection systems"
+
+msgid "Insektenschutz"
+msgstr "Insect protection"
+
+msgid "Äussere bewegliche Gitterabschlüsse"
+msgstr "Exterior movable grille closures"
+
+msgid "Starkstromanlagen"
+msgstr "Power systems"
+
+msgid "Netzersatzanlagen"
+msgstr "Backup power systems"
+
+msgid "Hoch- und Mittelspannungsanlagen"
+msgstr "High and medium voltage systems"
+
+msgid "Schaltgerätekombinationen"
+msgstr "Switchgear combinations"
+
+msgid "Blindstromkompensations-Anlagen"
+msgstr "Reactive power compensation systems"
+
+msgid "Sicherheitsanlagen"
+msgstr "Safety systems"
+
+msgid "Energieerzeugungsanlagen"
+msgstr "Power generation systems"
+
+msgid "Starkstrominstallationen"
+msgstr "Power installations"
+
+msgid "Erschliessungen"
+msgstr "Service connections"
+
+msgid "Erdungen und Schutzpotenzialausgleich"
+msgstr "Earthing and equipotential bonding"
+
+msgid "Rohranlagen"
+msgstr "Conduit systems"
+
+msgid "Installationssysteme"
+msgstr "Installation systems"
+
+msgid "Haupt- und Steigleitungen"
+msgstr "Main and rising mains"
+
+msgid "Lichtinstallationen"
+msgstr "Lighting installations"
+
+msgid "Kraftinstallationen"
+msgstr "Power installations"
+
+msgid "HLKS-Installationen"
+msgstr "HVAC and plumbing installations"
+
+msgid "Leuchten und Lampen"
+msgstr "Luminaires and lamps"
+
+msgid "Lieferung"
+msgstr "Delivery"
+
+msgid "Montage"
+msgstr "Assembly"
+
+msgid "Elektrogeräte"
+msgstr "Electrical appliances"
+
+msgid "Schwachstromanlagen"
+msgstr "Extra-low voltage systems"
+
+msgid "Telekommunikationsanlagen"
+msgstr "Telecommunication systems"
+
+msgid "Radio- und Fernsehanlagen"
+msgstr "Radio and TV systems"
+
+msgid "Multimediaanlagen"
+msgstr "Multimedia systems"
+
+msgid "Informatikanlagen"
+msgstr "IT systems"
+
+msgid "Kommunikationsanlagen"
+msgstr "Communication systems"
+
+msgid "Audio-, Video- und Uhrenanlagen"
+msgstr "Audio, video and clock systems"
+
+msgid "Schwachstrominstallationen"
+msgstr "Extra-low voltage installations"
+
+msgid "Installationen zu Telekommunikationsanlagen"
+msgstr "Installations for telecommunication systems"
+
+msgid "Radio- und Fernsehinstallationen"
+msgstr "Radio and TV installations"
+
+msgid "Multimedia-Installationen"
+msgstr "Multimedia installations"
+
+msgid "UKV-Installationen"
+msgstr "VHF installations"
+
+msgid "Installationen zu Kommunikationsanlagen"
+msgstr "Installations for communication systems"
+
+msgid "Audio-, Video- und Uhreninstallationen"
+msgstr "Audio, video and clock installations"
+
+msgid "Sicherheitsinstallationen"
+msgstr "Safety installations"
+
+msgid "Brandschutzinstallationen"
+msgstr "Fire protection installations"
+
+msgid "Gebäudeautomations-Installationen"
+msgstr "Building automation installations"
+
+msgid "Heizungsanlagen"
+msgstr "Heating systems"
+
+msgid "Apparate"
+msgstr "Appliances"
+
+msgid "Leitungen"
+msgstr "Lines"
+
+msgid "Armaturen, Instrumente"
+msgstr "Fittings, instruments"
+
+msgid "Regelung"
+msgstr "Controls"
+
+msgid "Transport, Montage"
+msgstr "Transport, assembly"
+
+msgid "Dämmungen"
+msgstr "Insulations"
+
+msgid "Unternehmerdienstleistungen"
+msgstr "Contractor services"
+
+msgid "Lufttechnische Anlagen"
+msgstr "Air handling systems"
+
+msgid "Rauch- und Wärmeabzugsanlagen"
+msgstr "Smoke and heat extraction systems"
+
+msgid "Kälteanlagen"
+msgstr "Cooling systems"
+
+msgid "Spezialanlagen"
+msgstr "Special systems"
+
+msgid "Schutzraumbelüftungen"
+msgstr "Shelter ventilation"
+
+msgid "Thermische Solaranlagen"
+msgstr "Solar thermal systems"
+
+msgid "Spezielle Energieerzeugung"
+msgstr "Special energy generation"
+
+msgid "Staubsaugeranlagen"
+msgstr "Vacuum cleaning systems"
+
+msgid "Gebäudeautomation"
+msgstr "Building automation"
+
+msgid "Managementebene"
+msgstr "Management level"
+
+msgid "Automationsebene"
+msgstr "Automation level"
+
+msgid "Feldebene"
+msgstr "Field level"
+
+msgid "Raumautomation"
+msgstr "Room automation"
+
+msgid "Automationsnetzwerk"
+msgstr "Automation network"
+
+msgid "Integration"
+msgstr "Integration"
+
+msgid "Allgemeine Sanitärapparate"
+msgstr "General plumbing appliances"
+
+msgid "Spezielle Sanitärapparate"
+msgstr "Special plumbing appliances"
+
+msgid "Versorgungs- und Entsorgungsapparate"
+msgstr "Supply and disposal appliances"
+
+msgid "Wassernachbehandlung"
+msgstr "Water post-treatment"
+
+msgid "Wassererwärmer"
+msgstr "Water heaters"
+
+msgid "Abwasserhebeanlagen"
+msgstr "Wastewater lifting systems"
+
+msgid "Drucklufterzeuger"
+msgstr "Compressed air generators"
+
+msgid "Kaltwasserleitungen"
+msgstr "Cold water lines"
+
+msgid "Warmwasserleitungen"
+msgstr "Hot water lines"
+
+msgid "Druckluftleitungen"
+msgstr "Compressed air lines"
+
+msgid "Gasleitungen"
+msgstr "Gas lines"
+
+msgid "Löschleitungen"
+msgstr "Fire extinguishing lines"
+
+msgid "Leitungen für thermische Solaranlagen"
+msgstr "Lines for solar thermal systems"
+
+msgid "Schmutzwasserleitungen"
+msgstr "Wastewater lines"
+
+msgid "Regenwasserleitungen"
+msgstr "Rainwater lines"
+
+msgid "Grundleitungen"
+msgstr "Underground drainage lines"
+
+msgid "Sanitärinstallationselemente"
+msgstr "Plumbing installation elements"
+
+msgid "Löschanlagen"
+msgstr "Fire extinguishing systems"
+
+msgid "Sprinkleranlagen"
+msgstr "Sprinkler systems"
+
+msgid "Feuerlöschposten"
+msgstr "Fire hose posts"
+
+msgid "Kücheneinrichtungen"
+msgstr "Kitchen equipment"
+
+msgid "Aufzüge"
+msgstr "Lifts"
+
+msgid "Fahrtreppen, Fahrsteige"
+msgstr "Escalators, moving walks"
+
+msgid "Fassadenreinigungsanlagen"
+msgstr "Facade cleaning systems"
+
+msgid "Sonstige Förderanlagen"
+msgstr "Other conveyor systems"
+
+msgid "Hebeeinrichtungen"
+msgstr "Lifting devices"
+
+msgid "Parkieranlagen"
+msgstr "Parking systems"
+
+msgid "Innenputze"
+msgstr "Interior plasters"
+
+msgid "Trockenbauarbeiten"
+msgstr "Drywall works"
+
+msgid "Innentüren aus Metall"
+msgstr "Interior doors in metal"
+
+msgid "Allgemeine Metallbauarbeiten"
+msgstr "General metal construction works"
+
+msgid "Innere Verglasungen"
+msgstr "Interior glazing"
+
+msgid "Schutzraumteile"
+msgstr "Shelter components"
+
+msgid "Innentüren"
+msgstr "Interior doors"
+
+msgid "Wandschränke, Gestelle und dgl."
+msgstr "Wall cabinets, racks and the like"
+
+msgid "Allgemeine Schreinerarbeiten"
+msgstr "General joinery works"
+
+msgid "Verdunkelungseinrichtungen"
+msgstr "Blackout devices"
+
+msgid "Innere bewegliche Gitterabschlüsse"
+msgstr "Interior movable grille closures"
+
+msgid "Vorhangsysteme"
+msgstr "Curtain systems"
+
+msgid "Versetzbare Elementwände"
+msgstr "Relocatable element walls"
+
+msgid "Schiebe- und Faltwände"
+msgstr "Sliding and folding walls"
+
+msgid "Fest stehende Elementwände"
+msgstr "Fixed element walls"
+
+msgid "Beschriftungen, Markierungen, Signaletik"
+msgstr "Lettering, markings, signage"
+
+msgid "Ausbau"
+msgstr "Fit-out"
+
+msgid "Estriche (Unterlagsböden)"
+msgstr "Screeds (subfloors)"
+
+msgid "Fugenlose Bodenbeläge"
+msgstr "Seamless floor coverings"
+
+msgid "Bodenbeläge aus Kunststoffen, Textilien und dgl."
+msgstr "Floor coverings in plastics, textiles and the like"
+
+msgid "Bodenbeläge aus Naturstein"
+msgstr "Floor coverings in natural stone"
+
+msgid "Bodenbeläge aus Kunststein"
+msgstr "Floor coverings in artificial stone"
+
+msgid "Bodenbeläge aus Platten"
+msgstr "Floor coverings in slabs"
+
+msgid "Bodenbeläge aus Holz"
+msgstr "Floor coverings in wood"
+
+msgid "Doppelböden"
+msgstr "Raised floors"
+
+msgid "Sockel"
+msgstr "Skirtings"
+
+msgid "Fugenlose Wandbeläge"
+msgstr "Seamless wall coverings"
+
+msgid "Tapeziererarbeiten"
+msgstr "Wallpapering works"
+
+msgid "Wandbekleidungen aus Naturstein"
+msgstr "Wall linings in natural stone"
+
+msgid "Wandbekleidungen aus Kunststein"
+msgstr "Wall linings in artificial stone"
+
+msgid "Wandbeläge aus Platten"
+msgstr "Wall coverings in slabs"
+
+msgid "Wandbekleidungen aus Holz und Holzwerkstoffen"
+msgstr "Wall linings in wood and wood-based materials"
+
+msgid "Wandbekleidungen aus Kunststoffen, Textilien und dgl."
+msgstr "Wall linings in plastics, textiles and the like"
+
+msgid "Deckenbekleidungen aus Metall"
+msgstr "Ceiling linings in metal"
+
+msgid "Deckenbekleidungen aus Gips"
+msgstr "Ceiling linings in gypsum"
+
+msgid "Deckenbekleidungen aus Mineralfasern"
+msgstr "Ceiling linings in mineral fibres"
+
+msgid "Deckenbekleidungen aus Holz und Holzwerkstoffen"
+msgstr "Ceiling linings in wood and wood-based materials"
+
+msgid "Deckenbekleidungen aus Kunststoffen, Textilien und dgl."
+msgstr "Ceiling linings in plastics, textiles and the like"
+
+msgid "Innere Malerarbeiten"
+msgstr "Interior painting works"
+
+msgid "Innere Holzschutzarbeiten"
+msgstr "Interior wood protection works"
+
+msgid "Innere Holzbehandlungsarbeiten"
+msgstr "Interior wood treatment works"
+
+msgid "Gärtnerarbeiten (Gebäude)"
+msgstr "Gardening works (building)"
+
+msgid "Spezialisten 1"
+msgstr "Specialists 1"
+
+msgid "Innenarchitekt"
+msgstr "Interior architect"
+
+msgid "Bauphysiker"
+msgstr "Building physicist"
+
+msgid "Akustiker"
+msgstr "Acoustician"
+
+msgid "Fassadeningenieur"
+msgstr "Facade engineer"
+
+msgid "Prüfingenieur"
+msgstr "Testing engineer"
+
+msgid "Betriebseinrichtungen"
+msgstr "Operating equipment"
+
+msgid "Rohbau"
+msgstr "Shell construction"
+
+msgid "Starkstromapparate"
+msgstr "Power appliances"
+
+msgid "Schwachstromapparate"
+msgstr "Extra-low voltage appliances"
+
+msgid "Gärtnerarbeiten (Betriebseinrichtungen)"
+msgstr "Gardening works (operating equipment)"
+
+msgid "Umgebung"
+msgstr "Surroundings"
+
+msgid "Terraingestaltung"
+msgstr "Terrain design"
+
+msgid "Rohbau- und Ausbauarbeiten"
+msgstr "Shell and fit-out works"
+
+msgid "Böschungs- und Uferverbauungen"
+msgstr "Embankment and bank reinforcements"
+
+msgid "Kanalisationen ausserhalb Gebäude"
+msgstr "Sewer systems outside the building"
+
+msgid "Übriger Rohbau 1"
+msgstr "Other shell 1"
+
+msgid "Arealabschlüsse"
+msgstr "Site enclosures"
+
+msgid "Gartenanlagen"
+msgstr "Garden facilities"
+
+msgid "Einfriedungen"
+msgstr "Fences"
+
+msgid "Ausstattungen, Geräte"
+msgstr "Furnishings, appliances"
+
+msgid "Spiel- und Sportplätze"
+msgstr "Playgrounds and sports fields"
+
+msgid "Stützmauern"
+msgstr "Retaining walls"
+
+msgid "Installationen"
+msgstr "Installations"
+
+msgid "Transportanlagen"
+msgstr "Transport systems"
+
+msgid "Leitungen innerhalb Grundstück"
+msgstr "Lines within the site"
+
+msgid "Kanalspülung"
+msgstr "Sewer flushing"
+
+msgid "Trassenbauten"
+msgstr "Route constructions"
+
+msgid "Erd- und Unterbau"
+msgstr "Earthworks and substructure"
+
+msgid "Oberbau"
+msgstr "Superstructure"
+
+msgid "Entwässerung"
+msgstr "Drainage"
+
+msgid "Werkleitungen und Kanalisationen"
+msgstr "Utility lines and sewers"
+
+msgid "Kunstbauten"
+msgstr "Engineering structures"
+
+msgid "Tragkonstruktionen"
+msgstr "Load-bearing structures"
+
+msgid "Untertagbauten"
+msgstr "Underground constructions"
+
+msgid "Vortrieb"
+msgstr "Tunnel driving"
+
+msgid "Auskleidungen, Gewölbe"
+msgstr "Linings, vaults"
+
+msgid "Entwässerung und Wasserversorgung"
+msgstr "Drainage and water supply"
+
+msgid "Baunebenkosten"
+msgstr "Ancillary construction costs"
+
+msgid "Wettbewerbskosten"
+msgstr "Competition costs"
+
+msgid "Wettbewerbe"
+msgstr "Competitions"
+
+msgid "Bewilligungen, Gebühren"
+msgstr "Permits, fees"
+
+msgid "Anschlussgebühren"
+msgstr "Connection fees"
+
+msgid "Kanalisation"
+msgstr "Sewerage"
+
+msgid "Elektrizität"
+msgstr "Electricity"
+
+msgid "Kommunikation"
+msgstr "Communication"
+
+msgid "Gas"
+msgstr "Gas"
+
+msgid "Fernheizung"
+msgstr "District heating"
+
+msgid "Radio, Fernsehen"
+msgstr "Radio, television"
+
+msgid "Dokumentation und Präsentation"
+msgstr "Documentation and presentation"
+
+msgid "Muster, Materialprüfungen"
+msgstr "Samples, material testing"
+
+msgid "Muster"
+msgstr "Samples"
+
+msgid "Materialprüfungen"
+msgstr "Material testing"
+
+msgid "Modelle"
+msgstr "Models"
+
+msgid "Fotos"
+msgstr "Photos"
+
+msgid "Vervielfältigungen, Plandokumente"
+msgstr "Reproductions, plan documents"
+
+msgid "Dokumentation"
+msgstr "Documentation"
+
+msgid "Versicherungen"
+msgstr "Insurance"
+
+msgid "Bauzeitversicherungen"
+msgstr "Construction period insurance"
+
+msgid "Spezialversicherungen"
+msgstr "Special insurance"
+
+msgid "Selbstbehalt in Schadenfällen während der Bauzeit"
+msgstr "Deductible for claims during construction"
+
+msgid "Finanzierung ab Baubeginn"
+msgstr "Financing from construction start"
+
+msgid "Errichten von Hypotheken auf Liegenschaften"
+msgstr "Creation of mortgages on properties"
+
+msgid "Baukreditzinsen, Bankspesen"
+msgstr "Construction loan interest, bank charges"
+
+msgid "Liegenschaftssteuer während der Bauzeit"
+msgstr "Property tax during construction"
+
+msgid "Rückvergütungen"
+msgstr "Reimbursements"
+
+msgid "Bauherrenleistungen"
+msgstr "Client services"
+
+msgid "Betriebsplanung"
+msgstr "Operations planning"
+
+msgid "Projektleitung, Projektbegleitung"
+msgstr "Project management, project support"
+
+msgid "Übrige Baunebenkosten"
+msgstr "Other ancillary construction costs"
+
+msgid "Bewachung durch Dritte"
+msgstr "Security by third parties"
+
+msgid "Entschädigungen, Nutzerkosten, Ersatzabgaben"
+msgstr "Compensation, user costs, replacement levies"
+
+msgid "Nachbar- und Mieterentschädigungen"
+msgstr "Neighbour and tenant compensation"
+
+msgid "Einkauf Schutzraum"
+msgstr "Purchase of shelter space"
+
+msgid "Ersatzabgabe Parkplätze"
+msgstr "Replacement levy for parking spaces"
+
+msgid "Einkauf Wärmeverbund"
+msgstr "Purchase of heat network connection"
+
+msgid "Miete von fremdem Grund"
+msgstr "Rent for third-party land"
+
+msgid "Gutachten"
+msgstr "Expert reports"
+
+msgid "Reisespesen"
+msgstr "Travel expenses"
+
+msgid "Grundsteinlegung, Aufrichte, Einweihung"
+msgstr "Foundation stone laying, topping out, inauguration"
+
+msgid "Baureklame"
+msgstr "Construction advertising"
+
+msgid "Mehrwertsteuer (MWST)"
+msgstr "Value added tax (VAT)"
+
+msgid "Übergangsposition (MWST)"
+msgstr "Transitional item (VAT)"
+
+msgid "Grundstück (MWST)"
+msgstr "Land parcel (VAT)"
+
+msgid "Vorbereitungsarbeiten (MWST)"
+msgstr "Preparatory works (VAT)"
+
+msgid "Gebäude (MWST)"
+msgstr "Building (VAT)"
+
+msgid "Betriebseinrichtungen (MWST)"
+msgstr "Operating equipment (VAT)"
+
+msgid "Umgebung (MWST)"
+msgstr "Surroundings (VAT)"
+
+msgid "Baunebenkosten (MWST)"
+msgstr "Ancillary construction costs (VAT)"
+
+msgid "Ausstattung (MWST)"
+msgstr "Furnishing (VAT)"
+
+msgid "Rückstellungen und Reserven"
+msgstr "Provisions and reserves"
+
+msgid "Rückstellungen für zu erwartende Kosten"
+msgstr "Provisions for expected costs"
+
+msgid "Rückstellungen für Teuerung"
+msgstr "Provisions for inflation"
+
+msgid "Reserven für Unvorhergesehenes"
+msgstr "Reserves for unforeseen events"
+
+msgid "Übergangskonten für Honorare"
+msgstr "Transitional accounts for fees"
+
+msgid "Bauherrenberater"
+msgstr "Client advisor"
+
+msgid "FM-Berater"
+msgstr "FM consultant"
+
+msgid "Ausstattung"
+msgstr "Furnishing"
+
+msgid "Möbel"
+msgstr "Furniture"
+
+msgid "Garderobeneinrichtungen, Gestelle und dgl."
+msgstr "Wardrobe fittings, racks and the like"
+
+msgid "Sporteinrichtungen"
+msgstr "Sports equipment"
+
+msgid "Schutzraumausstattungen"
+msgstr "Shelter furnishings"
+
+msgid "Beleuchtungskörper"
+msgstr "Light fittings"
+
+msgid "Textilien"
+msgstr "Textiles"
+
+msgid "Vorhänge und Innendekorationsarbeiten"
+msgstr "Curtains and interior decoration works"
+
+msgid "Geräte, Apparate"
+msgstr "Devices, appliances"
+
+msgid "Kleininventar"
+msgstr "Small inventory"
+
+msgid "Transportmittel"
+msgstr "Transport vehicles"
+
+msgid "Verbrauchsmaterial"
+msgstr "Consumables"
+
+msgid "Kunst am Bau"
+msgstr "Art in architecture"
+

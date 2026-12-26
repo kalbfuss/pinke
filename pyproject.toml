@@ -21,6 +21,7 @@ dependencies = [
 test = [
     "pytest>=8",
     "pytest-qt>=4.5",
+    "Babel>=2.14",
 ]
 
 [project.scripts]
@@ -28,6 +29,9 @@ pinke = "pinke.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pinke = ["locale/*.pot", "locale/*/LC_MESSAGES/*.po", "locale/*/LC_MESSAGES/*.mo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

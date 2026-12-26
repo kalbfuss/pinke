@@ -18,6 +18,13 @@ OpenSpec artifacts in English.
 - `src/pinke/validation.py` — input validation shared by UI and storage
 - `src/pinke/storage.py` — SQLite persistence (Storage class)
 - `src/pinke/app.py` — PySide6 (Qt) UI and entry point (`main`)
+- `src/pinke/i18n.py` — gettext-based internationalization (`tr`, `trf`,
+  `bkp_tr`, language resolution)
+- `src/pinke/locale/` — gettext catalogs: `pinke.pot` template,
+  `de/LC_MESSAGES/pinke.po` (UI, msgid = English source), and
+  `en/LC_MESSAGES/pinke-bkp.po` (BKP titles, msgid = German title);
+  `.po` files are the maintained source, `.mo` files are compiled and
+  committed
 - `tests/` — pytest suite mirroring the modules above
 - `openspec/` — OpenSpec specs and changes (spec-driven workflow)
 - `.devcontainer/` — devcontainer definition and X11 auth setup
@@ -39,6 +46,37 @@ Always prefix app and test runs with `env -u LD_LIBRARY_PATH`: shells
 inheriting the Mistral Vibe extension's environment point `LD_LIBRARY_PATH`
 at a bundled `libstdc++` that is too old for Mesa, which breaks Qt's OpenGL
 ("libGL.so.1"/GLX errors) and aborts pytest at import time.
+
+## Translations (gettext/pybabel)
+
+User-visible texts go through `pinke.i18n.tr()`/`trf()` (msgid = English
+source text); built-in BKP titles go through `bkp_tr()` (msgid = official
+German title, domain `pinke-bkp`). The `.po` files under `src/pinke/locale/`
+are the maintained translation source; the compiled `.mo` files are committed
+because the editable install has no build hook — always recompile after
+editing a `.po` file and commit both.
+
+```bash
+# After adding/changing tr()/trf() calls: refresh the template and catalogs
+env -u LD_LIBRARY_PATH .venv/bin/pybabel extract -F babel.cfg \
+    -o src/pinke/locale/pinke.pot src/pinke
+env -u LD_LIBRARY_PATH .venv/bin/pybabel update -i src/pinke/locale/pinke.pot \
+    -d src/pinke/locale -D pinke
+# Fill in new msgstrs in de/LC_MESSAGES/pinke.po, then compile both domains
+env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke
+env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bkp
+```
+
+- Msgids looked up through variables (validation field names, table header
+  lists, `TOP_LEVEL_LABEL`) are invisible to `pybabel extract`; they are
+  declared in the never-called `_declare_variable_msgids()` in `i18n.py`.
+  Declare new variable-looked-up msgids there, or `pybabel update` turns
+  them obsolete and they silently stop translating (a test catches this).
+- The `pinke-bkp` catalog is not extracted from source (its msgids come
+  from the BKP seed data); extend `en/LC_MESSAGES/pinke-bkp.po` by hand
+  when `bkp_seed.py` gains titles.
+- New languages: add a `<lang>/LC_MESSAGES/pinke.po` catalog (and an
+  endonym in `i18n.LANGUAGE_ENDONYMS`), then compile.
 
 ## Conventions
 

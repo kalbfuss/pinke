@@ -1,13 +1,24 @@
-"""Internationalization (i18n) for pinke: message catalogs and language resolution.
+"""Internationalization (i18n) for pinke: gettext catalogs and language resolution.
 
-English source strings are the message keys: ``tr()`` looks the active
-language's catalog up and falls back to the English source text when a
-translation is missing, so English is both the source and the fallback
-language. New languages are added by adding a catalog to ``CATALOGS``; new
-translations by extending an existing catalog. Texts with dynamic values are
-patterns with named ``{placeholders}`` and go through ``trf()``.
+English source strings are the message keys of the ``pinke`` domain:
+``tr()`` looks the active language's compiled catalog up and falls back to
+the English source text when a translation is missing, so English is both
+the source and the fallback language. The ``pinke-bkp`` domain translates
+the built-in BKP titles; its msgids are the official German titles (the
+wording stored in the database), with English msgstrs in
+``en/LC_MESSAGES/pinke-bkp.po`` — German needs no catalog there because the
+msgid already is the German title.
+
+Catalogs live in ``src/pinke/locale/``: the .po files are the maintained
+translation source, the .mo files are compiled with ``pybabel compile`` and
+committed (see AGENTS.md for the extract/update/compile workflow). New
+languages are added by adding a catalog directory; new translations by
+editing the .po files and recompiling.
 """
 from __future__ import annotations
+
+import gettext
+from pathlib import Path
 
 SYSTEM = "system"
 """Preference value meaning: follow the operating system's locale."""
@@ -19,121 +30,62 @@ FALLBACK_LANGUAGE = ENGLISH
 LANGUAGE_SETTING_KEY = "i18n/language"
 """QSettings key of the persisted language preference."""
 
-CATALOGS: dict[str, dict[str, str]] = {
-    ENGLISH: {},
-    GERMAN: {
-        # app shell: menus, tabs, toolbar
-        "File": "Datei",
-        "New project": "Neues Projekt",
-        "Preferences…": "Einstellungen…",
-        "Quit": "Beenden",
-        "CBS": "CBS",
-        "CBS templates": "CBS-Vorlagen",
-        "Help": "Hilfe",
-        "About": "Über",
-        "About pinke": "Über pinke",
-        "Project cost estimation software": "Software zur Projektkostenschätzung",
-        "Add project": "Projekt hinzufügen",
-        "Add item": "Position hinzufügen",
-        "Edit item": "Position bearbeiten",
-        "Delete": "Löschen",
-        "New": "Neu",
-        "Rename": "Umbenennen",
-        "Open": "Öffnen",
-        "Save": "Speichern",
-        "Up": "Nach oben",
-        "Down": "Nach unten",
-        "In": "Einrücken",
-        "Out": "Ausrücken",
-        "Actions": "Aktionen",
-        # project overview and detail screens
-        "Projects": "Projekte",
-        "No projects yet": "Noch keine Projekte vorhanden",
-        "Project": "Projekt",
-        "Total": "Gesamt",
-        "Total: {amount}": "Gesamt: {amount}",
-        "CBS code": "CBS-Code",
-        "Description": "Beschreibung",
-        "Qty": "Menge",
-        "Unit price": "Einzelpreis",
-        "select a project first": "Zuerst ein Projekt auswählen",
-        "select a line item first": "Zuerst eine Position auswählen",
-        "Delete project": "Projekt löschen",
-        'Delete "{name}" and all its line items?': (
-            "„{name}“ und alle seine Positionen löschen?"
-        ),
-        # CBS screens
-        "Template": "Vorlage",
-        "Kind": "Art",
-        "Template name": "Vorlagenname",
-        "{name} (built-in)": "{name} (integriert)",
-        "built-in": "integriert",
-        "user": "Benutzer",
-        "select a template first": "Zuerst eine Vorlage auswählen",
-        "Code": "Code",
-        "top level": "Oberste Ebene",
-        "select an entry first": "Zuerst einen Eintrag auswählen",
-        # dialogs
-        "Project name": "Projektname",
-        "Name": "Name",
-        "CBS template": "CBS-Vorlage",
-        "Price": "Preis",
-        "line item does not exist": "Position existiert nicht",
-        "Preferences": "Einstellungen",
-        "Language": "Sprache",
-        "System language": "Systemsprache",
-        # validation messages and field names
-        "{field} must not be empty": "{field} darf nicht leer sein",
-        "{field} must be a number": "{field} muss eine Zahl sein",
-        "quantity must be greater than zero": "Die Menge muss größer als null sein",
-        "unit price must not be negative": "Der Einzelpreis darf nicht negativ sein",
-        "template name must not be empty": "Der Vorlagenname darf nicht leer sein",
-        "CBS code must not be empty": "Der CBS-Code darf nicht leer sein",
-        "CBS code {code!r} is not an entry of the project's template": (
-            "Der CBS-Code {code!r} ist kein Eintrag der CBS-Vorlage des Projekts"
-        ),
-        "CBS entry cannot be its own parent": (
-            "Ein CBS-Eintrag kann nicht sein eigenes Elternelement sein"
-        ),
-        "CBS parent entry does not exist in this template": (
-            "Der CBS-Elterneintrag existiert nicht in dieser Vorlage"
-        ),
-        "CBS parent reference would create a cycle": (
-            "Die CBS-Elternreferenz würde einen Zyklus erzeugen"
-        ),
-        "project name": "Projektname",
-        "description": "Beschreibung",
-        "quantity": "Menge",
-        "unit price": "Einzelpreis",
-        # storage messages
-        "built-in CBS template is missing": "Die integrierte CBS-Vorlage fehlt",
-        "project does not exist": "Das Projekt existiert nicht",
-        "template name {name!r} already exists": (
-            "Der Vorlagenname {name!r} existiert bereits"
-        ),
-        "built-in CBS template cannot be deleted": (
-            "Die integrierte CBS-Vorlage kann nicht gelöscht werden"
-        ),
-        "template does not exist": "Die Vorlage existiert nicht",
-        "code {code!r} already exists in this template": (
-            "Der Code {code!r} existiert bereits in dieser Vorlage"
-        ),
-        "entry does not exist": "Der Eintrag existiert nicht",
-        "project has no CBS template": "Das Projekt hat keine CBS-Vorlage",
-        "project's CBS template does not exist": (
-            "Die CBS-Vorlage des Projekts existiert nicht"
-        ),
-    },
+UI_DOMAIN = "pinke"
+"""gettext domain of the user-interface texts (msgid = English source)."""
+
+BKP_DOMAIN = "pinke-bkp"
+"""gettext domain of the built-in BKP titles (msgid = German title)."""
+
+LOCALE_DIR = Path(__file__).resolve().parent / "locale"
+"""Directory holding the gettext catalogs (<lang>/LC_MESSAGES/<domain>.mo)."""
+
+LANGUAGE_ENDONYMS: dict[str, str] = {
+    ENGLISH: "English",
+    GERMAN: "Deutsch",
 }
-"""Message catalogs per language code: English source string -> translation."""
+"""Display names of the available languages (each language names itself)."""
 
 _active_language = ENGLISH
+_translations: dict[tuple[str, str], gettext.NullTranslations] = {}
+
+
+def _catalog_exists(domain: str, language: str) -> bool:
+    """Whether a compiled catalog exists for the given domain and language."""
+    return (LOCALE_DIR / language / "LC_MESSAGES" / f"{domain}.mo").is_file()
+
+
+def available_languages() -> list[str]:
+    """Language codes with a compiled UI catalog, plus English (the source).
+
+    English needs no catalog — gettext returns the msgid — so it is always
+    available; every other language needs a compiled ``pinke.mo``.
+    """
+    codes = [ENGLISH]
+    if LOCALE_DIR.is_dir():
+        for path in sorted(LOCALE_DIR.iterdir()):
+            if path.is_dir() and path.name != ENGLISH and _catalog_exists(UI_DOMAIN, path.name):
+                codes.append(path.name)
+    return codes
+
+
+def _translation(domain: str, language: str) -> gettext.NullTranslations:
+    """The cached gettext translation for the given domain and language.
+
+    ``fallback=True`` yields a msgid-passthrough when no catalog exists,
+    which provides the English (source-language) fallback for free.
+    """
+    key = (domain, language)
+    if key not in _translations:
+        _translations[key] = gettext.translation(
+            domain, localedir=LOCALE_DIR, languages=[language], fallback=True
+        )
+    return _translations[key]
 
 
 def set_language(code: str) -> None:
     """Set the active language; unsupported codes fall back to English."""
     global _active_language
-    _active_language = code if code in CATALOGS else FALLBACK_LANGUAGE
+    _active_language = code if code in available_languages() else FALLBACK_LANGUAGE
 
 
 def current_language() -> str:
@@ -142,13 +94,32 @@ def current_language() -> str:
 
 
 def tr(text: str) -> str:
-    """Translate an English source text; fall back to the source text itself."""
-    return CATALOGS.get(_active_language, {}).get(text, text)
+    """Translate an English source text; fall back to the source text itself.
+
+    The empty text is returned unchanged: gettext reserves the empty msgid
+    for the catalog header and would return the header metadata for it.
+    """
+    if not text:
+        return text
+    return _translation(UI_DOMAIN, _active_language).gettext(text)
 
 
 def trf(text: str, **fields: object) -> str:
     """Translate a pattern text and format it with the given named fields."""
     return tr(text).format(**fields)
+
+
+def bkp_tr(text: str) -> str:
+    """Translate a built-in BKP title (msgid = German title).
+
+    Falls back to the German title itself when the active language has no
+    translation for it — which is always the case for German, whose catalog
+    would only contain identity mappings. The empty text is returned
+    unchanged: gettext reserves the empty msgid for the catalog header.
+    """
+    if not text:
+        return text
+    return _translation(BKP_DOMAIN, _active_language).gettext(text)
 
 
 def resolve_language(preference: str, system_locale: str) -> str:
@@ -158,11 +129,11 @@ def resolve_language(preference: str, system_locale: str) -> str:
     language part when a catalog exists for it; anything unsupported falls
     back to English.
     """
-    if preference in CATALOGS:
+    if preference in available_languages():
         return preference
     if preference == SYSTEM:
         language = system_locale.replace("-", "_").split("_")[0].lower()
-        if language in CATALOGS:
+        if language in available_languages():
             return language
     return FALLBACK_LANGUAGE
 
@@ -173,8 +144,28 @@ def language_choices() -> list[tuple[str, str]]:
     Language names are endonyms (each language names itself); only the
     "System language" label is translated.
     """
-    return [
-        (SYSTEM, tr("System language")),
-        (ENGLISH, "English"),
-        (GERMAN, "Deutsch"),
-    ]
+    choices = [(SYSTEM, tr("System language"))]
+    for code in available_languages():
+        choices.append((code, LANGUAGE_ENDONYMS.get(code, code)))
+    return choices
+
+
+def _declare_variable_msgids() -> None:
+    """Declare msgids that are looked up through variables, for extraction.
+
+    Never called: ``pybabel extract`` only finds literal string arguments of
+    the configured keywords, so the field names passed as ``tr(field_name)``,
+    the ``TOP_LEVEL_LABEL`` constant, and the table header lists passed to
+    ``make_table`` would otherwise be missing from the .pot and turn obsolete
+    on the next ``pybabel update`` (obsolete msgids are dropped from the
+    compiled .mo and silently stop translating).
+    """
+    tr("top level")
+    tr("project name")
+    tr("description")
+    tr("quantity")
+    tr("unit price")
+    tr("Project")
+    tr("Total")
+    tr("Template")
+    tr("Kind")

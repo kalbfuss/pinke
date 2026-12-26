@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from pinke.bkp_seed_en import BKP_TITLES_EN
-from pinke.i18n import GERMAN, current_language
+from pinke.i18n import bkp_tr
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
@@ -63,14 +62,14 @@ def localized_entry_title(template: CbsTemplate, entry: CbsEntry) -> str:
     """Entry title in the active language.
 
     Built-in seed entries carry the official German wording in the database;
-    when a language other than German is active, their English title from
-    ``bkp_seed_en`` is shown instead. User-added entries and user templates
-    are never translated.
+    their title is looked up in the ``pinke-bkp`` gettext domain, whose
+    msgids are the German titles (German therefore needs no catalog — the
+    lookup returns the msgid). User templates are never translated; a
+    user-added entry of the built-in template is only translated when its
+    description matches a seed title exactly.
     """
-    if template.is_builtin and current_language() != GERMAN:
-        english = BKP_TITLES_EN.get(entry.code)
-        if english:
-            return english
+    if template.is_builtin:
+        return bkp_tr(entry.description)
     return entry.description
 
 
