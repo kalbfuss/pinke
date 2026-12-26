@@ -86,11 +86,15 @@
     //
     // libgl1/libegl1/libgl1-mesa-dri: OpenGL fuer Qt/xcb (fehlt im
     // Basisimage, ohne sie scheitert der Start mit "libGL.so.1: cannot
-    // open shared object file"). libxkbcommon0/libfontconfig1 und die
-    // libxcb-* Pakete: QtGui/QtWidgets-Runtime-Abhaengigkeiten (sonst
-    // "libxkbcommon.so.0: cannot open shared object file"). libmtdev1:
-    // Multitouch-Input. xauth: wird von xauth-setup.sh fuer das X-Cookie
-    // benoetigt. xclip: Zwischenablage.
-    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 libxkbcommon0 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xauth xclip && npm install -g @fission-ai/openspec@latest"
+    // open shared object file"). libxkbcommon0/libxkbcommon-x11-0/
+    // libfontconfig1 und die libxcb-* Pakete: QtGui/QtWidgets-
+    // Runtime-Abhaengigkeiten (sonst "libxkbcommon.so.0: cannot open
+    // shared object file" bzw. ab Qt 6.5 "libxkbcommon-x11.so.0: cannot
+    // open shared object file" beim xcb-Plugin). libwayland-cursor0:
+    // Wayland-Plugin (sonst Warnung "Could not load the Qt platform
+    // plugin wayland" beim Start). libmtdev1: Multitouch-Input. xauth:
+    // wird von xauth-setup.sh fuer das X-Cookie benoetigt. xclip:
+    // Zwischenablage.
+    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 libxkbcommon0 libxkbcommon-x11-0 libwayland-cursor0 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xauth xclip && npm install -g @fission-ai/openspec@latest"
 }
 
