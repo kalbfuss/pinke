@@ -106,7 +106,8 @@ right edge holds a language indicator displaying the active (resolved)
 language as an uppercase two-letter code (e.g. EN, DE). Clicking the
 indicator SHALL open a menu offering the same choices as the Preferences
 dialog ("System language", "English", "Deutsch"); picking a choice SHALL
-apply the language immediately and save the preference at once.
+apply the language immediately and save the preference at once. At most one
+choice SHALL be marked as selected at any time.
 
 #### Scenario: Indicator shows the active language code
 - **WHEN** the active language is German
@@ -127,3 +128,11 @@ apply the language immediately and save the preference at once.
 #### Scenario: Menu labels follow the active language
 - **WHEN** the active language is German
 - **THEN** the indicator menu shows its labels in German (e.g. "Systemsprache")
+
+#### Scenario: Selecting a choice unmarks the previous one
+- **WHEN** the user picks a different language in the indicator menu
+- **THEN** exactly that choice is marked as selected and the previously selected choice is unmarked
+
+#### Scenario: Clicking the selected choice keeps it selected
+- **WHEN** the user clicks the already-selected choice in the indicator menu
+- **THEN** that choice remains the only one marked as selected
