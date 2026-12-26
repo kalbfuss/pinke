@@ -1,12 +1,14 @@
-"""Modal creation dialogs for pinke: new projects and new line items.
+"""Modal dialogs for pinke: projects, line items, and preferences.
 
-Both dialogs validate through the shared rules in ``pinke.validation`` and the
+The dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
 input, and expose their accept logic as plain methods (``create_project`` /
-``add_line_item``) so tests can drive them without a modal event loop.
+``add_line_item``) so tests can drive them without a modal event loop. All
+visible texts go through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -18,7 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.cbs import INDENT, entry_depths, entry_label
+from pinke.cbs import INDENT, entry_depths, localized_entry_label
+from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr
 from pinke.models import LineItem, Project, format_amount
 from pinke.storage import Storage
 from pinke.validation import ValidationError, parse_number
@@ -45,9 +48,9 @@ class ProjectDialog(QDialog):
         super().__init__(parent)
         self.storage = storage
         self.created_project: Project | None = None
-        self.setWindowTitle("Add project")
+        self.setWindowTitle(tr("Add project"))
 
-        self.name_input = _make_line_edit("Project name")
+        self.name_input = _make_line_edit(tr("Project name"))
         self.template_combo = QComboBox()
         self.error_label = _make_error_label()
         self.buttons = QDialogButtonBox(
@@ -57,8 +60,8 @@ class ProjectDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
 
         form = QFormLayout()
-        form.addRow("Name", self.name_input)
-        form.addRow("CBS template", self.template_combo)
+        form.addRow(tr("Name"), self.name_input)
+        form.addRow(tr("CBS template"), self.template_combo)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error_label)
@@ -126,12 +129,12 @@ class LineItemDialog(QDialog):
         self.project = project
         self.item = item
         self.created_item: LineItem | None = None
-        self.setWindowTitle("Edit item" if item is not None else "Add item")
+        self.setWindowTitle(tr("Edit item") if item is not None else tr("Add item"))
 
-        self.desc_input = _make_line_edit("Description")
+        self.desc_input = _make_line_edit(tr("Description"))
         self.code_combo = QComboBox()
-        self.qty_input = _make_line_edit("Qty")
-        self.price_input = _make_line_edit("Price")
+        self.qty_input = _make_line_edit(tr("Qty"))
+        self.price_input = _make_line_edit(tr("Price"))
         self.error_label = _make_error_label()
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel
@@ -140,10 +143,10 @@ class LineItemDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
 
         form = QFormLayout()
-        form.addRow("Description", self.desc_input)
-        form.addRow("CBS code", self.code_combo)
-        form.addRow("Qty", self.qty_input)
-        form.addRow("Unit price", self.price_input)
+        form.addRow(tr("Description"), self.desc_input)
+        form.addRow(tr("CBS code"), self.code_combo)
+        form.addRow(tr("Qty"), self.qty_input)
+        form.addRow(tr("Unit price"), self.price_input)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error_label)
@@ -170,7 +173,8 @@ class LineItemDialog(QDialog):
         self.code_combo.clear()
         for entry in entries:
             self.code_combo.addItem(
-                INDENT * depths.get(entry.id, 0) + entry_label(entry),
+                INDENT * depths.get(entry.id, 0)
+                + localized_entry_label(template, entry),
                 userData=entry.code,
             )
         if self.code_combo.count():
@@ -210,7 +214,7 @@ class LineItemDialog(QDialog):
             self.error_label.setText(str(exc))
             return None
         if item is None:
-            self.error_label.setText("line item does not exist")
+            self.error_label.setText(tr("line item does not exist"))
             return None
         self.error_label.setText("")
         return item
@@ -221,3 +225,46 @@ class LineItemDialog(QDialog):
         if item is not None:
             self.created_item = item
             super().accept()
+
+
+class PreferencesDialog(QDialog):
+    """Modal dialog for application preferences: the interface language.
+
+    The picker offers "System language" (the default), English, and German.
+    Accepting persists the choice to the QSettings key ``i18n/language``; the
+    caller applies the new language to the running application.
+    """
+
+    def __init__(self, settings: QSettings, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.setWindowTitle(tr("Preferences"))
+
+        self.language_combo = QComboBox()
+        for value, label in language_choices():
+            self.language_combo.addItem(label, userData=value)
+        saved = str(self.settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
+        index = self.language_combo.findData(saved)
+        self.language_combo.setCurrentIndex(index if index >= 0 else 0)
+
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        form = QFormLayout()
+        form.addRow(tr("Language"), self.language_combo)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.buttons)
+
+    def selected_language(self) -> str:
+        """The picked preference value ("system", "en", or "de")."""
+        return str(self.language_combo.currentData())
+
+    def accept(self) -> None:
+        """Persist the chosen language preference, then close with Accept."""
+        self.settings.setValue(LANGUAGE_SETTING_KEY, self.selected_language())
+        self.settings.sync()
+        super().accept()

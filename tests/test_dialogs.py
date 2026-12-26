@@ -64,9 +64,9 @@ def test_project_dialog_picks_another_template(storage, qapp):
 def test_line_item_dialog_code_combo_shows_tree_order(storage, project, qapp):
     dialog = LineItemDialog(storage, project)
     values = [dialog.code_combo.itemText(i) for i in range(dialog.code_combo.count())]
-    assert "2 — Gebäude" in values
-    assert INDENT + "21 — Rohbau 1" in values
-    assert values.index("2 — Gebäude") < values.index(INDENT + "21 — Rohbau 1")
+    assert "2 — Building" in values
+    assert INDENT + "21 — Shell 1" in values
+    assert values.index("2 — Building") < values.index(INDENT + "21 — Shell 1")
 
 
 def test_line_item_dialog_adds_valid_item(storage, project, qapp):
@@ -75,7 +75,7 @@ def test_line_item_dialog_adds_valid_item(storage, project, qapp):
     dialog.qty_input.setText("2")
     dialog.price_input.setText("50")
     index = [dialog.code_combo.itemText(i) for i in range(dialog.code_combo.count())].index(
-        "2 — Gebäude"
+        "2 — Building"
     )
     dialog.code_combo.setCurrentIndex(index)
     item = dialog.save()
@@ -149,3 +149,86 @@ def test_line_item_dialog_edit_rejects_invalid(storage, project, qapp):
     unchanged = storage.line_items_for_project(project.id)[0]
     assert unchanged.description == "a"
     assert unchanged.quantity == 2
+
+
+def test_dialog_texts_follow_the_active_language(storage, qapp):
+    """Dialog titles, labels, and placeholders are translated to German."""
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        dialog = ProjectDialog(storage)
+        assert dialog.windowTitle() == "Projekt hinzufügen"
+        assert dialog.name_input.placeholderText() == "Projektname"
+
+        project = storage.create_project("Demo")
+        item_dialog = LineItemDialog(storage, project)
+        assert item_dialog.windowTitle() == "Position hinzufügen"
+        assert item_dialog.desc_input.placeholderText() == "Beschreibung"
+        assert item_dialog.qty_input.placeholderText() == "Menge"
+        assert item_dialog.price_input.placeholderText() == "Preis"
+    finally:
+        set_language("en")
+
+
+def test_preferences_dialog_defaults_to_system_language(tmp_path, qapp):
+    """The language picker defaults to "System language" and offers en/de."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import LANGUAGE_SETTING_KEY
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    dialog = PreferencesDialog(settings)
+    assert dialog.windowTitle() == "Preferences"
+    assert dialog.selected_language() == "system"
+    values = [dialog.language_combo.itemData(i) for i in range(dialog.language_combo.count())]
+    assert values == ["system", "en", "de"]
+    labels = [dialog.language_combo.itemText(i) for i in range(dialog.language_combo.count())]
+    assert labels == ["System language", "English", "Deutsch"]
+
+
+def test_preferences_dialog_persists_each_choice(tmp_path, qapp):
+    """Accepting saves the picked preference to the QSettings key."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import LANGUAGE_SETTING_KEY
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    for value in ("de", "en", "system"):
+        dialog = PreferencesDialog(settings)
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData(value))
+        dialog.accept()
+        assert settings.value(LANGUAGE_SETTING_KEY) == value
+
+
+def test_preferences_dialog_preselects_saved_choice(tmp_path, qapp):
+    """A saved preference is preselected when the dialog opens."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import LANGUAGE_SETTING_KEY
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(LANGUAGE_SETTING_KEY, "de")
+    dialog = PreferencesDialog(settings)
+    assert dialog.selected_language() == "de"
+
+
+def test_preferences_dialog_german_labels(tmp_path, qapp):
+    """The Preferences dialog itself speaks German when German is active."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+        dialog = PreferencesDialog(settings)
+        assert dialog.windowTitle() == "Einstellungen"
+        labels = [dialog.language_combo.itemText(i) for i in range(dialog.language_combo.count())]
+        assert labels[0] == "Systemsprache"
+    finally:
+        set_language("en")

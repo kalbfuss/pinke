@@ -110,3 +110,23 @@ def test_require_entry_parent_rejects_self_and_cycles():
         require_entry_parent(3, template, self_id=2)
     # 211 may move under 2: that is not a cycle
     assert require_entry_parent(1, template, self_id=3) == 1
+
+
+def test_german_validation_messages():
+    """Validation messages and field names are translated to German."""
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        with pytest.raises(ValidationError, match="Projektname darf nicht leer sein"):
+            require_non_empty("", "project name")
+        with pytest.raises(ValidationError, match="Die Menge muss größer als null sein"):
+            require_positive_quantity(0)
+        with pytest.raises(ValidationError, match="Der Einzelpreis darf nicht negativ sein"):
+            require_non_negative_price(-1)
+        with pytest.raises(ValidationError, match="Menge muss eine Zahl sein"):
+            parse_number("abc", "quantity")
+        with pytest.raises(ValidationError, match="Der Vorlagenname darf nicht leer sein"):
+            require_template_name("")
+    finally:
+        set_language("en")

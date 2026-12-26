@@ -22,7 +22,8 @@ from pinke.app import (
     PinkeApp,
     ProjectDetailScreen,
 )
-from pinke.dialogs import LineItemDialog, ProjectDialog
+from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
+from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
 
 
 @pytest.fixture
@@ -628,11 +629,11 @@ def test_cbs_entries_table_structure_and_indent(window):
     # the parent picker offers "top level" plus every entry of the template
     values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
     assert values[0] == TOP_LEVEL_LABEL
-    assert "2 — Gebäude" in values
+    assert "2 — Building" in values
     assert screen.selected_parent_id() is None
 
     # add a child entry under chapter 2 via the picker
-    index = values.index("2 — Gebäude")
+    index = values.index("2 — Building")
     screen.parent_combo.setCurrentIndex(index)
     parent_id = screen.selected_parent_id()
     screen.code_input.setText("2X")
@@ -889,3 +890,162 @@ def test_maximized_state_is_restored(tmp_path, qapp, qtbot):
     win2 = MainWindow(str(tmp_path / "a.db"), settings=settings)
     qtbot.addWidget(win2)
     assert win2.isMaximized()
+
+
+def make_window(tmp_path, qtbot, preference=None):
+    """A MainWindow on fresh temp files, optionally with a saved language preference."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    if preference is not None:
+        settings.setValue(LANGUAGE_SETTING_KEY, preference)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    return win
+
+
+def test_german_ui_labels(tmp_path, qapp, qtbot):
+    """With German saved, menus, tabs, tables, and toolbar speak German."""
+    win = make_window(tmp_path, qtbot, preference="de")
+
+    assert win.overview.title_label.text() == "Projekte"
+    assert win.overview.empty_label.text() == "Noch keine Projekte vorhanden"
+    assert table_headers(win.overview.table) == ["Projekt", "CBS", "Gesamt"]
+    menus = {a.menu().title() for a in win.menuBar().actions()}
+    assert menus == {"Datei", "CBS", "Hilfe"}
+    assert menu_action(win, "File", "Neues Projekt") is not None
+    assert menu_action(win, "File", "Einstellungen…") is not None
+    assert menu_action(win, "File", "Beenden") is not None
+    assert menu_action(win, "Help", "Über") is not None
+    assert action_texts(win) == ["Projekt hinzufügen", "Löschen", "CBS-Vorlagen"]
+    assert win.tabs.tabText(0) == "Projekte"
+
+    project = make_project(win, "Demo")
+    detail = open_project_tab(win, project)
+    assert table_headers(detail.items_table) == [
+        "CBS-Code",
+        "Beschreibung",
+        "Menge",
+        "Einzelpreis",
+        "Gesamt",
+    ]
+    assert detail.total_label.text() == "Gesamt: 0.00"
+    assert action_texts(win) == ["Position hinzufügen", "Löschen"]
+
+    win.open_cbs_overview()
+    assert table_headers(win.cbs_overview.templates_table) == ["Vorlage", "Art"]
+    template = win.storage.list_templates()[0]
+    win.open_template(template)
+    screen = win._template_tabs[template.id]
+    assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
+
+
+def test_preferences_menu_entry_switches_language_immediately(window, monkeypatch):
+    """Preferences… in the File menu applies a new language without restart."""
+    assert window.overview.title_label.text() == "Projects"
+
+    def fill(dialog):
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
+    assert window.overview.title_label.text() == "Projekte"
+    assert table_headers(window.overview.table) == ["Projekt", "CBS", "Gesamt"]
+    assert menu_action(window, "File", "Neues Projekt") is not None
+    assert action_texts(window) == ["Projekt hinzufügen", "Löschen", "CBS-Vorlagen"]
+
+
+def test_language_switch_retranslates_open_tabs(window, monkeypatch):
+    """Changing the language retranslates every open tab without a restart."""
+    project = make_project(window, "Demo")
+    detail = open_project_tab(window, project)
+    window.open_cbs_overview()
+    template = window.storage.list_templates()[0]
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    assert table_headers(detail.items_table)[0] == "CBS code"
+
+    def fill(dialog):
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert table_headers(detail.items_table)[0] == "CBS-Code"
+    assert detail.total_label.text() == "Gesamt: 0.00"
+    assert table_headers(window.cbs_overview.templates_table) == ["Vorlage", "Art"]
+    assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
+    assert window.tabs.tabText(window.tabs.indexOf(window.cbs_overview)) == "CBS-Vorlagen"
+    # user data keeps its original text
+    assert detail.title_label.text() == "Demo"
+
+
+def test_saved_german_preference_yields_german_ui_on_construction(tmp_path, qapp, qtbot):
+    """A saved "de" preference wins over the system locale at startup."""
+    win = make_window(tmp_path, qtbot, preference="de")
+    assert win.overview.title_label.text() == "Projekte"
+
+
+def test_system_preference_follows_system_locale(tmp_path, qapp, qtbot, monkeypatch):
+    """The "system" preference resolves via the (stubbed) system locale."""
+
+    class FakeLocale:
+        def __init__(self, name):
+            self._name = name
+
+        def name(self):
+            return self._name
+
+    class FakeQLocale:
+        locale_name = "de_CH"
+
+        @staticmethod
+        def system():
+            return FakeLocale(FakeQLocale.locale_name)
+
+    monkeypatch.setattr(app_module, "QLocale", FakeQLocale)
+    win = make_window(tmp_path, qtbot, preference="system")
+    assert win.overview.title_label.text() == "Projekte"
+
+    FakeQLocale.locale_name = "fr_FR"  # no French catalog: English fallback
+    win2 = make_window(tmp_path, qtbot, preference="system")
+    assert win2.overview.title_label.text() == "Projects"
+
+
+def test_builtin_titles_follow_language_user_data_does_not(window, monkeypatch):
+    """Built-in BKP titles display in the active language; user data stays."""
+    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+
+    # English active: the built-in entries show their English titles
+    values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
+    assert "2 — Building" in values
+    rows = {
+        table_row(screen.entries_table, r)[0].strip(): table_row(screen.entries_table, r)
+        for r in range(screen.entries_table.rowCount())
+    }
+    assert rows["2"][1] == "Building"
+
+    # switch to German via the Preferences menu entry
+    def fill(dialog):
+        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
+    assert "2 — Gebäude" in values
+    rows = {
+        table_row(screen.entries_table, r)[0].strip(): table_row(screen.entries_table, r)
+        for r in range(screen.entries_table.rowCount())
+    }
+    assert rows["2"][1] == "Gebäude"
+
+    # a user template keeps its own texts in both languages
+    user = window.storage.create_template("Mine")
+    window.storage.add_entry(user.id, "A", "Alpha")
+    window.open_template(user)
+    uscreen = window._template_tabs[user.id]
+    values = [uscreen.parent_combo.itemText(i) for i in range(uscreen.parent_combo.count())]
+    assert "A — Alpha" in values

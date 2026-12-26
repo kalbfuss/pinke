@@ -95,3 +95,44 @@ def test_entry_depths():
     ]
     depths = entry_depths(entries)
     assert depths == {1: 0, 2: 1, 3: 2, 4: 3, 5: 0}
+
+
+def test_every_seed_entry_has_an_english_title():
+    """The English seed translation covers every BKP seed entry code."""
+    from pinke.bkp_seed_en import BKP_TITLES_EN
+
+    codes = {code for code, _title, _parent in BKP_SEED_ENTRIES}
+    assert set(BKP_TITLES_EN) == codes
+    assert all(BKP_TITLES_EN.values())
+
+
+def test_localized_entry_title_builtin_template():
+    """Built-in titles follow the active language; user data is not translated."""
+    from pinke.cbs import CbsEntry, CbsTemplate, localized_entry_title
+    from pinke.i18n import GERMAN, set_language
+
+    builtin = CbsTemplate(name="SIA BKP", is_builtin=True)
+    seed_entry = CbsEntry(code="2", description="Gebäude")
+    user_entry = CbsEntry(code="X1", description="Eigener Eintrag")
+    user_template = CbsTemplate(name="Mine", is_builtin=False)
+    user_template_entry = CbsEntry(code="2", description="Gebäude")
+
+    set_language("en")
+    assert localized_entry_title(builtin, seed_entry) == "Building"
+    assert localized_entry_title(builtin, user_entry) == "Eigener Eintrag"
+    assert localized_entry_title(user_template, user_template_entry) == "Gebäude"
+
+    set_language(GERMAN)
+    assert localized_entry_title(builtin, seed_entry) == "Gebäude"
+    set_language("en")
+
+
+def test_localized_entry_label():
+    """The localized label combines code and localized title."""
+    from pinke.cbs import CbsEntry, CbsTemplate, localized_entry_label
+
+    builtin = CbsTemplate(name="SIA BKP", is_builtin=True)
+    entry = CbsEntry(code="2", description="Gebäude")
+    assert localized_entry_label(builtin, entry) == "2 — Building"
+    empty = CbsEntry(code="X2", description="")
+    assert localized_entry_label(builtin, empty) == "X2"

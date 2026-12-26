@@ -468,3 +468,21 @@ def test_migration_from_pre_cbs_database(tmp_path):
         assert len(s.line_items_for_project(p.id)) == 2
     finally:
         s.close()
+
+
+def test_german_storage_messages(storage):
+    """Storage error messages are translated to German."""
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        storage.create_template("Plan")
+        with pytest.raises(ValidationError, match="existiert bereits"):
+            storage.create_template("Plan")
+        builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+        with pytest.raises(ValidationError, match="kann nicht gelöscht werden"):
+            storage.delete_template(builtin.id)
+        with pytest.raises(ValidationError, match="Das Projekt existiert nicht"):
+            storage.add_line_item(999, "a", 1, 1.0, "2")
+    finally:
+        set_language("en")

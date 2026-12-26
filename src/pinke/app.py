@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QLocale, QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -37,8 +37,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.cbs import INDENT, entry_depths, entry_label
-from pinke.dialogs import LineItemDialog, ProjectDialog
+from pinke.cbs import (
+    INDENT,
+    entry_depths,
+    localized_entry_label,
+    localized_entry_title,
+)
+from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
+from pinke.i18n import (
+    LANGUAGE_SETTING_KEY,
+    SYSTEM,
+    resolve_language,
+    set_language,
+    tr,
+    trf,
+)
 from pinke.models import LineItem, Project, format_amount, line_total
 from pinke.storage import Storage
 from pinke.validation import ValidationError
@@ -67,13 +80,16 @@ def make_table(
 ) -> QTableWidget:
     """Read-only, full-width table with a header row and whole-row selection.
 
-    Columns whose index is in ``numeric_columns`` are right-aligned (cells
-    and header); all other columns are left-aligned. When ``sortable`` is
-    false, the header sections are not clickable (the CBS entry table stays
-    in tree order).
+    ``headers`` are English source texts; they are translated via ``tr()`` and
+    kept on the table as ``header_keys`` so ``retranslate_table`` can re-apply
+    the active language later. Columns whose index is in ``numeric_columns``
+    are right-aligned (cells and header); all other columns are left-aligned.
+    When ``sortable`` is false, the header sections are not clickable (the CBS
+    entry table stays in tree order).
     """
     table = QTableWidget(0, len(headers))
-    table.setHorizontalHeaderLabels(headers)
+    table.header_keys = list(headers)
+    table.setHorizontalHeaderLabels([tr(header) for header in headers])
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     table.horizontalHeader().setSectionsClickable(sortable)
     table.numeric_columns = frozenset(numeric_columns)
@@ -93,6 +109,15 @@ def column_alignment(table: QTableWidget, column: int) -> Qt.AlignmentFlag:
     if column in table.numeric_columns:
         return Qt.AlignRight | Qt.AlignVCenter
     return Qt.AlignLeft | Qt.AlignVCenter
+
+
+def retranslate_table(table: QTableWidget) -> None:
+    """Re-apply the active language to a table's header labels and alignment."""
+    table.setHorizontalHeaderLabels([tr(header) for header in table.header_keys])
+    for column in range(len(table.header_keys)):
+        table.horizontalHeaderItem(column).setTextAlignment(
+            column_alignment(table, column)
+        )
 
 
 def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
@@ -202,8 +227,8 @@ class ProjectListScreen(QWidget):
         self._selected_id: int | None = None
         self._syncing = False  # True while the table is rebuilt programmatically
 
-        self.title_label = QLabel("Projects")
-        self.empty_label = QLabel("No projects yet")
+        self.title_label = QLabel()
+        self.empty_label = QLabel()
         self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.table.cellDoubleClicked.connect(self._on_double_click)
@@ -215,6 +240,15 @@ class ProjectListScreen(QWidget):
         layout.addWidget(self.empty_label)
         layout.addWidget(self.table)
         layout.addWidget(self.error_label)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all visible texts of this screen."""
+        self.title_label.setText(tr("Projects"))
+        self.empty_label.setText(tr("No projects yet"))
+        retranslate_table(self.table)
+        self.refresh()
 
     def refresh(self) -> None:
         """Rebuild the table rows from storage, keeping the selection if possible."""
@@ -278,12 +312,12 @@ class ProjectListScreen(QWidget):
         """Delete the selected project after confirmation, closing its tab."""
         project = self._selected_project()
         if project is None:
-            self.error_label.setText("select a project first")
+            self.error_label.setText(tr("select a project first"))
             return
         answer = QMessageBox.question(
             self,
-            "Delete project",
-            f'Delete "{project.name}" and all its line items?',
+            tr("Delete project"),
+            trf('Delete "{name}" and all its line items?', name=project.name),
             QMessageBox.Yes | QMessageBox.Cancel,
         )
         if answer == QMessageBox.Yes:
@@ -318,7 +352,7 @@ class ProjectDetailScreen(QWidget):
         header.addWidget(self.title_label)
         header.addWidget(self.template_label)
 
-        self.total_label = QLabel("Total: 0.00")
+        self.total_label = QLabel("")
         self.items_table = make_table(
             ["CBS code", "Description", "Qty", "Unit price", "Total"],
             numeric_columns=(2, 3, 4),
@@ -333,6 +367,14 @@ class ProjectDetailScreen(QWidget):
         layout.addWidget(self.total_label)
         layout.addWidget(self.items_table)
         layout.addWidget(self.error_label)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all visible texts of this screen."""
+        self.total_label.setText(trf("Total: {amount}", amount=format_amount(0)))
+        retranslate_table(self.items_table)
+        self.refresh()
 
     def open_project(self, project: Project) -> None:
         """Bind this tab to a project and show its line items."""
@@ -369,7 +411,10 @@ class ProjectDetailScreen(QWidget):
             self.items_table.selectRow(self._item_ids.index(self._selected_item_id))
         self._syncing = False
         self.total_label.setText(
-            f"Total: {format_amount(self.storage.project_total(self.project.id))}"
+            trf(
+                "Total: {amount}",
+                amount=format_amount(self.storage.project_total(self.project.id)),
+            )
         )
 
     def _on_selection(self) -> None:
@@ -434,7 +479,7 @@ class ProjectDetailScreen(QWidget):
         """Delete the line item of the currently selected table row."""
         item = self._selected_item()
         if item is None:
-            self.error_label.setText("select a line item first")
+            self.error_label.setText(tr("select a line item first"))
             return
         self.delete_line_item(item)
         self._selected_item_id = None
@@ -455,13 +500,13 @@ class CbsManagerScreen(QWidget):
         self._template_ids: list[int] = []
         self._syncing = False  # True while the table is rebuilt programmatically
 
-        self.title_label = QLabel("CBS templates")
+        self.title_label = QLabel()
         self.templates_table = make_table(["Template", "Kind"])
         self.templates_table.itemSelectionChanged.connect(self._on_selection)
         self.templates_table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.templates_table, on_change=self.refresh)
 
-        self.name_input = make_line_edit("Template name")
+        self.name_input = make_line_edit("")
         self.error_label = make_error_label()
 
         layout = QVBoxLayout(self)
@@ -470,13 +515,24 @@ class CbsManagerScreen(QWidget):
         layout.addWidget(self.error_label)
         layout.addWidget(self.name_input)
 
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all visible texts of this screen."""
+        self.title_label.setText(tr("CBS templates"))
+        retranslate_table(self.templates_table)
+        self.name_input.setPlaceholderText(tr("Template name"))
+        self.refresh()
+
     def refresh(self) -> None:
         """Rebuild the template table, keeping the selection if possible."""
         templates = self.storage.list_templates()
         rows = [
             (
-                template.name + (" (built-in)" if template.is_builtin else ""),
-                "built-in" if template.is_builtin else "user",
+                trf("{name} (built-in)", name=template.name)
+                if template.is_builtin
+                else template.name,
+                tr("built-in") if template.is_builtin else tr("user"),
             )
             for template in templates
         ]
@@ -543,7 +599,7 @@ class CbsManagerScreen(QWidget):
         """Rename the selected template to the name input's text."""
         template = self._selected_template()
         if template is None:
-            self.error_label.setText("select a template first")
+            self.error_label.setText(tr("select a template first"))
             return
         try:
             updated = self.storage.rename_template(template.id, self.name_input.text())
@@ -561,7 +617,7 @@ class CbsManagerScreen(QWidget):
         """Delete the selected user template, closing its editor tab."""
         template = self._selected_template()
         if template is None:
-            self.error_label.setText("select a template first")
+            self.error_label.setText(tr("select a template first"))
             return
         try:
             self.storage.delete_template(template.id)
@@ -578,7 +634,7 @@ class CbsManagerScreen(QWidget):
         """Open the selected template's entry editor tab."""
         template = self._selected_template()
         if template is None:
-            self.error_label.setText("select a template first")
+            self.error_label.setText(tr("select a template first"))
             return
         self.open_template(template)
 
@@ -613,8 +669,8 @@ class CbsEntriesScreen(QWidget):
         self.error_label = make_error_label()
 
         # detail form below the list: shows the selected entry (blank for a new one)
-        self.code_input = make_line_edit("Code", 100)
-        self.desc_input = make_line_edit("Description")
+        self.code_input = make_line_edit("", 100)
+        self.desc_input = make_line_edit("")
         self.parent_combo = make_combo(200)
 
         form = QHBoxLayout()
@@ -627,6 +683,15 @@ class CbsEntriesScreen(QWidget):
         layout.addWidget(self.entries_table)
         layout.addWidget(self.error_label)
         layout.addLayout(form)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all visible texts of this screen."""
+        retranslate_table(self.entries_table)
+        self.code_input.setPlaceholderText(tr("Code"))
+        self.desc_input.setPlaceholderText(tr("Description"))
+        self.refresh()
 
     def open_template(self, template) -> None:
         """Bind this tab to a template and show its entries."""
@@ -649,9 +714,11 @@ class CbsEntriesScreen(QWidget):
         depths = entry_depths(entries)
         self._entry_ids = [entry.id for entry in entries]
         self.parent_combo.clear()
-        self.parent_combo.addItem(TOP_LEVEL_LABEL, userData=None)
+        self.parent_combo.addItem(tr(TOP_LEVEL_LABEL), userData=None)
         for entry in entries:
-            self.parent_combo.addItem(entry_label(entry), userData=entry.id)
+            self.parent_combo.addItem(
+                localized_entry_label(self.template, entry), userData=entry.id
+            )
         self.parent_combo.setCurrentIndex(0)
         if self._selected_id not in {entry.id for entry in entries}:
             self._selected_id = None
@@ -660,7 +727,10 @@ class CbsEntriesScreen(QWidget):
         set_table_rows(
             self.entries_table,
             [
-                (INDENT * depths.get(entry.id, 0) + entry.code, entry.description)
+                (
+                    INDENT * depths.get(entry.id, 0) + entry.code,
+                    localized_entry_title(self.template, entry),
+                )
                 for entry in entries
             ],
         )
@@ -704,7 +774,7 @@ class CbsEntriesScreen(QWidget):
     def _require_selection(self):
         entry = self._selected_entry()
         if entry is None:
-            self.error_label.setText("select an entry first")
+            self.error_label.setText(tr("select an entry first"))
         return entry
 
     def _fill_form(self, entry) -> None:
@@ -827,6 +897,7 @@ class MainWindow(QMainWindow):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.storage = Storage(str(db_path))
         self.settings = settings if settings is not None else QSettings("pinke", "pinke")
+        self._resolve_language()
 
         self.overview = ProjectListScreen(self, objectName="overview")
         self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
@@ -840,31 +911,80 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self.tabs)
 
-        self.toolbar = self.addToolBar("Actions")
+        self.toolbar = self.addToolBar(tr("Actions"))
         self._build_menus()
 
-        overview_index = self.tabs.addTab(self.overview, "Projects")
+        overview_index = self.tabs.addTab(self.overview, tr("Projects"))
         # the project overview tab is permanent: no close button
         self.tabs.tabBar().setTabButton(overview_index, QTabBar.RightSide, None)
-        self.overview.refresh()
         self._build_toolbar()
         self._restore_window_geometry()
+        self.retranslate()
+
+    def _resolve_language(self) -> None:
+        """Resolve the saved language preference and set the active language."""
+        preference = str(self.settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
+        set_language(resolve_language(preference, QLocale.system().name()))
 
     def _build_menus(self) -> None:
-        """Native menu bar: File (New project, Quit), CBS (CBS templates), Help (About)."""
+        """Native menu bar: File (New project, Preferences, Quit), CBS, Help.
+
+        The menus and actions are created without texts; ``retranslate`` sets
+        all visible texts from the active language.
+        """
         menu_bar = self.menuBar()
-        file_menu = menu_bar.addMenu("File")
-        new_project_action = file_menu.addAction("New project")
-        new_project_action.triggered.connect(self._new_project)
-        quit_action = file_menu.addAction("Quit")
-        quit_action.triggered.connect(self.close)
-        cbs_menu = menu_bar.addMenu("CBS")
-        cbs_action = cbs_menu.addAction("CBS templates")
-        cbs_action.triggered.connect(self.open_cbs_overview)
-        help_menu = menu_bar.addMenu("Help")
-        about_action = help_menu.addAction("About")
-        about_action.triggered.connect(self._about)
-        self.menus = {"File": file_menu, "CBS": cbs_menu, "Help": help_menu}
+        self.menu_file = menu_bar.addMenu("")
+        self.action_new_project = self.menu_file.addAction("")
+        self.action_new_project.triggered.connect(self._new_project)
+        self.action_preferences = self.menu_file.addAction("")
+        self.action_preferences.triggered.connect(self._open_preferences)
+        self.action_quit = self.menu_file.addAction("")
+        self.action_quit.triggered.connect(self.close)
+        self.menu_cbs = menu_bar.addMenu("")
+        self.action_cbs_templates = self.menu_cbs.addAction("")
+        self.action_cbs_templates.triggered.connect(self.open_cbs_overview)
+        self.menu_help = menu_bar.addMenu("")
+        self.action_about = self.menu_help.addAction("")
+        self.action_about.triggered.connect(self._about)
+        # internal keys are the English source names, independent of the UI language
+        self.menus = {"File": self.menu_file, "CBS": self.menu_cbs, "Help": self.menu_help}
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to menus, tab titles, and the toolbar."""
+        self.menu_file.setTitle(tr("File"))
+        self.action_new_project.setText(tr("New project"))
+        self.action_preferences.setText(tr("Preferences…"))
+        self.action_quit.setText(tr("Quit"))
+        self.menu_cbs.setTitle(tr("CBS"))
+        self.action_cbs_templates.setText(tr("CBS templates"))
+        self.menu_help.setTitle(tr("Help"))
+        self.action_about.setText(tr("About"))
+        overview_index = self.tabs.indexOf(self.overview)
+        if overview_index >= 0:
+            self.tabs.setTabText(overview_index, tr("Projects"))
+        cbs_index = self.tabs.indexOf(self.cbs_overview)
+        if cbs_index >= 0:
+            self.tabs.setTabText(cbs_index, tr("CBS templates"))
+        self.toolbar.setWindowTitle(tr("Actions"))
+        self._build_toolbar()
+
+    def apply_language(self) -> None:
+        """Retranslate the whole window after the active language changed."""
+        self.retranslate()
+        for screen in (
+            self.overview,
+            self.cbs_overview,
+            *self._project_tabs.values(),
+            *self._template_tabs.values(),
+        ):
+            screen.retranslate()
+
+    def _open_preferences(self) -> None:
+        """Open the Preferences dialog; apply a chosen language immediately."""
+        dialog = PreferencesDialog(self.settings, self)
+        if dialog.exec() == QDialog.Accepted:
+            self._resolve_language()
+            self.apply_language()
 
     def _new_project(self) -> None:
         """Show the overview and open the Add project dialog."""
@@ -874,7 +994,9 @@ class MainWindow(QMainWindow):
     def _about(self) -> None:
         """Show the About dialog."""
         QMessageBox.about(
-            self, "About pinke", "pinke 0.1.0\nProject cost estimation software"
+            self,
+            tr("About pinke"),
+            f"pinke 0.1.0\n{tr('Project cost estimation software')}",
         )
 
     def show_overview(self) -> None:
@@ -885,7 +1007,7 @@ class MainWindow(QMainWindow):
         """Open the CBS overview tab, or focus it when already open."""
         index = self.tabs.indexOf(self.cbs_overview)
         if index < 0:
-            index = self.tabs.addTab(self.cbs_overview, "CBS templates")
+            index = self.tabs.addTab(self.cbs_overview, tr("CBS templates"))
         self.cbs_overview.refresh()
         self.tabs.setCurrentIndex(index)
 
@@ -974,31 +1096,31 @@ class MainWindow(QMainWindow):
         """The active view's primary actions as (label, standard icon, handler)."""
         if widget is self.overview:
             return [
-                ("Add project", QStyle.SP_FileDialogNewFolder, self.overview.add_project),
-                ("Delete", QStyle.SP_TrashIcon, self.overview.delete_selected),
-                ("CBS templates", QStyle.SP_DirIcon, self.open_cbs_overview),
+                (tr("Add project"), QStyle.SP_FileDialogNewFolder, self.overview.add_project),
+                (tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected),
+                (tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
             ]
         if isinstance(widget, ProjectDetailScreen):
             return [
-                ("Add item", QStyle.SP_FileDialogNewFolder, widget.add_item),
-                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected_item),
+                (tr("Add item"), QStyle.SP_FileDialogNewFolder, widget.add_item),
+                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item),
             ]
         if widget is self.cbs_overview:
             return [
-                ("New", QStyle.SP_FileDialogNewFolder, widget.new_template),
-                ("Rename", QStyle.SP_DialogApplyButton, widget.rename_selected),
-                ("Open", QStyle.SP_DialogOpenButton, widget.open_selected),
-                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected),
+                (tr("New"), QStyle.SP_FileDialogNewFolder, widget.new_template),
+                (tr("Rename"), QStyle.SP_DialogApplyButton, widget.rename_selected),
+                (tr("Open"), QStyle.SP_DialogOpenButton, widget.open_selected),
+                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
             ]
         if isinstance(widget, CbsEntriesScreen):
             return [
-                ("Add", QStyle.SP_FileDialogNewFolder, widget.add_entry),
-                ("Save", QStyle.SP_DialogSaveButton, widget.save_entry),
-                ("Up", QStyle.SP_ArrowUp, lambda: widget.move_selected(-1)),
-                ("Down", QStyle.SP_ArrowDown, lambda: widget.move_selected(1)),
-                ("In", QStyle.SP_ArrowForward, widget.indent_selected),
-                ("Out", QStyle.SP_ArrowBack, widget.outdent_selected),
-                ("Delete", QStyle.SP_TrashIcon, widget.delete_selected),
+                (tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
+                (tr("Save"), QStyle.SP_DialogSaveButton, widget.save_entry),
+                (tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1)),
+                (tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1)),
+                (tr("In"), QStyle.SP_ArrowForward, widget.indent_selected),
+                (tr("Out"), QStyle.SP_ArrowBack, widget.outdent_selected),
+                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
             ]
         return []
 

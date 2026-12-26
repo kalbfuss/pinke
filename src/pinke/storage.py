@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, declarative_base, relationship
 
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
+from pinke.i18n import tr, trf
 from pinke.models import LineItem, Project
 from pinke.models import project_total as compute_total
 from pinke.validation import (
@@ -227,7 +228,7 @@ class Storage:
             select(CbsTemplateRow.id).where(CbsTemplateRow.is_builtin.is_(True))
         ).scalar_one_or_none()
         if row is None:
-            raise ValidationError("built-in CBS template is missing")
+            raise ValidationError(tr("built-in CBS template is missing"))
         return row
 
     def close(self) -> None:
@@ -288,7 +289,7 @@ class Storage:
         self._require_open()
         project = self.get_project(project_id)
         if project is None:
-            raise ValidationError("project does not exist")
+            raise ValidationError(tr("project does not exist"))
         description = require_non_empty(description, "description")
         quantity = require_positive_quantity(float(quantity))
         unit_price = require_non_negative_price(float(unit_price))
@@ -359,7 +360,9 @@ class Storage:
             self._session.commit()
         except IntegrityError:
             self._session.rollback()
-            raise ValidationError(f"template name {name!r} already exists") from None
+            raise ValidationError(
+                trf("template name {name!r} already exists", name=name)
+            ) from None
         return self._to_template(row)
 
     def list_templates(self) -> list[CbsTemplate]:
@@ -387,7 +390,9 @@ class Storage:
             self._session.commit()
         except IntegrityError:
             self._session.rollback()
-            raise ValidationError(f"template name {name!r} already exists") from None
+            raise ValidationError(
+                trf("template name {name!r} already exists", name=name)
+            ) from None
         return self._to_template(row)
 
     def delete_template(self, template_id: int) -> None:
@@ -396,7 +401,7 @@ class Storage:
         if row is None:
             return
         if row.is_builtin:
-            raise ValidationError("built-in CBS template cannot be deleted")
+            raise ValidationError(tr("built-in CBS template cannot be deleted"))
         builtin_id = self._builtin_template_id()
         projects = self._session.execute(
             select(ProjectRow).where(ProjectRow.cbs_template_id == template_id)
@@ -412,7 +417,7 @@ class Storage:
         self._require_open()
         template = self._session.get(CbsTemplateRow, template_id)
         if template is None:
-            raise ValidationError("template does not exist")
+            raise ValidationError(tr("template does not exist"))
         code = require_entry_code(code)
         parent_id = require_entry_parent(parent_id, self._to_template(template))
         row = CbsEntryRow(
@@ -428,7 +433,7 @@ class Storage:
         except IntegrityError:
             self._session.rollback()
             raise ValidationError(
-                f"code {code!r} already exists in this template"
+                trf("code {code!r} already exists in this template", code=code)
             ) from None
         return self._to_entry(row)
 
@@ -453,7 +458,7 @@ class Storage:
         except IntegrityError:
             self._session.rollback()
             raise ValidationError(
-                f"code {code!r} already exists in this template"
+                trf("code {code!r} already exists in this template", code=code)
             ) from None
         return self._to_entry(row)
 
@@ -482,7 +487,7 @@ class Storage:
         """The entry row and its siblings (same parent) in tree order."""
         row = self._session.get(CbsEntryRow, entry_id)
         if row is None:
-            raise ValidationError("entry does not exist")
+            raise ValidationError(tr("entry does not exist"))
         siblings = [
             e
             for e in self.entries_for_template(row.template_id)
@@ -592,8 +597,8 @@ class Storage:
 
     def _template_of_project(self, project: Project | None) -> CbsTemplate:
         if project is None or project.cbs_template_id is None:
-            raise ValidationError("project has no CBS template")
+            raise ValidationError(tr("project has no CBS template"))
         template = self.get_template(project.cbs_template_id)
         if template is None:
-            raise ValidationError("project's CBS template does not exist")
+            raise ValidationError(tr("project's CBS template does not exist"))
         return template
