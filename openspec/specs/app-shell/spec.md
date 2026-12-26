@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provides the graphical application shell that users launch on desktop or mobile devices, presenting an English-language interface and navigation between the project list and project detail views.
+Provides the graphical application shell that users launch on desktop or mobile devices, presenting a localized interface and navigation between the project list and project detail views.
 
 ## Requirements
 
@@ -17,12 +17,18 @@ The system SHALL open directly into the project list view when launched.
 - **WHEN** the application is started and projects have been created before
 - **THEN** the project list shows all stored projects
 
-### Requirement: English user interface
-The system SHALL display all user-visible labels, buttons, and messages in English.
+### Requirement: Localized user interface
+The system SHALL display all user-visible labels, buttons, and messages in
+the active interface language chosen in the Preferences dialog (system
+language by default, English as fallback) instead of hard-coded English.
 
 #### Scenario: Inspecting visible text
 - **WHEN** any screen of the application is displayed
-- **THEN** every visible label, button, and message is in English
+- **THEN** every visible label, button, and message is in the active interface language
+
+#### Scenario: Default language
+- **WHEN** the user has never chosen a language
+- **THEN** the visible texts follow the system language, falling back to English for unsupported locales
 
 ### Requirement: Navigation between project list and project detail
 The system SHALL navigate between views by switching tabs in a tab widget below the toolbar instead of swapping a single stacked screen: the project overview is a permanent tab, and each opened project or CBS template is shown in its own closable tab. The former Back actions are removed; users return to the overview by selecting its tab or by closing a detail tab.
@@ -54,15 +60,20 @@ The system SHALL render the application in a modern, friendly, native desktop st
 - **THEN** the screen uses the native platform style (native menu bar, toolbar, buttons, tables, dialogs)
 
 ### Requirement: Menu bar with dropdown menus
-The system SHALL show a native menu bar (QMenuBar) at the top of the main window with the menus File, CBS, and Help. Each menu opens as a dropdown list of actions: File offers New project and Quit; CBS offers CBS templates; Help offers About. New project opens the Add project dialog; CBS templates opens or focuses the CBS overview tab.
+The system SHALL show a native menu bar (QMenuBar) at the top of the main
+window with the menus File, CBS, and Help. Each menu opens as a dropdown
+list of actions: File offers New project, Preferences…, and Quit; CBS
+offers CBS templates; Help offers About. New project opens the Add project
+dialog; Preferences… opens the Preferences dialog; CBS templates opens or
+focuses the CBS overview tab.
 
 #### Scenario: Opening a menu
 - **WHEN** the user activates a menu in the menu bar (e.g. CBS)
 - **THEN** a dropdown with that menu's actions is shown
 
 #### Scenario: Menu actions navigate
-- **WHEN** the user picks "CBS templates" in the CBS menu or "New project" in the File menu
-- **THEN** the CBS overview tab is opened or focused, or the Add project dialog is shown
+- **WHEN** the user picks "CBS templates" in the CBS menu, "New project" in the File menu, or "Preferences…" in the File menu
+- **THEN** the CBS overview tab is opened or focused, the Add project dialog is shown, or the Preferences dialog is shown
 
 #### Scenario: Quit and About
 - **WHEN** the user picks Quit in the File menu

@@ -1,0 +1,101 @@
+# internationalization Specification
+
+## Purpose
+
+Lets users work in their own language: a persisted language preference
+(system language by default, English as fallback), complete German and
+English message catalogs, immediate retranslation of the whole UI on
+language change, and bilingual titles for the built-in BKP template.
+
+## Requirements
+
+### Requirement: Choose the interface language in a Preferences dialog
+The system SHALL offer a "Preferences…" menu entry that opens a modal
+Preferences dialog in which the user picks the interface language. The
+offered choices SHALL be "System language" (the default), English, and
+German.
+
+#### Scenario: Opening the Preferences dialog
+- **WHEN** the user picks "Preferences…" from the menu bar
+- **THEN** a modal dialog is shown with a language picker offering System language, English, and German
+
+#### Scenario: Default choice is the system language
+- **WHEN** the user opens the Preferences dialog before ever choosing a language
+- **THEN** the language picker shows "System language" as the current choice
+
+### Requirement: Persist the language preference across restarts
+The system SHALL save the chosen language preference when the user confirms
+the Preferences dialog and SHALL restore it on the next application start.
+The preference SHALL be stored per user outside the project database.
+
+#### Scenario: Preference survives a restart
+- **WHEN** the user selects German in the Preferences dialog, quits, and relaunches the application
+- **THEN** the user interface is shown in German after the relaunch
+
+#### Scenario: System language choice survives a restart
+- **WHEN** the user selects "System language", quits, and relaunches the application
+- **THEN** the language is resolved from the system locale again after the relaunch
+
+### Requirement: Resolve the effective language with English fallback
+The system SHALL resolve the effective interface language as follows: an
+explicitly chosen language wins; "System language" resolves from the
+operating system's locale; an unsupported system locale or a language
+without a catalog SHALL fall back to English.
+
+#### Scenario: Explicit choice wins over the system locale
+- **WHEN** the user explicitly chose German and the system locale is English
+- **THEN** the user interface is shown in German
+
+#### Scenario: System locale without a catalog falls back to English
+- **WHEN** the preference is "System language" and the system locale is French (no French catalog exists)
+- **THEN** the user interface is shown in English
+
+#### Scenario: Supported system locale is used
+- **WHEN** the preference is "System language" and the system locale is German
+- **THEN** the user interface is shown in German
+
+### Requirement: Translate all user-visible texts
+The system SHALL route every user-visible text — menu and action labels,
+toolbar tooltips, tab titles, table headers, dialog texts, and validation
+and error messages — through the translation lookup, so that no screen
+shows a hard-coded untranslated string.
+
+#### Scenario: Switching to German translates the whole UI
+- **WHEN** the active language is German
+- **THEN** menus, toolbar tooltips, tab titles, table headers, dialogs, and error messages appear in German
+
+#### Scenario: Missing translation falls back to the English source text
+- **WHEN** a text has no entry in the active language's catalog
+- **THEN** the English source text is shown for that text
+
+### Requirement: Apply a language change immediately
+The system SHALL retranslate all visible texts of the running application
+when the user confirms a different language in the Preferences dialog,
+without requiring a restart.
+
+#### Scenario: Switching language while the app is running
+- **WHEN** the user changes the language from English to German in the Preferences dialog and confirms
+- **THEN** all visible texts of every open screen switch to German immediately
+
+#### Scenario: Open dialogs and tabs follow the new language
+- **WHEN** the language changes while project or CBS tabs are open
+- **THEN** the open tabs and their tables show their texts in the new language
+
+### Requirement: Show built-in BKP titles in the active language
+The system SHALL keep the official German wording of the built-in BKP
+template's entry titles and SHALL also provide an English translation of
+each title; the entry lists and pickers SHALL display the titles in the
+active language. User-created templates, projects, and line items SHALL NOT
+be translated.
+
+#### Scenario: Browsing the built-in template in German
+- **WHEN** the active language is German and the user opens the built-in BKP template
+- **THEN** the entry titles appear in their official German wording
+
+#### Scenario: Browsing the built-in template in English
+- **WHEN** the active language is English and the user opens the built-in BKP template
+- **THEN** the entry titles appear in their English translation
+
+#### Scenario: User data stays untranslated
+- **WHEN** the active language changes
+- **THEN** project names, line-item descriptions, and user template names keep their original text
