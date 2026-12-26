@@ -1,0 +1,94 @@
+// For format details, see https://aka.ms/devcontainer.json.
+{
+    "name": "Python 3",
+
+    "image": "mcr.microsoft.com/devcontainers/python:3-3.15-trixie",
+
+    "remoteUser": "vscode",
+
+    // Node.js (LTS) für die openspec-CLI bereitstellen.
+    "features": {
+        "ghcr.io/devcontainers/features/node:1": {
+            "version": "lts"
+        }
+    },
+
+    // Erweiterungen für diesen Container.
+    // Werden bei einer Neuerstellung des Containers automatisch installiert.
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "codder13.openspec",
+                "continue.continue",
+                "davidanson.vscode-markdownlint",
+                "dbaeumer.vscode-eslint",
+                "esbenp.prettier-vscode",
+                "github.copilot",
+                "github.copilot-chat",
+                "github.remotehub",
+                "github.vscode-github-actions",
+                "github.vscode-pull-request-github",
+                "hbenl.vscode-test-explorer",
+                "mistralai.mistral-vibe-code",
+                "ms-ceintl.vscode-language-pack-de",
+                "ms-python.autopep8",
+                "ms-python.debugpy",
+                "ms-python.python",
+                "ms-python.vscode-pylance",
+                "ms-python.vscode-python-envs",
+                "ms-vscode.remote-repositories",
+                "ms-vscode.test-adapter-converter",
+                "mukundan.python-docs",
+                "njpwerner.autodocstring",
+                "redhat.vscode-yaml"
+            ],
+            "settings": {
+                "mistral-vibe-code.telemetry.enabled": false
+            }
+        }
+    },
+
+    // PulseAudio des Linux-Hosts freigeben.
+    // Host-Pfad bei abweichender UID anpassen.
+    // /dev/dri gibt dem Container Zugriff auf die GPU des Hosts (fuer
+    // hardware-beschleunigtes GLX der Kivy-App).
+    "runArgs": [
+        "--volume=/run/user/1435001106/pulse:/tmp/host-pulse",
+        "--env=PULSE_SERVER=unix:/tmp/host-pulse/native",
+        "--volume=/dev/dri:/dev/dri"
+    ],
+
+    // X-Server des Hosts direkt einbinden. Der VS-Code-Display-Relay auf
+    // :0 leitet nur Bytes weiter und kann kein GLX/DRI3 (Kivy scheitert
+    // dort mit "Couldn't find matching GLX visual"). Der Host-Socket wird
+    // daher zusaetzlich unter /tmp/host-x11 gemountet und von
+    // xauth-setup.sh als Display :77 verlinkt. Das Runtime-Verzeichnis
+    // liefert das aktuelle Xwayland-Cookie (Dateiname rotiert pro Login).
+    "mounts": [
+        "source=/tmp/.X11-unix,target=/tmp/host-x11,type=bind",
+        "source=/run/user/1435001106,target=/tmp/host-runtime,type=bind,readonly"
+    ],
+
+    "containerEnv": {
+        "DISPLAY": ":77",
+        "XAUTHORITY": "/home/vscode/.Xauthority"
+    },
+
+    // Richtet Display :77, X-Cookie und Shell-Umgebung ein (Details siehe
+    // .devcontainer/xauth-setup.sh).
+    "postStartCommand": "bash ${containerWorkspaceFolder}/.devcontainer/xauth-setup.sh",
+
+    // apt benoetigt root (sudo). npm nicht: Der Node-Feature installiert
+    // Node ueber nvm nach /usr/local/share/nvm (gehört vscode), ein
+    // globales npm install laeuft daher ohne sudo. Mit sudo schlug es fehl,
+    // weil sudo den PATH auf secure_path zuruecksetzt und npm dort nicht
+    // findet ("env: 'npm': No such file or directory").
+    //
+    // libgl1/libegl1/libgl1-mesa-dri: OpenGL fuer Kivy (fehlt im Basisimage,
+    // ohne sie scheitert der Start mit "libGL.so.1: cannot open shared
+    // object file"). libmtdev1: Multitouch-Input-Provider von Kivy.
+    // xauth: wird von xauth-setup.sh fuer das X-Cookie benoetigt.
+    // xclip: Zwischenablage (Cutbuffer) der Kivy-App.
+    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 xauth xclip && npm install -g @fission-ai/openspec@latest"
+}
+

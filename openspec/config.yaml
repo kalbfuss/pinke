@@ -10,6 +10,12 @@ skillsScope: project
 #     Designs and tasks must cover Windows, macOS, and Linux
 #     Write all artifacts in Spanish
 
+context: |
+  The project language is English. Write all OpenSpec artifacts, including proposals, specs, designs, and tasks, in English.
+  Apply the Model-Controller-View design pattern. Keep data and business logic in models, coordinate application behavior and user actions in controllers, and limit views to presentation and user input.
+  Document all code fully using docstrings, including modules, classes, functions, and methods.
+  Keep code understandable to humans. Use clear names, small cohesive units, and straightforward control flow, and avoid unnecessary complexity.
+
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
 # Example:

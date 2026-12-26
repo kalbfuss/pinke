@@ -1,0 +1,32 @@
+// For format details, see https://aka.ms/devcontainer.json. For config options, see the
+// README at: https://github.com/devcontainers/templates/tree/main/src/python
+{
+	"name": "Python 3",
+	// Or use a Dockerfile or Docker Compose file. More info: https://containers.dev/guide/dockerfile
+	"image": "mcr.microsoft.com/devcontainers/python:3-3.15-trixie",
+	"features": {
+		"ghcr.io/helpers4/devcontainer/mistral-dev:1": {},
+		"ghcr.io/sliekens/devcontainer-features/mistral-vibe:1": {}
+	},
+
+	// PipeWire/PulseAudio des Linux-Hosts freigeben; Host-Pfad bei abweichender UID anpassen.
+	"runArgs": [
+		"--volume=/run/user/1435001106/pulse:/tmp/host-pulse",
+		"--env=PULSE_SERVER=unix:/tmp/host-pulse/native"
+	],
+
+	// Features to add to the dev container. More info: https://containers.dev/features.
+	// "features": {},
+
+	// Use 'forwardPorts' to make a list of ports inside the container available locally.
+	// "forwardPorts": [],
+
+	// Use 'postCreateCommand' to run commands after the container is created.
+	"postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils"
+
+	// Configure tool-specific properties.
+	// "customizations": {},
+
+	// Uncomment to connect as root instead. More info: https://aka.ms/dev-containers-non-root.
+	// "remoteUser": "root"
+}
