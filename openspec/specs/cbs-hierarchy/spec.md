@@ -51,7 +51,7 @@ The system SHALL list a template's entries in tree order: each parent appears di
 - **THEN** siblings are ordered by code (e.g. `21` before `22`), matching the code list
 
 ### Requirement: Show entry rows left-aligned and indented by depth
-The system SHALL display each entry row of a CBS template in a table left-aligned, with the code cell shifted right according to the entry's depth in the hierarchy (top-level entries at the left edge); the selected row is highlighted.
+The system SHALL display each entry row of a CBS template in the table widget (QTableWidget) left-aligned, with the code cell shifted right according to the entry's depth in the hierarchy (top-level entries at the left edge); the selected row is highlighted.
 
 #### Scenario: Entry rows in the CBS entry view
 - **WHEN** the entry list of a CBS template is shown

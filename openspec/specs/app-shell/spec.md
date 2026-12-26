@@ -36,24 +36,24 @@ The system SHALL navigate from the project list to a project's detail view and b
 - **THEN** the project list is shown again
 
 ### Requirement: Consistent behavior across platforms
-The system SHALL provide the same core behavior on Windows, macOS, Linux, Android, and iOS.
+The system SHALL provide the same core behavior on the desktop platforms Windows, macOS, and Linux.
 
 #### Scenario: Using the app on any supported platform
-- **WHEN** the application runs on Windows, macOS, Linux, Android, or iOS
+- **WHEN** the application runs on Windows, macOS, or Linux
 - **THEN** launching, project list, navigation, and totals behave identically on all platforms
 
 ### Requirement: Modern, friendly appearance
-The system SHALL render the application in a modern, friendly light theme: a defined color palette (background, surface, primary, accent, text, header colors), consistent padding and spacing, a colored app bar, and a light window background on every screen.
+The system SHALL render the application in a modern, friendly, native desktop style provided by Qt (PySide6): native menu bar, toolbar, buttons, tables, input fields, and dialogs on every screen, without custom-drawn chrome.
 
 #### Scenario: Inspecting the chrome of any screen
 - **WHEN** any screen of the application is displayed
-- **THEN** the screen uses the shared palette (app bar, background, buttons) with consistent padding and spacing
+- **THEN** the screen uses the native platform style (native menu bar, toolbar, buttons, tables, dialogs)
 
 ### Requirement: Menu bar with dropdown menus
-The system SHALL show a menu bar (app bar) at the top of every screen with the app name and the menus File, CBS, and Help. Each menu opens as a dropdown list of actions: File offers New project and Quit; CBS offers CBS templates; Help offers About.
+The system SHALL show a native menu bar (QMenuBar) at the top of the main window with the menus File, CBS, and Help. Each menu opens as a dropdown list of actions: File offers New project and Quit; CBS offers CBS templates; Help offers About.
 
 #### Scenario: Opening a menu
-- **WHEN** the user activates a menu in the app bar (e.g. CBS)
+- **WHEN** the user activates a menu in the menu bar (e.g. CBS)
 - **THEN** a dropdown with that menu's actions is shown
 
 #### Scenario: Menu actions navigate
@@ -64,10 +64,10 @@ The system SHALL show a menu bar (app bar) at the top of every screen with the a
 - **WHEN** the user picks Quit in the File menu
 - **THEN** the application closes
 - **WHEN** the user picks About in the Help menu
-- **THEN** a popup with application information is shown
+- **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar directly below the menu bar on every screen, containing that screen's primary action buttons exactly once: Add project and CBS templates on the project list; Back and Add item on the project detail; New, Rename, Open, Delete on the CBS overview; Back, Add, Save, Up, Down, In, Out, Delete on the CBS editor.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar, containing that screen's primary action buttons exactly once as QActions: Add project and CBS templates on the project list; Back, Add item, Delete on the project detail (Delete acts on the selected line-item row); New, Rename, Open, Delete on the CBS overview; Back, Add, Save, Up, Down, In, Out, Delete on the CBS editor.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project list screen is displayed

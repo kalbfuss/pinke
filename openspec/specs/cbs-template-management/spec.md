@@ -18,7 +18,7 @@ The system SHALL allow creating a CBS template with a non-empty name that is uni
 - **THEN** no template is created and an error message is shown
 
 ### Requirement: List all CBS templates
-The system SHALL show every stored CBS template in the CBS management view as a table with a header row and the columns Template and Kind (built-in or user), including the built-in SIA BKP template, and SHALL allow selecting a template by clicking its row (the selected row is highlighted).
+The system SHALL show every stored CBS template in the CBS management view as a table widget (QTableWidget) with a header row and the columns Template and Kind (built-in or user), including the built-in SIA BKP template, and SHALL allow selecting a template by clicking its row (the selected row is highlighted).
 
 #### Scenario: Viewing the template list
 - **WHEN** the CBS management view is displayed
@@ -111,11 +111,11 @@ The system SHALL show every action button exactly once per CBS view — New, Ren
 - **THEN** the selected entry's code, description, and parent are shown in the detail form below the entry list
 
 ### Requirement: Show entries in a table
-The system SHALL show the entries of a CBS template in a table with a header row and the columns Code and Description; rows are selectable (selected row highlighted).
+The system SHALL show the entries of a CBS template in a table widget (QTableWidget) with a header row and the columns Code and Description; rows are selectable (selected row highlighted).
 
 #### Scenario: Entry table with header
 - **WHEN** the entry view of a template is displayed
-- **THEN** the entries are shown as table rows under a header row with the columns Code and Description
+- **THEN** the entries are shown as rows of a table widget under a header row with the columns Code and Description
 
 #### Scenario: Selecting an entry row in the table
 - **WHEN** the user clicks a cell of an entry row in the entry table

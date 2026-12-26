@@ -47,7 +47,7 @@ The system SHALL display the project total as the sum of quantity × unit price 
 - **THEN** the displayed project total is 0.00
 
 ### Requirement: Show the CBS code with each line item
-The system SHALL display the project's line items in a table with a header row and the columns CBS code, Description, Qty, Unit price, and Total, plus a Delete action per row; each line-item row displays its CBS code in the first column.
+The system SHALL display the project's line items in a table widget (QTableWidget) with a header row and the columns CBS code, Description, Qty, Unit price, and Total; rows are selectable (whole-row selection, selected row highlighted), and the Delete action in the toolbar applies to the selected row; each line-item row displays its CBS code in the first column.
 
 #### Scenario: Viewing line items with codes
 - **WHEN** the project detail view shows line items that have CBS codes
@@ -55,4 +55,4 @@ The system SHALL display the project's line items in a table with a header row a
 
 #### Scenario: Line-item table with header
 - **WHEN** the project detail view shows line items
-- **THEN** the line items are shown as table rows under a header row with the columns CBS code, Description, Qty, Unit price, Total, and a Delete action per row
+- **THEN** the line items are shown as rows of a table widget under a header row with the columns CBS code, Description, Qty, Unit price, Total, and selecting a row plus Delete removes that row

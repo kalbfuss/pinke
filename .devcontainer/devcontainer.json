@@ -51,7 +51,7 @@
     // PulseAudio des Linux-Hosts freigeben.
     // Host-Pfad bei abweichender UID anpassen.
     // /dev/dri gibt dem Container Zugriff auf die GPU des Hosts (fuer
-    // hardware-beschleunigtes GLX der Kivy-App).
+    // hardware-beschleunigtes GLX der Qt-App).
     "runArgs": [
         "--volume=/run/user/1435001106/pulse:/tmp/host-pulse",
         "--env=PULSE_SERVER=unix:/tmp/host-pulse/native",
@@ -84,11 +84,13 @@
     // weil sudo den PATH auf secure_path zuruecksetzt und npm dort nicht
     // findet ("env: 'npm': No such file or directory").
     //
-    // libgl1/libegl1/libgl1-mesa-dri: OpenGL fuer Kivy (fehlt im Basisimage,
-    // ohne sie scheitert der Start mit "libGL.so.1: cannot open shared
-    // object file"). libmtdev1: Multitouch-Input-Provider von Kivy.
-    // xauth: wird von xauth-setup.sh fuer das X-Cookie benoetigt.
-    // xclip: Zwischenablage (Cutbuffer) der Kivy-App.
-    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 xauth xclip && npm install -g @fission-ai/openspec@latest"
+    // libgl1/libegl1/libgl1-mesa-dri: OpenGL fuer Qt/xcb (fehlt im
+    // Basisimage, ohne sie scheitert der Start mit "libGL.so.1: cannot
+    // open shared object file"). libxkbcommon0/libfontconfig1 und die
+    // libxcb-* Pakete: QtGui/QtWidgets-Runtime-Abhaengigkeiten (sonst
+    // "libxkbcommon.so.0: cannot open shared object file"). libmtdev1:
+    // Multitouch-Input. xauth: wird von xauth-setup.sh fuer das X-Cookie
+    // benoetigt. xclip: Zwischenablage.
+    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 libxkbcommon0 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xauth xclip && npm install -g @fission-ai/openspec@latest"
 }
 
