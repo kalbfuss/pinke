@@ -51,9 +51,6 @@ at a bundled `libstdc++` that is too old for Mesa, which breaks Qt's OpenGL
   straightforward control flow, no unnecessary complexity.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
-- After implementing an OpenSpec change, commit the result in one git commit
-  whose message references the change name (e.g. `feat: hierarchical-bkp-cbs
-  ...`).
 
 ## Devcontainer
 
@@ -74,7 +71,10 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
   `openspec-update-change`, implement with `openspec-apply-change`.
 - Implement changes immediately after planning: do not stop for a plan
   review or ask for confirmation before applying — carry each change
-  through implementation, commit, spec sync, and archive in one go.
+  through implementation, spec sync, and archive in one go.
+- Make exactly one git commit per change, at the very end, covering
+  implementation, spec sync, and archive together; its message references
+  the change name (e.g. `feat: hierarchical-bkp-cbs ...`).
 - Project context and artifact rules live in `openspec/config.yaml` — read
   them before writing or changing OpenSpec artifacts.
 - After implementing a change, sync specs with `openspec-sync-specs` and
