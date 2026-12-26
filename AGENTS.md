@@ -72,6 +72,9 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
 
 - Propose new work with `openspec-propose`, revise plans with
   `openspec-update-change`, implement with `openspec-apply-change`.
+- Implement changes immediately after planning: do not stop for a plan
+  review or ask for confirmation before applying — carry each change
+  through implementation, commit, spec sync, and archive in one go.
 - Project context and artifact rules live in `openspec/config.yaml` — read
   them before writing or changing OpenSpec artifacts.
 - After implementing a change, sync specs with `openspec-sync-specs` and
