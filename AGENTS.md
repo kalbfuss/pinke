@@ -50,6 +50,9 @@ at a bundled `libstdc++` that is too old for Mesa, which breaks Kivy
   straightforward control flow, no unnecessary complexity.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
+- After implementing an OpenSpec change, commit the result in one git commit
+  whose message references the change name (e.g. `feat: hierarchical-bkp-cbs
+  ...`).
 
 ## Devcontainer
 
