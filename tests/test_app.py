@@ -251,8 +251,36 @@ def test_overview_lists_projects_as_table(window):
     table = window.overview.table
     assert isinstance(table, QTableWidget)
     assert table.selectionBehavior() == QAbstractItemView.SelectRows
-    assert table_headers(table) == ["Project", "CBS template"]
-    assert table_row(table, 0) == ["Demo", builtin.name]
+    assert table_headers(table) == ["Project", "CBS template", "Total"]
+    assert table_row(table, 0) == ["Demo", builtin.name, "0.00"]
+
+
+def test_overview_shows_total_column(window):
+    """Each project row shows its total cost in the Total column."""
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    window.storage.add_line_item(project.id, "b", 3, 10.5, "2")
+    make_project(window, "Empty")
+    window.overview.refresh()
+
+    table = window.overview.table
+    assert table_headers(table) == ["Project", "CBS template", "Total"]
+    rows = {table_row(table, r)[0]: table_row(table, r) for r in range(table.rowCount())}
+    assert rows["Demo"][2] == "131.50"
+    assert rows["Empty"][2] == "0.00"
+
+
+def test_overview_totals_update_when_tab_is_shown(window):
+    """Switching back to the overview refreshes the totals after edits."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
+    # the overview still shows the stale total until it is displayed again
+    assert table_row(window.overview.table, 0)[2] == "0.00"
+
+    window.show_overview()
+    assert table_row(window.overview.table, 0)[2] == "100.00"
 
 
 def test_overview_double_click_opens_project_tab(window):

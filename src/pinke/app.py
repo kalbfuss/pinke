@@ -121,7 +121,7 @@ class ProjectListScreen(QWidget):
 
         self.title_label = QLabel("Projects")
         self.empty_label = QLabel("No projects yet")
-        self.table = make_table(["Project", "CBS template"])
+        self.table = make_table(["Project", "CBS template", "Total"])
         self.table.itemSelectionChanged.connect(self._on_selection)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.error_label = make_error_label()
@@ -140,7 +140,13 @@ class ProjectListScreen(QWidget):
         rows = []
         for project in projects:
             template = self.storage.get_template(project.cbs_template_id)
-            rows.append((project.name, template.name if template else ""))
+            rows.append(
+                (
+                    project.name,
+                    template.name if template else "",
+                    format_amount(self.storage.project_total(project.id)),
+                )
+            )
         self._syncing = True
         set_table_rows(self.table, rows)
         self._syncing = False
@@ -829,7 +835,10 @@ class MainWindow(QMainWindow):
             self.tabs.setTabText(index, text)
 
     def _on_tab_changed(self, index: int) -> None:
-        """Rebuild the toolbar for the newly active tab."""
+        """Refresh the shown view and rebuild the toolbar for the active tab."""
+        if self.tabs.widget(index) is self.overview:
+            # keep the displayed totals current after edits in project tabs
+            self.overview.refresh()
         self._build_toolbar()
 
     def _build_toolbar(self) -> None:
