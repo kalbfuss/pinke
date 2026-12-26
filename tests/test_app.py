@@ -1307,3 +1307,10 @@ def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
     win = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win)
     assert win.undo_stack.max_steps == 7
+
+
+def test_undo_redo_buttons_use_distinct_symbol_icons(window):
+    """The Undo/Redo buttons carry non-null, distinct curved-arrow icons."""
+    assert not window.action_undo.icon().isNull()
+    assert not window.action_redo.icon().isNull()
+    assert window.action_undo.icon().cacheKey() != window.action_redo.icon().cacheKey()

@@ -17,7 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, QSettings, Qt, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -214,6 +214,30 @@ def _deduplicated_shortcuts(*keys: QKeySequence) -> list[QKeySequence]:
         if key not in unique:
             unique.append(key)
     return unique
+
+
+UNDO_GLYPH = "\u21b6"  # ↶ anticlockwise top semicircle arrow
+REDO_GLYPH = "\u21b7"  # ↷ clockwise top semicircle arrow
+
+
+def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
+    """Icon rendering a single Unicode glyph into a pixmap.
+
+    Used for the Undo/Redo buttons: QStyle has no undo/redo standard icons
+    and icon themes do not always provide them, so the usual curved-arrow
+    symbols are rendered directly — identical on every platform and
+    independent of the desktop icon theme.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = painter.font()
+    font.setPixelSize(round(size * 0.85))
+    painter.setFont(font)
+    painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+    painter.end()
+    return QIcon(pixmap)
 
 
 def make_line_edit(hint: str, width: int | None = None) -> QLineEdit:
@@ -962,27 +986,17 @@ class MainWindow(QMainWindow):
         """Create the persistent Undo/Redo actions shown in every toolbar.
 
         The actions are created once and re-added by every toolbar rebuild;
-        their texts follow the active language in ``retranslate`` and their
-        enabled state follows the stack in ``_update_undo_actions``.
+        their icons are the usual curved-arrow symbols rendered from the
+        Unicode glyphs (theme-independent), their texts follow the active
+        language in ``retranslate`` and their enabled state follows the
+        stack in ``_update_undo_actions``.
         """
-        self.action_undo = QAction(
-            QIcon.fromTheme(
-                "edit-undo", self.style().standardIcon(QStyle.SP_ArrowBack)
-            ),
-            "",
-            self,
-        )
+        self.action_undo = QAction(make_glyph_icon(UNDO_GLYPH), "", self)
         self.action_undo.setShortcuts(
             _deduplicated_shortcuts(QKeySequence.Undo, QKeySequence("Ctrl+Z"))
         )
         self.action_undo.triggered.connect(self.undo)
-        self.action_redo = QAction(
-            QIcon.fromTheme(
-                "edit-redo", self.style().standardIcon(QStyle.SP_ArrowForward)
-            ),
-            "",
-            self,
-        )
+        self.action_redo = QAction(make_glyph_icon(REDO_GLYPH), "", self)
         self.action_redo.setShortcuts(
             _deduplicated_shortcuts(
                 QKeySequence.Redo, QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")

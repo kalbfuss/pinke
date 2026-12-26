@@ -79,3 +79,7 @@ refresh, and tabs whose project or template no longer exists SHALL close.
 #### Scenario: Views refresh and stale tabs close after undo
 - **WHEN** the user undoes a change while project or template tabs are open
 - **THEN** all open views show the restored data and tabs of deleted projects or templates are closed
+
+#### Scenario: Buttons show the usual symbols
+- **WHEN** the user looks at the toolbar
+- **THEN** the Undo and Redo buttons display the usual curved-arrow symbols, independent of the desktop icon theme
