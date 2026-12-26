@@ -42,6 +42,8 @@ OpenSpec artifacts in English.
 env -u LD_LIBRARY_PATH .venv/bin/pinke
 
 # Run the tests (Qt runs offscreen; QT_QPA_PLATFORM is set in tests/conftest.py)
+# The suite parallelizes across cores via pytest-xdist (addopts in
+# pyproject.toml, ~40 s); pass -n 0 when debugging a single test.
 env -u LD_LIBRARY_PATH .venv/bin/python -m pytest
 ```
 
@@ -121,9 +123,11 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
 - After implementing a change, sync specs with `openspec-sync-specs` and
   archive with `openspec-archive-change`.
 - Keep the implementation pace up: run targeted tests for the modules you
-  touch while implementing, and start the full suite exactly once at the
-  end as a background process — use its ~2 minute runtime for the spec sync
-  and archive instead of waiting idle.
+  touch while implementing, and run the full suite exactly once at the
+  end. It parallelizes across cores via pytest-xdist (~40 s). This
+  environment does not support background processes (verified: neither
+  the process tool nor nohup survive), so spec sync and archive happen
+  before or after the suite run, not during it.
 - Keep OpenSpec artifacts proportional to the change: short proposals,
   designs, and task lists for small changes, and batch the CLI checks
   (`validate`, `status`, `instructions`) instead of running them one by

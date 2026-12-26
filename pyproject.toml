@@ -22,6 +22,7 @@ test = [
     "pytest>=8",
     "pytest-qt>=4.5",
     "Babel>=2.14",
+    "pytest-xdist>=3",
 ]
 
 [project.scripts]
@@ -35,3 +36,6 @@ pinke = ["locale/*.pot", "locale/*/LC_MESSAGES/*.po", "locale/*/LC_MESSAGES/*.mo
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The suite parallelizes across cores via pytest-xdist (~40 s instead of
+# ~160 s sequential); use -n 0 when debugging a single test.
+addopts = "-n auto"
