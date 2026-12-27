@@ -244,26 +244,39 @@ class CurrencyDialog(QDialog):
 
 
 class SubprojectDialog(QDialog):
-    """Modal dialog for adding a subproject to a project: name + description.
+    """Modal dialog for adding or editing a subproject: name + description.
 
-    Accept validates through the storage and keeps the dialog open with an
-    error message on invalid input; exposes the logic as ``save_subproject``
-    so tests can drive it without a modal event loop (like ``CurrencyDialog``).
+    Without ``subproject`` the dialog creates a new subproject of the
+    project; with ``subproject`` it edits that subproject's name and
+    description (fields prefilled). Accept validates through the storage and
+    keeps the dialog open with an error message on invalid input; exposes the
+    logic as ``save_subproject`` so tests can drive it without a modal event
+    loop (like ``CurrencyDialog``).
     """
 
     def __init__(
-        self, storage: Storage, project_id: int, parent: QWidget | None = None
+        self,
+        storage: Storage,
+        project_id: int,
+        parent: QWidget | None = None,
+        subproject: Subproject | None = None,
     ) -> None:
         super().__init__(parent)
         self.storage = storage
         self.project_id = project_id
+        self.subproject = subproject
         self.saved_subproject: Subproject | None = None
-        self.setWindowTitle(tr("Add subproject"))
+        self.setWindowTitle(tr("Edit subproject") if subproject else tr("Add subproject"))
+        # large enough for a comfortable name and a multi-line description
+        self.setMinimumSize(480, 320)
 
         self.name_input = make_line_edit(tr("Subproject name"))
         self.description_label = QLabel(tr("Description"))
         self.description_edit = QPlainTextEdit()
         self.error_label = make_error_label()
+        if subproject is not None:
+            self.name_input.setText(subproject.name)
+            self.description_edit.setPlainText(subproject.description)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.buttons.accepted.connect(self.accept)
@@ -278,19 +291,29 @@ class SubprojectDialog(QDialog):
         layout.addWidget(self.buttons)
 
     def save_subproject(self) -> Subproject | None:
-        """Validate the fields and create the subproject in storage.
+        """Validate the fields and store the subproject (create or update).
 
         Returns the saved subproject, or None when validation failed (the
         error message is shown in the dialog's error label).
         """
         try:
-            saved = self.storage.create_subproject(
-                self.project_id,
-                self.name_input.text(),
-                self.description_edit.toPlainText(),
-            )
+            if self.subproject is not None:
+                saved = self.storage.update_subproject(
+                    self.subproject.id,
+                    self.name_input.text(),
+                    self.description_edit.toPlainText(),
+                )
+            else:
+                saved = self.storage.create_subproject(
+                    self.project_id,
+                    self.name_input.text(),
+                    self.description_edit.toPlainText(),
+                )
         except ValidationError as exc:
             self.error_label.setText(str(exc))
+            return None
+        if saved is None:
+            self.error_label.setText(tr("subproject does not exist"))
             return None
         self.saved_subproject = saved
         self.error_label.setText("")

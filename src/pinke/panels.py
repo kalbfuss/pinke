@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -203,16 +204,23 @@ class ProjectEditorPanel(EditorPanelBase):
 
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
-        self.subprojects_tree = ReorderableTree(["No.", "Name"], numeric_columns=(0,))
+        self.subprojects_tree = ReorderableTree(["Pos.", "Name"], numeric_columns=(0,))
+        # the position column fits its two-digit content, the name column
+        # takes the remaining width
+        subprojects_header = self.subprojects_tree.header()
+        subprojects_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        subprojects_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         # fixed-height, scrollable list; capped so the description field
         # above keeps stretch 1 and its drag buffer
         self.subprojects_tree.setMinimumHeight(60)
         self.subprojects_tree.setMaximumHeight(90)
         self.subprojects_tree.reordered.connect(self._on_subprojects_reordered)
         self.add_subproject_button = QPushButton()
+        self.edit_subproject_button = QPushButton()
         self.delete_subproject_button = QPushButton()
         subproject_buttons = QHBoxLayout()
         subproject_buttons.addWidget(self.add_subproject_button)
+        subproject_buttons.addWidget(self.edit_subproject_button)
         subproject_buttons.addWidget(self.delete_subproject_button)
         subproject_buttons.addStretch(1)
 
@@ -244,6 +252,7 @@ class ProjectEditorPanel(EditorPanelBase):
         self.subprojects_label.setText(tr("Subprojects"))
         retranslate_tree(self.subprojects_tree)
         self.add_subproject_button.setText(tr("Add"))
+        self.edit_subproject_button.setText(tr("Edit"))
         self.delete_subproject_button.setText(tr("Delete"))
         self.name_input.setPlaceholderText(tr("Project name"))
         self.save_button.setText(tr("Save"))
@@ -359,6 +368,7 @@ class ProjectEditorPanel(EditorPanelBase):
         self.subprojects_label.setVisible(visible)
         self.subprojects_tree.setVisible(visible)
         self.add_subproject_button.setVisible(visible)
+        self.edit_subproject_button.setVisible(visible)
         self.delete_subproject_button.setVisible(visible)
         if not visible:
             self.subprojects_tree.clear()

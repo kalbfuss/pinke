@@ -105,6 +105,7 @@ class UndoableStorage:
             "update_project",
             "delete_project",
             "create_subproject",
+            "update_subproject",
             "delete_subproject",
             "reorder_subprojects",
             "add_line_item",

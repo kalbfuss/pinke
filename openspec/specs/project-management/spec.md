@@ -210,13 +210,16 @@ reordering and restarts.
 
 
 
+
 ### Requirement: Create and list subprojects in the project detail view
 A project SHALL have subprojects (non-empty name, optional description, one
 owning project, persisted position). The overview's detail view SHALL list
-the selected project's subprojects in a read-only tree showing only the
-position (two digits) and the name, with Add/Delete buttons above the
-panel's Save/Delete buttons. Add SHALL open a dialog; the list SHALL support
-drag'n'drop reordering; Save SHALL store pending subproject changes first.
+the selected project's subprojects in a read-only tree with columns "Pos."
+(two-digit position, width fitted to content) and "Name" (remaining width),
+plus Add/Edit/Delete buttons above the panel's Save/Delete. Add SHALL open a
+dialog of at least 480x320; Edit SHALL open it prefilled for the selected row
+(double-click is equivalent); the list SHALL support drag'n'drop reordering;
+Save SHALL store pending subproject changes first.
 
 #### Scenario: Create a subproject in the detail view
 - **WHEN** the user selects a project in the overview, activates the Add button of the subprojects section, enters a name and a description in the dialog, and accepts
@@ -224,7 +227,7 @@ drag'n'drop reordering; Save SHALL store pending subproject changes first.
 
 #### Scenario: Subprojects are numbered sequentially
 - **WHEN** a project has several subprojects
-- **THEN** the subprojects tree numbers them "01", "02", … in list order, starting at 1 with two digits
+- **THEN** the subprojects tree numbers them "01", "02", … in list order, starting at 1 with two digits in the "Pos." column, whose width fits the two-digit numbers while "Name" takes the remaining width
 
 #### Scenario: Empty name is rejected
 - **WHEN** the user accepts the subproject dialog with an empty name
@@ -233,6 +236,10 @@ drag'n'drop reordering; Save SHALL store pending subproject changes first.
 #### Scenario: Subprojects are listed when the project opens
 - **WHEN** the user selects a project that has subprojects in the overview
 - **THEN** the project panel lists them numbered in the subprojects tree
+
+#### Scenario: Edit a subproject via the Edit button or a double-click
+- **WHEN** the user selects a subproject row and activates the Edit button (or double-clicks the row), changes the name or description in the prefilled dialog, and accepts
+- **THEN** the subproject's name and description are updated (id and position unchanged, undoable), and the list shows the new name in place
 
 #### Scenario: Reorder by drag'n'drop and save
 - **WHEN** the user reorders the subprojects by drag'n'drop in the list and then presses the panel's Save

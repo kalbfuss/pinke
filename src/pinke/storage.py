@@ -1154,6 +1154,22 @@ class Storage:
         self._session.commit()
         return self._to_subproject(row)
 
+    def update_subproject(
+        self, subproject_id: int, name: str, description: str = ""
+    ) -> Subproject | None:
+        """Update a subproject's name and description; the name must be non-empty.
+
+        Returns the updated subproject, or None when it does not exist.
+        """
+        self._require_open()
+        row = self._session.get(SubprojectRow, subproject_id)
+        if row is None:
+            return None
+        row.name = require_non_empty(name, "subproject name")
+        row.description = (description or "").strip()
+        self._session.commit()
+        return self._to_subproject(row)
+
     def list_subprojects(self, project_id: int) -> list[Subproject]:
         """The project's subprojects in manual order (position, name, id)."""
         self._require_open()

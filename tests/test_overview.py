@@ -1746,9 +1746,10 @@ def test_overview_add_subproject_via_dialog(window, monkeypatch):
     panel = window.overview.panel
     assert not panel.isHidden()
     # the section sits above the Save/Delete buttons and shows No. + Name only
-    assert tree_headers(panel.subprojects_tree) == ["No.", "Name"]
+    assert tree_headers(panel.subprojects_tree) == ["Pos.", "Name"]
     assert panel.subprojects_label.text() == "Subprojects"
     assert panel.add_subproject_button.text() == "Add"
+    assert panel.edit_subproject_button.text() == "Edit"
     assert panel.delete_subproject_button.text() == "Delete"
     assert tree_items(panel.subprojects_tree) == []
 
@@ -1790,6 +1791,92 @@ def test_overview_subproject_dialog_rejects_empty_name(window, monkeypatch):
     panel.add_subproject_button.click()
     assert window.storage.list_subprojects(project.id) == []
     assert tree_items(panel.subprojects_tree) == []
+
+
+def test_overview_subprojects_tree_column_modes(window):
+    """The Pos. column fits its content; the Name column takes the rest."""
+    from PySide6.QtWidgets import QHeaderView
+
+    make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    header = window.overview.panel.subprojects_tree.header()
+    assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents
+    assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
+
+
+def test_subproject_dialog_is_large_enough(window):
+    """The add/edit subproject dialog has a comfortable minimum size."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = make_project(window)
+    dialog = SubprojectDialog(window.storage, project.id, window)
+    assert dialog.minimumWidth() >= 480
+    assert dialog.minimumHeight() >= 320
+    dialog.deleteLater()
+
+
+def test_overview_edit_subproject_via_button(window, monkeypatch):
+    """The Edit button opens the dialog prefilled; accept updates the subproject."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = make_project(window)
+    first = window.storage.create_subproject(project.id, "Part A", "old text")
+    window.storage.create_subproject(project.id, "Part B")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    panel.subprojects_tree.setCurrentItem(tree_items(panel.subprojects_tree)[0])
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Edit subproject"
+        assert dialog.name_input.text() == "Part A"  # prefilled
+        assert dialog.description_edit.toPlainText() == "old text"  # prefilled
+        dialog.name_input.setText("Part A renamed")
+        dialog.description_edit.setPlainText("new text")
+
+    fake_dialog_exec(monkeypatch, SubprojectDialog, fill)
+    panel.edit_subproject_button.click()
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.description, s.position) for s in subs] == [
+        ("Part A renamed", "new text", 0),
+        ("Part B", "", 1),
+    ]
+    assert subs[0].id == first.id  # editing keeps the id and position
+    rows = tree_items(panel.subprojects_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part A renamed"), ("02", "Part B")]
+
+
+def test_overview_edit_subproject_via_double_click(window, monkeypatch):
+    """Double-clicking a subproject row is equivalent to clicking Edit."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    row = tree_items(panel.subprojects_tree)[0]
+    panel.subprojects_tree.setCurrentItem(row)  # a real click selects the row first
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Edit subproject"
+        assert dialog.name_input.text() == "Part A"
+        dialog.name_input.setText("Part A edited")
+
+    fake_dialog_exec(monkeypatch, SubprojectDialog, fill)
+    panel.subprojects_tree.itemDoubleClicked.emit(row, 1)
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part A edited", 0)]
+    assert [r.text(1) for r in tree_items(panel.subprojects_tree)] == ["Part A edited"]
+
+
+def test_overview_edit_subproject_without_selection_shows_error(window):
+    """Edit without a selected subproject row shows an error, opens no dialog."""
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    panel.subprojects_tree.setCurrentItem(None)
+    panel.edit_subproject_button.click()
+    assert window.overview.error_label.text() == "select a subproject first"
 
 
 def test_overview_delete_subproject_button(window, monkeypatch):
@@ -1963,8 +2050,9 @@ def test_subproject_ui_labels_follow_the_active_language(window):
         select_tree_row(window.overview.tree, 0)
         panel = window.overview.panel
         assert panel.subprojects_label.text() == "Unterprojekte"
-        assert tree_headers(panel.subprojects_tree) == ["Nr.", "Name"]
+        assert tree_headers(panel.subprojects_tree) == ["Pos.", "Name"]
         assert panel.add_subproject_button.text() == "Hinzufügen"
+        assert panel.edit_subproject_button.text() == "Bearbeiten"
         assert panel.delete_subproject_button.text() == "Löschen"
         # no selection -> German error
         panel.delete_subproject_button.click()

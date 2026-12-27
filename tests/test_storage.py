@@ -207,6 +207,27 @@ def test_reorder_subprojects(storage):
     assert [s.name for s in storage.list_subprojects(p.id)] == ["C", "A", "B"]
 
 
+def test_update_subproject(storage):
+    """update_subproject changes name/description, keeps id and position."""
+    p = storage.create_project("Demo")
+    a = storage.create_subproject(p.id, "Part A", "old")
+    b = storage.create_subproject(p.id, "Part B")
+    updated = storage.update_subproject(a.id, "  Part A renamed  ", "new text")
+    assert updated is not None
+    assert (updated.id, updated.project_id, updated.position) == (a.id, p.id, 0)
+    assert updated.name == "Part A renamed" and updated.description == "new text"
+    subs = storage.list_subprojects(p.id)
+    assert [(s.name, s.description, s.position) for s in subs] == [
+        ("Part A renamed", "new text", 0),
+        ("Part B", "", 1),
+    ]
+    assert storage.update_subproject(9999, "x") is None  # unknown id
+    with pytest.raises(ValidationError):
+        storage.update_subproject(b.id, "   ")  # empty name
+    # the failed update changed nothing
+    assert storage.list_subprojects(p.id)[1].name == "Part B"
+
+
 def test_delete_subproject_renumbers(storage):
     """Deleting a subproject removes it and renumbers the rest densely."""
     p = storage.create_project("Demo")

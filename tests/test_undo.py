@@ -238,6 +238,11 @@ def test_subproject_operations_are_recorded_and_undoable(facade, storage):
     assert [s.name for s in storage.list_subprojects(project.id)] == ["Part A", "Part B"]
     storage.restore(stack.redo(wrapped.snapshot()))
     assert [s.name for s in storage.list_subprojects(project.id)] == ["Part B", "Part A"]
+    # update is recorded and undoable
+    wrapped.update_subproject(a.id, "Part A edited", "new desc")
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part B", "Part A edited"]
+    storage.restore(stack.undo(wrapped.snapshot()))
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part B", "Part A"]
     # delete is recorded and renumbers
     wrapped.delete_subproject(b.id)
     subs = storage.list_subprojects(project.id)

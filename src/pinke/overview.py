@@ -119,7 +119,12 @@ class ProjectListScreen(QWidget):
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
         self.panel.close_button.clicked.connect(self._close_panels)
         self.panel.add_subproject_button.clicked.connect(self._add_subproject)
+        self.panel.edit_subproject_button.clicked.connect(self._edit_subproject)
         self.panel.delete_subproject_button.clicked.connect(self._delete_subproject)
+        # double-clicking a subproject row is equivalent to the Edit button
+        self.panel.subprojects_tree.itemDoubleClicked.connect(
+            lambda *_args: self._edit_subproject()
+        )
         self.folder_panel.save_button.clicked.connect(self._save_folder_panel)
         self.folder_panel.delete_button.clicked.connect(self._delete_panel_folder)
         self.folder_panel.close_button.clicked.connect(self._close_panels)
@@ -430,6 +435,30 @@ class ProjectListScreen(QWidget):
             return
         self.error_label.setText("")
         dialog = SubprojectDialog(self.storage, self.panel.project_id, self)
+        if dialog.exec():
+            self.panel.refresh_subprojects()
+
+    def _edit_subproject(self) -> None:
+        """Open the subproject dialog in edit mode for the selected row; update on accept."""
+        subproject_id = self.panel.selected_subproject_id()
+        if subproject_id is None or self.panel.project_id is None:
+            self.error_label.setText(tr("select a subproject first"))
+            return
+        subproject = next(
+            (
+                sub
+                for sub in self.storage.list_subprojects(self.panel.project_id)
+                if sub.id == subproject_id
+            ),
+            None,
+        )
+        if subproject is None:
+            self.error_label.setText(tr("select a subproject first"))
+            return
+        self.error_label.setText("")
+        dialog = SubprojectDialog(
+            self.storage, self.panel.project_id, self, subproject=subproject
+        )
         if dialog.exec():
             self.panel.refresh_subprojects()
 

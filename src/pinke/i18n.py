@@ -191,7 +191,7 @@ def _declare_variable_msgids() -> None:
     tr("Template")
     tr("Kind")
     # subprojects tree headers, looked up via the header list passed to ConfiguredTree
-    tr("No.")
+    tr("Pos.")
     # line-item table headers, looked up via the ITEM_COLUMNS registry
     tr("CBS code")
     tr("Description")
