@@ -460,6 +460,15 @@ def test_detail_panel_code_picker_opens_at_first_level(window):
     roots = {e.code for e in entries if e.parent_id is None}
     assert set(_combo_codes(combo)) == roots  # first level only
     assert "01" not in _combo_codes(combo) and "011" not in _combo_codes(combo)
+    # opening the dropdown installs the search field at the popup's top edge
+    combo.showPopup()
+    search = combo.popup_search()
+    assert search is not None
+    container = combo.view().parentWidget()
+    assert search.parent() is container
+    assert container.layout().indexOf(search) == 0  # top edge, above the list
+    assert search.text() == ""  # cleared on open
+    combo.hidePopup()
     # reopening the dropdown resets to the first level
     combo._level = next(e.id for e in entries if e.code == "01")
     combo._populate()
@@ -504,23 +513,26 @@ def test_detail_panel_code_picker_search_filters_by_code_and_description(window)
     entries = _template_entries(window, project)
     leaves = leaf_entry_codes(entries)
 
-    panel.code_search.setText("011")  # by code
+    combo.showPopup()
+    search = combo.popup_search()
+    search.setText("011")  # by code
     assert _combo_codes(combo) == ["011"]
 
-    panel.code_search.setText("land acquisition")  # by description (English title)
+    search.setText("land acquisition")  # by description (English title)
     assert "011" in _combo_codes(combo)
     texts = [combo.itemText(i) for i in range(combo.count())]
     assert any("Land acquisition" in text for text in texts)
     # only lowest-level entries are candidates
     assert set(_combo_codes(combo)) <= leaves
 
-    panel.code_search.setText("land")  # ancestor description ("Land parcel") matches, too
+    search.setText("land")  # ancestor description ("Land parcel") matches, too
     assert "011" in _combo_codes(combo)  # via own title "Land acquisition"
     assert set(_combo_codes(combo)) <= leaves
 
-    panel.code_search.clear()  # clearing restores the level view
+    search.clear()  # clearing restores the level view
     roots = {e.code for e in entries if e.parent_id is None}
     assert set(_combo_codes(combo)) == roots
+    combo.hidePopup()
 
 
 def test_detail_panel_code_picker_retranslates_on_language_switch(window):
@@ -531,7 +543,7 @@ def test_detail_panel_code_picker_retranslates_on_language_switch(window):
     detail.refresh()
     select_item_row(detail, 0)
     panel = detail.panel
-    panel.code_search.setText("011")  # code search works in every language
+    panel.code_combo.set_search_text("011")  # code search works in every language
     texts = [panel.code_combo.itemText(i) for i in range(panel.code_combo.count())]
     assert any("Land acquisition" in text for text in texts)
 

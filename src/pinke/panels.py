@@ -425,16 +425,18 @@ class FolderEditorPanel(EditorPanelBase):
 class CbsCodeCombo(QComboBox):
     """CBS code picker with a search filter and level-by-level drill-down.
 
-    ``set_entries()`` loads the project template's entries. Without search
-    text the model shows one level of the template: the first level when the
-    dropdown opens (``showPopup()`` resets to it), otherwise the children of
-    the last activated entry. Activating an entry with children drills into
-    the next level and keeps the dropdown open; activating a lowest-level
-    entry selects its code. ``set_search_text()`` filters the candidate
-    lowest-level entries by code and description (an entry also matches when
-    one of its ancestors matches). The selected code (``current_code()``) is
-    tracked separately from the model rows, so repopulating the level
-    view never loses the selection.
+    ``set_entries()`` loads the project template's entries. The dropdown
+    popup carries a search field at its top edge (installed by
+    ``_install_popup_search()`` on every ``showPopup()``, cleared and focused
+    on open). Without search text the model shows one level of the
+    template: the first level when the dropdown opens, otherwise the
+    children of the last activated entry. Activating an entry with children
+    drills into the next level and keeps the dropdown open; activating a
+    lowest-level entry selects its code. ``set_search_text()`` filters the
+    candidate lowest-level entries by code and description (an entry also
+    matches when one of its ancestors matches). The selected code
+    (``current_code()``) is tracked separately from the model rows, so
+    repopulating the level view never loses the selection.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -450,6 +452,7 @@ class CbsCodeCombo(QComboBox):
         self._level: int | None = None  # parent entry id; None = first level
         self._search = ""
         self._current_code: str | None = None
+        self._popup_search: QLineEdit | None = None
         self.activated.connect(self._on_activated)
 
     def set_entries(
@@ -476,6 +479,8 @@ class CbsCodeCombo(QComboBox):
         self._depths = entry_depths(self._entries)
         self._level = None
         self._current_code = None
+        if self._popup_search is not None:
+            self._popup_search.setPlaceholderText(tr("Search CBS codes"))
         self._populate()
 
     def set_search_text(self, text: str) -> None:
@@ -493,11 +498,44 @@ class CbsCodeCombo(QComboBox):
         self.setCurrentIndex(self.findData(code) if code else -1)
 
     def showPopup(self) -> None:
-        """Open the dropdown at the first level when no search is active."""
-        if not self._search:
-            self._level = None
-            self._populate()
+        """Open the dropdown: first level shown, search field on top, empty."""
+        self._level = None
+        self._search = ""
+        self._populate()
         super().showPopup()
+        self._install_popup_search()
+
+    def hidePopup(self) -> None:
+        """Close the dropdown; the next open starts at the first level again."""
+        super().hidePopup()
+        if self._popup_search is not None:
+            self._popup_search.clear()
+
+    def popup_search(self) -> QLineEdit | None:
+        """The search field installed at the top of the dropdown popup."""
+        return self._popup_search
+
+    def _install_popup_search(self) -> None:
+        """Insert the search field at the top edge of the popup, above the list.
+
+        The popup container is created lazily by Qt on the first
+        ``showPopup()``; afterwards ``view().parentWidget()`` is that
+        container. The field is created once, moved to layout index 0,
+        cleared and focused so each open starts with an empty search at the
+        first level.
+        """
+        container = self.view().parentWidget()
+        if container is None:
+            return
+        if self._popup_search is None or self._popup_search.parent() is not container:
+            self._popup_search = QLineEdit(container)
+            self._popup_search.setPlaceholderText(tr("Search CBS codes"))
+            layout = container.layout()
+            if layout is not None:
+                layout.insertWidget(0, self._popup_search)
+            self._popup_search.textChanged.connect(self.set_search_text)
+        self._popup_search.clear()
+        self._popup_search.setFocus()
 
     def _on_activated(self, index: int) -> None:
         """Drill into the activated entry's children, or select a leaf code."""
@@ -568,9 +606,9 @@ class LineItemEditorPanel(EditorPanelBase):
     the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
     numeric texts, and calls the storage. Two modes: creating a new line
     item (``show_new``) and editing an existing one (``show_item``). The
-    CBS code picker (``CbsCodeCombo``) offers a search field at its top
-    edge and drills down the template's levels. All texts go through
-    ``tr()`` and follow the active language.
+    CBS code picker (``CbsCodeCombo``) opens a dropdown with a search field
+    at its top edge and drills down the template's levels. All texts go
+    through ``tr()`` and follow the active language.
     """
 
     def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
@@ -598,7 +636,6 @@ class LineItemEditorPanel(EditorPanelBase):
             self.total_default_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
-        self.code_search = QLineEdit()
         self.code_combo = CbsCodeCombo()
         self.details_input = QLineEdit()
         self.qty_input = QLineEdit()
@@ -609,15 +646,9 @@ class LineItemEditorPanel(EditorPanelBase):
         self.total_default_input = QLineEdit()
         self.total_default_input.setReadOnly(True)
 
-        code_widget = QWidget()
-        code_layout = QVBoxLayout(code_widget)
-        code_layout.setContentsMargins(0, 0, 0, 0)
-        code_layout.addWidget(self.code_search)
-        code_layout.addWidget(self.code_combo)
-
         form_widget = QWidget()
         form = QFormLayout(form_widget)
-        form.addRow(self.code_label, code_widget)
+        form.addRow(self.code_label, self.code_combo)
         form.addRow(self.details_label, self.details_input)
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
@@ -632,7 +663,6 @@ class LineItemEditorPanel(EditorPanelBase):
         self.add_action_buttons(layout)
         layout.addStretch(1)
 
-        self.code_search.textChanged.connect(self.code_combo.set_search_text)
         self.qty_input.textChanged.connect(self.update_totals)
         self.price_input.textChanged.connect(self.update_totals)
         self.currency_combo.currentIndexChanged.connect(self.update_totals)
@@ -642,7 +672,6 @@ class LineItemEditorPanel(EditorPanelBase):
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.code_label.setText(tr("CBS code"))
-        self.code_search.setPlaceholderText(tr("Search CBS codes"))
         self.details_label.setText(tr("Details"))
         self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
@@ -686,7 +715,6 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_input.clear()
         self.qty_input.clear()
         self.price_input.clear()
-        self.code_search.clear()
         entries = self._load_codes(project)
         leaves = leaf_entry_codes(entries)
         first_leaf = next(
@@ -716,7 +744,6 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_input.setText(item.description)
         self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
-        self.code_search.clear()
         self._load_codes(project)
         self._select_code(item.cbs_code)
         fill_currency_combo(self.currency_combo, self.storage)
