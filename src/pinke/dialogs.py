@@ -421,14 +421,16 @@ class ExchangeRatesDialog(QDialog):
     One row per currency used by the project's line items (except the
     project's primary currency): a read-only currency code and editable
     Buy price / Sell price cells (price of 1 unit of the currency in the
-    primary currency). Cell edits are saved immediately via
-    ``Storage.set_exchange_rate`` and emit ``rates_changed``; invalid
-    input shows an error and is reverted on rebuild. All texts go through
-    ``tr()``/``trf()``.
+    primary currency). Edits are staged in the table only: Save
+    (``accept()``) validates and stores all rows via
+    ``Storage.set_exchange_rate`` and emits ``rates_changed`` once, staying
+    open with an error message on invalid input; Cancel discards all edits
+    without touching storage. The dialog is sized so the whole table is
+    visible without scrolling. All texts go through ``tr()``/``trf()``.
     """
 
     rates_changed = Signal()
-    """Emitted after each stored exchange-rate change."""
+    """Emitted once after a successful Save stored the edited rates."""
 
     def __init__(
         self, storage: Storage, parent: QWidget | None, project: Project
@@ -452,18 +454,23 @@ class ExchangeRatesDialog(QDialog):
             | QAbstractItemView.EditTrigger.SelectedClicked
             | QAbstractItemView.EditTrigger.AnyKeyPressed
         )
-        self.table.itemChanged.connect(self._on_item_changed)
+        # edits are staged in the cells; only a failed Save shows an error
+        self.table.itemChanged.connect(lambda _item: self.error_label.setText(""))
         self.error_label = make_error_label()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        buttons.rejected.connect(self.reject)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.info_label)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.error_label)
-        layout.addWidget(buttons)
+        layout.addWidget(self.buttons)
 
         self.refresh()
+        self._fit_size()
 
     def refresh(self) -> None:
         """Rebuild the rate table from storage and update the info label."""
@@ -488,25 +495,36 @@ class ExchangeRatesDialog(QDialog):
             self._syncing = False
         self.error_label.setText("")
 
-    def _on_item_changed(self, item: QTableWidgetItem) -> None:
-        """Save an edited buy/sell price immediately; revert on invalid input."""
-        if self._syncing:
-            return
-        row = item.row()
-        code_item = self.table.item(row, 0)
-        buy_item = self.table.item(row, 1)
-        sell_item = self.table.item(row, 2)
-        if code_item is None or buy_item is None or sell_item is None:
-            return
-        error = ""
+    def accept(self) -> None:
+        """Validate and save all edited prices, then close; stay open on errors."""
         try:
-            buy = parse_number(buy_item.text(), "buy price")
-            sell = parse_number(sell_item.text(), "sell price")
-            self.storage.set_exchange_rate(self.project.id, code_item.text(), buy, sell)
+            edits = []
+            for row in range(self.table.rowCount()):
+                code = self.table.item(row, 0).text()
+                buy = parse_number(self.table.item(row, 1).text(), "buy price")
+                sell = parse_number(self.table.item(row, 2).text(), "sell price")
+                edits.append((code, buy, sell))
+            for code, buy, sell in edits:
+                self.storage.set_exchange_rate(self.project.id, code, buy, sell)
         except ValidationError as exc:
-            error = str(exc)
-        self.refresh()  # rebuild: normalizes valid input, reverts invalid input
-        if error:
-            self.error_label.setText(error)
-        else:
-            self.rates_changed.emit()
+            self.error_label.setText(str(exc))
+            return  # stay open, nothing is stored
+        self.error_label.setText("")
+        self.rates_changed.emit()
+        super().accept()
+
+    def _fit_size(self) -> None:
+        """Size the dialog so the whole rate table fits without scrolling."""
+        self.table.resizeColumnsToContents()
+        hint = self.sizeHint()
+        header = self.table.horizontalHeader()
+        table_width = (
+            header.length()
+            + self.table.verticalHeader().width()
+            + self.table.frameWidth() * 2
+        )
+        margins = self.layout().contentsMargins()
+        self.resize(
+            max(hint.width(), table_width + margins.left() + margins.right() + 24),
+            max(hint.height(), 240),
+        )

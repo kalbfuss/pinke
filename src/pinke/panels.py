@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from pinke.cbs import INDENT, entry_depths, leaf_entry_codes, localized_entry_label
 from pinke.i18n import tr
 from pinke.models import Folder, LineItem, Project, format_amount
+from pinke.validation import ValidationError, parse_number
 from pinke.uistyle import make_error_label
 from pinke.storage import Storage
 from pinke.ui_helpers import (
@@ -436,12 +437,16 @@ class LineItemEditorPanel(EditorPanelBase):
         self.qty_label = QLabel()
         self.price_label = QLabel()
         self.currency_label = QLabel()
+        self.total_local_label = QLabel()
+        self.total_default_label = QLabel()
         for label in (
             self.code_label,
             self.details_label,
             self.qty_label,
             self.price_label,
             self.currency_label,
+            self.total_local_label,
+            self.total_default_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = QComboBox()
@@ -449,6 +454,10 @@ class LineItemEditorPanel(EditorPanelBase):
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
+        self.total_local_input = QLineEdit()
+        self.total_local_input.setReadOnly(True)
+        self.total_default_input = QLineEdit()
+        self.total_default_input.setReadOnly(True)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -457,6 +466,8 @@ class LineItemEditorPanel(EditorPanelBase):
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
+        form.addRow(self.total_local_label, self.total_local_input)
+        form.addRow(self.total_default_label, self.total_default_input)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -464,6 +475,10 @@ class LineItemEditorPanel(EditorPanelBase):
         layout.addWidget(self.error_label)
         self.add_action_buttons(layout)
         layout.addStretch(1)
+
+        self.qty_input.textChanged.connect(self.update_totals)
+        self.price_input.textChanged.connect(self.update_totals)
+        self.currency_combo.currentIndexChanged.connect(self.update_totals)
 
         self.retranslate()
 
@@ -474,6 +489,8 @@ class LineItemEditorPanel(EditorPanelBase):
         self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
         self.currency_label.setText(tr("Currency"))
+        self.total_local_label.setText(tr("Total in local currency"))
+        self.total_default_label.setText(tr("Total"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
@@ -549,6 +566,7 @@ class LineItemEditorPanel(EditorPanelBase):
             self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(False)
         self.set_error("")
+        self.update_totals()
 
     def show_item(self, project: Project, item: LineItem) -> None:
         """Switch to edit mode and fill the fields with the item's data.
@@ -572,6 +590,45 @@ class LineItemEditorPanel(EditorPanelBase):
             self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(True)
         self.set_error("")
+        self.update_totals()
+
+    def update_totals(self) -> None:
+        """Refresh the read-only total fields from qty, unit price, and currency.
+
+        "Total in local currency" is qty x unit price formatted in the
+        selected currency; "Total" converts that amount into the project's
+        primary currency through the project's exchange-rate table (buy
+        price for costs, sell price for credits) and formats it in that
+        currency. Empty or invalid numeric input clears both fields.
+        """
+        if self.project is None:
+            self.total_local_input.clear()
+            self.total_default_input.clear()
+            return
+        try:
+            quantity = parse_number(self.qty_input.text(), "quantity")
+            unit_price = parse_number(self.price_input.text(), "unit price")
+        except ValidationError:
+            self.total_local_input.clear()
+            self.total_default_input.clear()
+            return
+        amount = quantity * unit_price
+        currency_code = (
+            selected_currency_code(self.currency_combo) or self.project.currency_code
+        )
+        local_currency = (
+            self.storage.get_currency(currency_code) if currency_code else None
+        )
+        self.total_local_input.setText(format_amount(amount, local_currency))
+        default_amount = self.storage.convert_amount(
+            self.project.id, currency_code, amount
+        )
+        default_currency = (
+            self.storage.get_currency(self.project.currency_code)
+            if self.project.currency_code
+            else None
+        )
+        self.total_default_input.setText(format_amount(default_amount, default_currency))
 
     def field_values(self) -> dict[str, object]:
         """The raw field texts plus the selected CBS code.

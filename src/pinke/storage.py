@@ -1152,6 +1152,27 @@ class Storage:
         for row in rows:
             self._recompute_item_total(row, project)
 
+    def convert_amount(
+        self, project_id: int, currency_code: str | None, amount: float
+    ) -> float:
+        """Convert an amount in the given currency into the project's primary currency.
+
+        Amounts in the primary currency itself (or with no currency) are
+        returned unchanged; foreign amounts use the stored buy/sell rate of
+        the currency (1.0 when no row exists), costs (>= 0) at the buy
+        price, credits (< 0) at the sell price.
+        """
+        self._require_open()
+        project = self.get_project(project_id)
+        if project is None:
+            raise ValidationError(tr("project does not exist"))
+        if currency_code is None or currency_code == project.currency_code:
+            return amount
+        rate = self._rate_row(project_id, currency_code)
+        buy = rate.buy_price if rate is not None else 1.0
+        sell = rate.sell_price if rate is not None else 1.0
+        return convert_to_default(amount, buy, sell)
+
     def set_exchange_rate(
         self, project_id: int, currency_code: str, buy_price: float, sell_price: float
     ) -> ExchangeRate:

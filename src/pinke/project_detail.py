@@ -285,6 +285,9 @@ class ProjectDetailScreen(QWidget):
             and self._find_item(self.panel.item_id) is None
         ):
             self._close_panel()  # the panel's line item no longer exists
+        # exchange-rate changes (via refresh_project_tabs) must also reach
+        # the read-only total fields of an open line-item panel
+        self.panel.update_totals()
 
     def _restore_selection(self) -> None:
         """Reselect the previous row, expanding its ancestors to reveal it."""
