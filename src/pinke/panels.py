@@ -225,13 +225,21 @@ class ProjectEditorPanel(EditorPanelBase):
         subproject_buttons.addStretch(1)
 
         layout = QVBoxLayout(self)
+        gap = layout.spacing()  # style default, re-added explicitly below
+        layout.setSpacing(0)  # no implicit gaps; spacers mark the wanted ones
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addSpacing(gap)
         layout.addWidget(form_widget)
+        layout.addSpacing(gap)
         layout.addWidget(self.description, 1)
+        # the subprojects section sits flush under the short description:
+        # no spacing between the field, its label, the tree, and its buttons
         layout.addWidget(self.subprojects_label)
         layout.addWidget(self.subprojects_tree)
         layout.addLayout(subproject_buttons)
+        layout.addSpacing(gap)
         layout.addWidget(self.error_label)
+        layout.addSpacing(gap)
         self.add_action_buttons(layout)
 
         self._load_templates()

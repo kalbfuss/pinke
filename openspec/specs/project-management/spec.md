@@ -211,6 +211,7 @@ reordering and restarts.
 
 
 
+
 ### Requirement: Create and list subprojects in the project detail view
 A project SHALL have subprojects (non-empty name, optional description, one
 owning project, persisted position). The overview's detail view SHALL list
@@ -219,7 +220,9 @@ the selected project's subprojects in a read-only tree with columns "Pos."
 plus Add/Edit/Delete buttons above the panel's Save/Delete. Add SHALL open a
 dialog of at least 480x320; Edit SHALL open it prefilled for the selected row
 (double-click is equivalent); the list SHALL support drag'n'drop reordering;
-Save SHALL store pending subproject changes first.
+Save SHALL store pending subproject changes first. The subprojects section
+SHALL sit flush directly under the "Short description" field, with no spacing
+between the field, the section label, the tree, and its buttons.
 
 #### Scenario: Create a subproject in the detail view
 - **WHEN** the user selects a project in the overview, activates the Add button of the subprojects section, enters a name and a description in the dialog, and accepts
@@ -236,6 +239,10 @@ Save SHALL store pending subproject changes first.
 #### Scenario: Subprojects are listed when the project opens
 - **WHEN** the user selects a project that has subprojects in the overview
 - **THEN** the project panel lists them numbered in the subprojects tree
+
+#### Scenario: The subprojects section sits flush under the short description
+- **WHEN** the project detail view is shown
+- **THEN** the "Subprojects" label, the subprojects tree, and the Add/Edit/Delete row directly follow the "Short description" field with no spacing between them (gaps elsewhere in the panel remain)
 
 #### Scenario: Edit a subproject via the Edit button or a double-click
 - **WHEN** the user selects a subproject row and activates the Edit button (or double-clicks the row), changes the name or description in the prefilled dialog, and accepts

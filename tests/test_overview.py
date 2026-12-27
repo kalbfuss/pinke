@@ -1804,6 +1804,23 @@ def test_overview_subprojects_tree_column_modes(window):
     assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
 
 
+def test_overview_subprojects_section_flush_under_short_description(window):
+    """No gap between the Short description field and the subprojects section."""
+    make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    layout = panel.layout()
+    assert layout.spacing() == 0  # no implicit gaps; spacers mark the wanted ones
+    desc = layout.indexOf(panel.description)
+    assert layout.indexOf(panel.subprojects_label) == desc + 1  # flush below
+    assert layout.indexOf(panel.subprojects_tree) == desc + 2  # flush below the label
+    buttons_item = layout.itemAt(desc + 3)  # Add/Edit/Delete row follows the tree directly
+    assert buttons_item is not None and buttons_item.layout() is not None
+    # gaps are kept elsewhere: a spacer item sits between the form and the description
+    spacer = layout.itemAt(desc - 1)
+    assert spacer is not None and spacer.widget() is None and spacer.layout() is None
+
+
 def test_subproject_dialog_is_large_enough(window):
     """The add/edit subproject dialog has a comfortable minimum size."""
     from pinke.dialogs import SubprojectDialog
