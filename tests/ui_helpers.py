@@ -1,0 +1,231 @@
+"""Shared helpers for the UI tests, imported by the test modules as ``ui_helpers``."""
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from pinke.app import MainWindow
+from pinke.i18n import LANGUAGE_SETTING_KEY
+
+OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "Total"]
+
+
+TOTAL_COLUMN = 5
+
+
+def menu_action(win, menu_name, label):
+    """A QAction of a menu-bar menu, found by its label."""
+    for action in win.menus[menu_name].actions():
+        if action.text() == label:
+            return action
+    return None
+
+
+def toolbar_actions(win):
+    """The current toolbar actions."""
+    return list(win.toolbar.actions())
+
+
+def action_texts(win):
+    return [a.text() for a in toolbar_actions(win)]
+
+
+def trigger_action(win, label):
+    """Trigger the toolbar action with the given label."""
+    for action in toolbar_actions(win):
+        if action.text() == label:
+            action.trigger()
+            return
+    raise AssertionError(f"no toolbar action {label!r} in {action_texts(win)}")
+
+
+def table_headers(table):
+    """Header labels of a QTableWidget, in column order."""
+    return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+
+
+def table_row(table, row_index):
+    """Cell texts of one table row."""
+    return [table.item(row_index, c).text() for c in range(table.columnCount())]
+
+
+def tree_items(tree):
+    """All visible items of the overview tree in display order."""
+    items = []
+
+    def walk(item):
+        items.append(item)
+        if item.isExpanded():
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+    for index in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(index))
+    return items
+
+
+def tree_row(tree, row_index):
+    """Cell texts of one visible tree row."""
+    item = tree_items(tree)[row_index]
+    return [item.text(c) for c in range(tree.columnCount())]
+
+
+def tree_headers(tree):
+    """Header labels of the overview tree, in column order."""
+    return [tree.headerItem().text(c) for c in range(tree.columnCount())]
+
+
+def select_tree_row(tree, row_index):
+    """Select a visible tree row by index (triggers the selection signals)."""
+    tree.setCurrentItem(tree_items(tree)[row_index])
+
+
+def item_rows(detail):
+    """The visible line-item rows of the project detail tree (no entry rows)."""
+    return [
+        item
+        for item in tree_items(detail.items_tree)
+        if item.data(0, Qt.ItemDataRole.UserRole)[0] == "item"
+    ]
+
+
+def select_item_row(detail, row_index=0):
+    """Select a visible line-item row of the detail tree by index."""
+    detail.items_tree.setCurrentItem(item_rows(detail)[row_index])
+
+
+def make_project(win, name="Demo"):
+    """Create a project in storage and refresh the overview table."""
+    project = win.storage.create_project(name)
+    win.overview.refresh()
+    return project
+
+
+def drag_handle(qapp, handle, delta_y, steps=12):
+    """Drag a splitter handle vertically by delta_y pixels with real mouse events.
+
+    The events go directly to the handle widget (the offscreen platform does
+    not hit-test children), and the handle-local position is recomputed from
+    the global target on every step because the handle moves during the drag.
+    """
+    start_global = handle.mapToGlobal(QPoint(handle.width() // 2, handle.height() // 2))
+    QTest.mousePress(
+        handle,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        QPoint(handle.width() // 2, handle.height() // 2),
+    )
+    for i in range(1, steps + 1):
+        target = start_global + QPoint(0, delta_y * i // steps)
+        QTest.mouseMove(handle, handle.mapFromGlobal(target))
+        qapp.processEvents()
+    QTest.mouseRelease(
+        handle,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        handle.mapFromGlobal(start_global + QPoint(0, delta_y)),
+    )
+    qapp.processEvents()
+
+
+def open_project_tab(win, project):
+    """Open a project's detail tab and return its screen."""
+    win.open_project(project)
+    return win._project_tabs[project.id]
+
+
+def fake_dialog_exec(monkeypatch, dialog_class, fill):
+    """Patch a dialog class's exec: fill the fields, accept, return the result.
+
+    Mirrors a real modal run: the result is Accepted only when the dialog's
+    accept logic succeeded.
+    """
+
+    def fake_exec(dialog):
+        fill(dialog)
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(dialog_class, "exec", fake_exec)
+
+
+def make_settings(tmp_path):
+    """A temporary QSettings INI file for window-state tests."""
+    return QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+
+
+def make_window(tmp_path, qtbot, preference=None):
+    """A MainWindow on fresh temp files, optionally with a saved language preference."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    if preference is not None:
+        settings.setValue(LANGUAGE_SETTING_KEY, preference)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    return win
+
+
+def language_menu_action(win, value):
+    """The status bar language menu action for a preference value."""
+    return win._language_actions[value]
+
+
+def click_language_menu_action(qtbot, win, value):
+    """Open the language menu with a real click and click the given action."""
+    qtbot.mouseClick(win.language_button, Qt.LeftButton)
+    menu = win.language_menu
+    assert menu.isVisible()
+    rect = menu.actionGeometry(win._language_actions[value])
+    qtbot.mouseClick(menu, Qt.LeftButton, pos=rect.center())
+    QApplication.instance().processEvents()
+
+
+def checked_language_values(win):
+    """The preference values of all currently checked language actions."""
+    return [v for v, a in win._language_actions.items() if a.isChecked()]
+
+
+def make_folder(window, name="Folder", description="", parent_id=None):
+    """Create a folder in storage and refresh the overview tree."""
+    folder = window.storage.create_folder(name, description, parent_id)
+    window.overview.refresh()
+    return folder
+
+
+def select_entry(window, kind, row_id):
+    """Select a tree entry by its (kind, id) via the current item."""
+    window.overview.tree.setCurrentItem(window.overview._items[(kind, row_id)])
+
+
+def tree_item(window, kind, row_id):
+    """The overview tree item of an entry."""
+    return window.overview._items[(kind, row_id)]
+
+
+def visible_names(window):
+    """The names of the visible overview rows in display order."""
+    overview = window.overview
+    return [overview._items[key].text(0) for key in overview._rows]
+
+
+def icon_image(icon, size=16):
+    """The rendered image of an icon at a fixed size, for content comparison."""
+    return icon.pixmap(size, size).toImage()
+
+
+def pick_folder(panel, folder_id):
+    """Select a folder in the project panel's folder picker (None = top level)."""
+    for index in range(panel.folder_combo.count()):
+        if panel.folder_combo.itemData(index) == folder_id:
+            panel.folder_combo.setCurrentIndex(index)
+            return
+    raise AssertionError(f"folder {folder_id} not in the picker")
+
+
+def overview_header(window):
+    """The overview tree's header view."""
+    return window.overview.tree.header()
+
+
+def items_header(detail):
+    """The line-item tree's header view."""
+    return detail.items_tree.header()
+
+

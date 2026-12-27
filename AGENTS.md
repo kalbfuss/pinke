@@ -17,7 +17,16 @@ OpenSpec artifacts in English.
   calculations (line_total, project_total, format_amount)
 - `src/pinke/validation.py` — input validation shared by UI and storage
 - `src/pinke/storage.py` — SQLite persistence (Storage class)
-- `src/pinke/app.py` — PySide6 (Qt) UI and entry point (`main`)
+- `src/pinke/app.py` — main window, tabs, application object and entry
+  point (`MainWindow`, `PinkeApp`, `main`)
+- `src/pinke/overview.py` — project overview screen (`ProjectListScreen`:
+  project/folder tree, drag'n'drop, clipboard, folder panel)
+- `src/pinke/project_detail.py` — project detail screen with the
+  hierarchical line-item tree (`ProjectDetailScreen`)
+- `src/pinke/cbs_screens.py` — CBS template manager and CBS entries screens
+- `src/pinke/panels.py` — detail panels for projects, folders, line items
+- `src/pinke/ui_helpers.py` — shared UI helpers: table/tree factories,
+  sorting, column widths and configuration, icons, input widgets
 - `src/pinke/i18n.py` — gettext-based internationalization (`tr`, `trf`,
   `bkp_tr`, language resolution, locale-aware amount formatting)
 - `src/pinke/uistyle.py` — shared UI style helpers: typographic roles
@@ -31,7 +40,11 @@ OpenSpec artifacts in English.
   `en/LC_MESSAGES/pinke-bkp.po` (BKP titles, msgid = German title);
   `.po` files are the maintained source, `.mo` files are compiled and
   committed
-- `tests/` — pytest suite mirroring the modules above
+- `tests/` — pytest suite mirroring the modules above; the UI tests are
+  split into `test_main_window.py`, `test_overview.py`,
+  `test_project_detail.py`, and `test_cbs_screens.py`, with shared helpers
+  in `tests/ui_helpers.py` (imported as `ui_helpers`) and the `window`
+  fixture in `tests/conftest.py`
 - `openspec/` — OpenSpec specs and changes (spec-driven workflow)
 - `.devcontainer/` — devcontainer definition and X11 auth setup
 

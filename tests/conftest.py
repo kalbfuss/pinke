@@ -48,3 +48,16 @@ def storage(tmp_path):
     s = Storage(tmp_path / "test.db")
     yield s
     s.close()
+
+from PySide6.QtCore import QSettings
+
+from pinke.app import MainWindow
+
+
+@pytest.fixture
+def window(tmp_path, qapp, qtbot):
+    """A MainWindow on a fresh temp database; closed (and storage closed) after the test."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    return win

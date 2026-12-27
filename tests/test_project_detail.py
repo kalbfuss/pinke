@@ -1,0 +1,551 @@
+"""Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import QAbstractItemView, QTreeWidget
+from pinke.app import MainWindow
+from pinke.dialogs import ColumnsDialog
+from pinke.i18n import GERMAN, set_language
+from ui_helpers import (
+    trigger_action,
+    tree_items,
+    tree_headers,
+    item_rows,
+    select_item_row,
+    make_project,
+    open_project_tab,
+    fake_dialog_exec,
+    items_header,
+)
+
+def test_detail_has_no_input_row(window):
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    for attribute in ("desc_input", "code_combo", "qty_input", "price_input"):
+        assert not hasattr(detail, attribute)
+
+
+def test_detail_add_item_via_panel(window):
+    """Add item opens the panel in create mode; Save adds the line item."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    assert detail.title_label.text() == "Demo"
+    assert detail.total_label.text() == "Total: 0.00 CHF"
+
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    assert not panel.isHidden() and panel.creating
+    panel.details_input.setText("a")
+    panel.qty_input.setText("2")
+    panel.price_input.setText("50")
+    panel.save_button.click()
+    assert detail.total_label.text() == "Total: 100.00 CHF"
+    assert len(item_rows(detail)) == 1
+    assert item_rows(detail)[0].text(2) == "a"
+    assert not panel.creating  # switches to edit mode after saving
+
+    trigger_action(window, "Add item")
+    panel.details_input.setText("b")
+    panel.qty_input.setText("3")
+    panel.price_input.setText("10.5")
+    panel.save_button.click()
+    assert detail.total_label.text() == "Total: 131.50 CHF"
+    assert len(item_rows(detail)) == 2
+
+
+def test_detail_add_item_invalid_input_adds_nothing(window):
+    """Invalid panel input shows an error, keeps the panel open, adds nothing."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+
+    detail.add_item()
+    panel = detail.panel
+    panel.details_input.setText("bad")
+    panel.qty_input.setText("0")
+    panel.price_input.setText("1")
+    panel.save_button.click()
+    assert window.storage.line_items_for_project(project.id) == []
+    assert len(item_rows(detail)) == 0
+    assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert "greater than zero" in panel.error_label.text()
+    assert not panel.isHidden()  # the panel stays open on invalid input
+
+
+def test_detail_line_items_rendered_as_tree(window):
+    """Line items appear as child rows of their CBS entry in a tree widget."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+
+    tree = detail.items_tree
+    assert isinstance(tree, QTreeWidget)
+    assert tree.selectionBehavior() == QAbstractItemView.SelectRows
+    assert tree_headers(tree) == [
+        "CBS code",
+        "Description",
+        "Details",
+        "Qty",
+        "Unit price",
+        "Total",
+    ]
+    # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
+    rows = tree_items(tree)
+    assert [row.text(0) for row in rows] == ["0", "01", "011", "011"]
+    entry_row = rows[2]
+    assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
+    assert entry_row.text(5) == "100.00 CHF"  # aggregated subtree total
+    item_row = rows[3]
+    assert item_row.text(0) == "011"  # a single item keeps the plain code
+    assert item_row.text(2) == "a"
+    assert item_row.text(3) == "2"
+    assert item_row.text(4) == "50.00 CHF"
+    assert item_row.text(5) == "100.00 CHF"
+
+
+def test_detail_delete_acts_on_selected_row(window):
+    """Selecting a line-item row and pressing the toolbar Delete removes it."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    window.storage.add_line_item(project.id, "b", 3, 10.5, "011")
+    detail.refresh()
+
+    select_item_row(detail, 0)
+    assert detail._selected_item_id is not None
+
+    trigger_action(window, "Delete")
+    assert len(window.storage.line_items_for_project(project.id)) == 1
+    assert detail.total_label.text() == "Total: 31.50 CHF"
+    assert detail._selected_item_id is None
+
+    # Delete without a selection shows an error
+    detail.delete_selected_item()
+    assert "select" in detail.error_label.text()
+
+
+def test_table_column_alignment(window):
+    """Text columns are left-aligned, numeric columns and headers right-aligned."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail = open_project_tab(window, project)
+    window.overview.refresh()
+
+    def align_of(alignment):
+        return "right" if alignment & Qt.AlignRight else "left"
+
+    overview = window.overview.tree
+    for column, expected in enumerate(
+        ["left", "left", "left", "left", "left", "right"]
+    ):
+        assert align_of(overview.headerItem().textAlignment(column)) == expected
+        assert align_of(overview.topLevelItem(0).textAlignment(column)) == expected
+
+    tree = detail.items_tree
+    for column, expected in enumerate(
+        ["left", "left", "left", "right", "right", "right"]
+    ):
+        assert align_of(tree.headerItem().textAlignment(column)) == expected
+        assert align_of(tree_items(tree)[-1].textAlignment(column)) == expected
+
+
+def test_detail_selecting_row_opens_edit_panel(window):
+    """Selecting a line-item row opens the panel prefilled with its values."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert not panel.isHidden() and not panel.creating
+    assert panel.item_id is not None
+    assert panel.details_input.text() == "a"  # prefilled with the item's values
+    assert panel.qty_input.text() == "2"
+    assert panel.selected_code() == "011"
+
+    panel.details_input.setText("edited")
+    panel.qty_input.setText("1")
+    panel.price_input.setText("99")
+    panel.save_button.click()
+
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].description == "edited"
+    assert items[0].quantity == 1
+    assert items[0].unit_price == 99.0
+    assert detail.total_label.text() == "Total: 99.00 CHF"
+    assert item_rows(detail)[0].text(2) == "edited"
+
+
+def test_item_panel_close_hides_and_click_reopens(window):
+    """Close hides the panel; clicking the row again reopens it."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert not panel.isHidden()
+    panel.close_button.click()
+    assert panel.isHidden()
+    detail.items_tree.itemClicked.emit(item_rows(detail)[0], 0)
+    assert not panel.isHidden()
+
+
+def test_detail_panel_delete_removes_item(window):
+    """Delete in the panel removes the line item and hides the panel."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+
+    select_item_row(detail, 0)
+    panel = detail.panel
+    panel.delete_button.click()
+    assert window.storage.line_items_for_project(project.id) == []
+    assert panel.isHidden()
+    assert detail.total_label.text() == "Total: 0.00 CHF"
+
+
+def test_detail_panel_allows_empty_details(window):
+    """The Details field is optional; saving without it succeeds."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+
+    detail.add_item()
+    panel = detail.panel
+    panel.qty_input.setText("2")
+    panel.price_input.setText("50")
+    panel.save_button.click()
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].description == ""
+    assert panel.error_label.text() == ""
+
+
+def test_detail_tree_numbers_duplicate_codes(window):
+    """Items sharing a code are numbered; selection/edit/delete follow rows."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "ten", 10, 1.0, "011")
+    window.storage.add_line_item(project.id, "two", 2, 1.0, "011")
+    detail.refresh()
+
+    # both items sit under entry 011, numbered in storage order
+    rows = item_rows(detail)
+    assert [row.text(0) for row in rows] == ["011.1", "011.2"]
+    assert [row.text(2) for row in rows] == ["ten", "two"]
+
+    items = window.storage.line_items_for_project(project.id)  # insertion order
+    select_item_row(detail, 0)
+    assert detail._selected_item_id == items[0].id
+
+    # the panel edits the item of the selected row
+    panel = detail.panel
+    assert panel.details_input.text() == "ten"
+    panel.details_input.setText("TEN")
+    panel.save_button.click()
+    descriptions = {
+        i.description for i in window.storage.line_items_for_project(project.id)
+    }
+    assert descriptions == {"TEN", "two"}
+
+    # toolbar Delete removes the selected row's item
+    select_item_row(detail, 0)
+    trigger_action(window, "Delete")
+    remaining = [
+        i.description for i in window.storage.line_items_for_project(project.id)
+    ]
+    assert remaining == ["two"]
+    # one item left: the plain code returns
+    assert [row.text(0) for row in item_rows(detail)] == ["011"]
+
+
+def test_detail_tree_aggregates_higher_levels(window):
+    """Entry rows aggregate their subtree; the aggregation survives refreshes."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")  # under 01
+    window.storage.add_line_item(project.id, "b", 1, 10.0, "012")  # under 01
+    detail.refresh()
+
+    rows = tree_items(detail.items_tree)
+    by_code = {}
+    for row in rows:
+        kind, key = row.data(0, Qt.ItemDataRole.UserRole)
+        by_code.setdefault(key, row)
+    # both leaves sit under 01, whose parent 0 aggregates everything
+    assert by_code["01"].text(5) == "110.00 CHF"  # 100.00 + 10.00
+    assert by_code["0"].text(5) == "110.00 CHF"
+    assert by_code["011"].text(5) == "100.00 CHF"
+    assert by_code["012"].text(5) == "10.00 CHF"
+    # entry rows carry no Details/Qty/Unit price
+    assert by_code["01"].text(2) == ""
+    assert by_code["01"].text(3) == ""
+    assert by_code["01"].text(4) == ""
+
+    window.storage.add_line_item(project.id, "c", 1, 1.0, "012")
+    detail.refresh()
+    rows = tree_items(detail.items_tree)
+    by_code = {
+        row.data(0, Qt.ItemDataRole.UserRole)[1]: row
+        for row in rows
+        if row.data(0, Qt.ItemDataRole.UserRole)[0] == "entry"
+    }
+    assert by_code["01"].text(5) == "111.00 CHF"  # aggregation updated
+    assert by_code["012"].text(5) == "11.00 CHF"
+    # the two items on 012 are numbered
+    item_rows_012 = [
+        row
+        for row in rows
+        if row.data(0, Qt.ItemDataRole.UserRole)[0] == "item"
+        and row.text(0).startswith("012")
+    ]
+    assert [row.text(0) for row in item_rows_012] == ["012.1", "012.2"]
+
+
+def test_detail_tree_expand_collapse_toolbar(window):
+    """The toolbar expands and collapses all entry nodes; state survives refresh."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+    tree = detail.items_tree
+    assert len(tree_items(tree)) == 4  # 0, 01, 011, item row
+
+    trigger_action(window, "Collapse all")
+    assert not tree.topLevelItem(0).isExpanded()
+    assert len(tree_items(tree)) == 1  # only the top-level entry is visible
+
+    detail.refresh()  # the collapsed state survives a rebuild
+    assert len(tree_items(detail.items_tree)) == 1
+
+    trigger_action(window, "Expand all")
+    assert tree.topLevelItem(0).isExpanded()
+    assert len(tree_items(tree)) == 4
+
+
+def test_detail_tree_marks_legacy_higher_level_codes(window):
+    """Stored items with a higher-level code are shown marked as legacy."""
+    from pinke.storage import LineItemRow
+
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    # simulate legacy data by reassigning directly in the database
+    row = window.storage._session.get(LineItemRow, item.id)
+    row.cbs_code = "01"  # an entry with children
+    window.storage._session.commit()
+    detail.refresh()
+
+    item_row = item_rows(detail)[0]
+    assert item_row.parent().text(0) == "01"  # shown at the higher-level entry
+    assert not item_row.icon(0).isNull()  # warning icon
+    assert item_row.toolTip(0) == "CBS code is not a lowest-level entry"
+
+
+def test_detail_panel_legacy_code_must_be_reassigned(window):
+    """A legacy item keeps its higher-level code until reassigned to a leaf."""
+    from pinke.storage import LineItemRow
+
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    row = window.storage._session.get(LineItemRow, item.id)
+    row.cbs_code = "01"
+    window.storage._session.commit()
+    detail.refresh()
+
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert panel.selected_code() == "01"  # the legacy code stays selected
+    panel.save_button.click()  # unchanged: rejected by the leaf rule
+    assert "lowest-level" in panel.error_label.text()
+    assert window.storage.line_items_for_project(project.id)[0].cbs_code == "01"
+
+    panel.code_combo.setCurrentIndex(panel.code_combo.findData("011"))
+    panel.save_button.click()
+    assert window.storage.line_items_for_project(project.id)[0].cbs_code == "011"
+    assert panel.error_label.text() == ""
+
+
+def test_detail_panel_code_picker_offers_only_lowest_level_entries(window):
+    """The panel's CBS code combo lists only childless template entries."""
+    from pinke.cbs import leaf_entry_codes
+
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    codes = [
+        panel.code_combo.itemData(index)
+        for index in range(panel.code_combo.count())
+    ]
+    template = window.storage.get_template(project.cbs_template_id)
+    entries = window.storage.entries_for_template(template.id)
+    assert set(codes) == leaf_entry_codes(entries)
+    assert "2" not in codes and "01" not in codes  # higher levels excluded
+
+
+def test_detail_panel_code_picker_retranslates_on_language_switch(window):
+    """The combo's entry labels follow a language switch while the panel is open."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+    select_item_row(detail, 0)
+    panel = detail.panel
+    texts = [panel.code_combo.itemText(i) for i in range(panel.code_combo.count())]
+    assert any("Land acquisition" in text for text in texts)
+
+    set_language(GERMAN)
+    try:
+        detail.retranslate()
+        texts = [
+            panel.code_combo.itemText(i) for i in range(panel.code_combo.count())
+        ]
+        assert any("Grundstückserwerb" in text for text in texts)
+        assert panel.selected_code() == "011"  # the selection is kept
+    finally:
+        set_language("en")
+
+
+def test_detail_screen_amounts_use_the_projects_currency(window):
+    """The detail tab renders line items and total with the project currency."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, currency_code="USD"
+    )
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    project = window.storage.get_project(project.id)
+    detail = open_project_tab(window, project)
+    detail.refresh()
+
+    assert detail.total_label.text() == "Total: $100.00"
+    item_row = item_rows(detail)[0]
+    assert item_row.text(4) == "$50.00"
+    assert item_row.text(5) == "$100.00"
+
+
+def test_detail_screen_amounts_follow_a_currency_change(window):
+    """Changing the primary currency re-renders the detail tab's amounts."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 1, 10.0, "011")
+    detail = open_project_tab(window, project)
+    assert detail.total_label.text() == "Total: 10.00 CHF"
+
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, currency_code="EUR"
+    )
+    detail.project = window.storage.get_project(project.id)
+    detail.refresh()
+    assert detail.total_label.text() == "Total: 10.00 €"
+
+
+def test_items_default_columns_show_all_six(window):
+    """All six line-item columns are visible by default; CBS code is first."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    header = items_header(detail)
+    hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
+    assert hidden == []
+    assert header.visualIndex(0) == 0  # CBS code first
+
+
+def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
+    """Accepting the dialog hides a column, stores it, and survives a restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+
+    def fill(dialog):
+        items = {
+            dialog.list.item(row).text(): dialog.list.item(row)
+            for row in range(dialog.list.count())
+        }
+        code_item = items["CBS code"]
+        assert code_item.checkState() == Qt.Checked
+        code_item.setCheckState(Qt.Unchecked)
+        assert code_item.checkState() == Qt.Checked  # the locked column stays checked
+        items["Details"].setCheckState(Qt.Unchecked)
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    detail.column_config.button.click()
+
+    header = items_header(detail)
+    assert header.isSectionHidden(2)  # Details hidden
+    assert not header.isSectionHidden(1)  # Description shown
+    assert settings.value("columns/project-itemsVisible") == (
+        "code,description,qty,price,total"
+    )
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    header2 = items_header(detail2)
+    assert header2.isSectionHidden(2)
+    assert not header2.isSectionHidden(1)
+
+
+def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A dragged items-column order is restored; CBS code stays first."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+    win.show()
+    qapp.processEvents()
+    header = items_header(detail)
+    header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # CBS code still first
+    assert win.settings.value("columns/project-itemsOrder") == (
+        "code,total,description,details,qty,price"
+    )
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    header2 = items_header(detail2)
+    assert header2.visualIndex(5) == 1  # Total still second
+    assert header2.visualIndex(0) == 0  # CBS code still first
+
+
+def test_items_locked_column_cannot_be_moved_from_first(window, qapp):
+    """CBS code stays first when dragged away or another column moves forward."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    header = items_header(detail)
+    header.moveSection(header.visualIndex(0), 3)  # CBS code dragged away
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # pulled back to the front
+
+    header.moveSection(header.visualIndex(2), 0)  # Details dragged to the front
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # CBS code still first
+    assert header.visualIndex(2) == 1  # Details directly after it
+
+
+def test_item_panel_labels_follow_the_active_language(window):
+    """The line-item panel's labels are translated to German."""
+    set_language(GERMAN)
+    try:
+        project = make_project(window)
+        detail = open_project_tab(window, project)
+        detail.add_item()
+        panel = detail.panel
+        assert panel.code_label.text() == "CBS-Code"
+        assert panel.details_label.text() == "Details"
+        assert panel.qty_label.text() == "Menge"
+        assert panel.price_label.text() == "Einzelpreis"
+        assert panel.save_button.text() == "Speichern"
+        assert panel.delete_button.text() == "Löschen"
+    finally:
+        set_language("en")
+
+

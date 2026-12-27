@@ -2,7 +2,7 @@
 
 Projects and line items are created and edited in the detail panels next to
 the overview table and the line-item table (``ProjectEditorPanel`` and
-``LineItemEditorPanel`` in ``pinke.app``), not in modal dialogs. The
+``LineItemEditorPanel`` in ``pinke.panels``), not in modal dialogs. The
 dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
 input, and expose their accept logic as plain methods (``save_currency``)
