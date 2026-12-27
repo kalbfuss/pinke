@@ -116,6 +116,13 @@ class UndoableStorage:
             "move_entry",
             "indent_entry",
             "outdent_entry",
+            "create_folder",
+            "update_folder",
+            "delete_folder",
+            "move_project",
+            "move_folder",
+            "copy_project",
+            "copy_folder",
         }
     )
     """Names of the Storage methods that change data and must be recorded."""

@@ -171,3 +171,25 @@ class TestUndoableStorage:
         assert after_delete > before
         wrapped.restore(stack.undo(wrapped.snapshot()))
         assert version_count() > after_delete
+
+
+def test_folder_operations_are_recorded(facade):
+    """Every folder mutation is recorded on the undo stack."""
+    wrapped, stack = facade
+    folder = wrapped.create_folder("F")
+    project = wrapped.create_project("P", folder_id=folder.id)
+    wrapped.move_project(project.id, None)
+    wrapped.copy_project(project.id, folder.id)
+    wrapped.copy_folder(folder.id, None)
+    wrapped.update_folder(folder.id, "F2")
+    wrapped.move_folder(folder.id, None)
+    wrapped.delete_folder(folder.id)
+    assert stack.can_undo()
+    # seven recorded changes: create folder, create project, move, copy
+    # project, copy folder, update, delete (move_folder to the same parent
+    # is a no-op and not recorded)
+    depth = 0
+    while stack.can_undo():
+        stack.undo(wrapped.snapshot())
+        depth += 1
+    assert depth == 7

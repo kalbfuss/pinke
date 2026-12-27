@@ -9,12 +9,14 @@ Lets users manage cost-estimation projects: creating, listing, opening, and dele
 ### Requirement: Create a project with a non-empty name
 The system SHALL allow creating a new project with a non-empty name and a
 CBS template (defaulting to the built-in SIA BKP template) via the editable
-detail panel right of the project overview table, opened from the toolbar or
-the File menu, and SHALL reject an empty name.
+detail panel right of the project overview tree, opened from the toolbar or
+the File menu, and SHALL reject an empty name. The new project SHALL be
+created inside the selected folder (at the top level when no folder is
+selected).
 
 #### Scenario: Creating a project successfully
 - **WHEN** the user opens the detail panel for a new project, enters a non-empty name, and activates Save
-- **THEN** the project is created with the built-in SIA BKP template, stored, and appears in the project list
+- **THEN** the project is created with the built-in SIA BKP template, stored, and appears in the project list inside the selected folder
 
 #### Scenario: Creating a project with another CBS template
 - **WHEN** the user enters a non-empty name, picks a different template in the detail panel, and activates Save
@@ -25,25 +27,32 @@ the File menu, and SHALL reject an empty name.
 - **THEN** no project is created and an error message is shown in the panel
 
 ### Requirement: List all projects
-The system SHALL show every stored project in the project overview as a table widget (QTableWidget) with a header row and the columns Project, CBS, and Total, listing each project by name, with whole-row selection.
+The system SHALL show every stored project in the project overview as a
+tree widget (QTreeWidget) with a header row and the columns Name, CBS, and
+Total, listing each project by name inside its folder hierarchy (top-level
+projects at the root), with whole-row selection.
 
 #### Scenario: Viewing the project list
 - **WHEN** the project overview tab is displayed
-- **THEN** every stored project is listed by name in the table under the headers Project, CBS, and Total
+- **THEN** every stored project is listed by name in the tree under the headers Name, CBS, and Total, nested inside its folder
 
 #### Scenario: Selecting a project row
-- **WHEN** the user clicks a project's row in the overview table
+- **WHEN** the user clicks a project's row in the overview tree
 - **THEN** the whole row is selected (highlighted) and the toolbar actions apply to it
 
 ### Requirement: Open a project
-The system SHALL open the detail view of a project in its own tab when the user double-clicks the project's row in the project overview table.
+The system SHALL open the detail view of a project in its own tab when the
+user double-clicks the project's row in the project overview tree.
 
 #### Scenario: Selecting a project
-- **WHEN** the user double-clicks a project row in the overview table
+- **WHEN** the user double-clicks a project row in the overview tree
 - **THEN** the project's detail tab is opened (or focused if already open) and shows the project name, its CBS template, and its line items
 
 ### Requirement: Delete a project with its line items
-The system SHALL delete a project only after user confirmation, removing its line items as well; the Delete toolbar action applies to the selected row of the project overview table.
+The system SHALL delete a project only after user confirmation, removing its
+line items as well; the Delete toolbar action applies to the selected row of
+the project overview tree (folders are deleted per the project-folders
+specification).
 
 #### Scenario: Confirming deletion
 - **WHEN** the user selects a project row, activates Delete, and confirms the deletion
@@ -54,7 +63,10 @@ The system SHALL delete a project only after user confirmation, removing its lin
 - **THEN** the project and its line items remain unchanged
 
 ### Requirement: Show the total cost per project in the overview
-The system SHALL display each project's total cost in a "Total" column of the project overview table, formatted as a currency amount with two decimal places, and SHALL show updated totals whenever the overview tab is displayed.
+The system SHALL display each project's total cost in a "Total" column of
+the project overview tree, formatted as a currency amount with two decimal
+places, and SHALL show updated totals whenever the overview tab is
+displayed.
 
 #### Scenario: Project with line items
 - **WHEN** the project overview is displayed and a project has line items of 2 x 50.00 and 3 x 10.50
@@ -70,15 +82,15 @@ The system SHALL display each project's total cost in a "Total" column of the pr
 
 ### Requirement: Show and edit project details beside the table
 The system SHALL show an editable detail panel right of the project overview
-table when the user clicks a project row, displaying all project data (name,
+tree when the user clicks a project row, displaying all project data (name,
 CBS template, sponsor, project manager, location, short description). The
 panel SHALL offer Save and Delete buttons and a close symbol in its
 top-right corner, SHALL be closable again, and SHALL replace any modal
-project edit dialog. The additional data SHALL NOT appear as table columns.
+project edit dialog. The additional data SHALL NOT appear as tree columns.
 
 #### Scenario: Clicking a project row
-- **WHEN** the user clicks a project's row in the overview table
-- **THEN** the detail panel right of the table shows all of that project's data in editable fields
+- **WHEN** the user clicks a project's row in the overview tree
+- **THEN** the detail panel right of the tree shows all of that project's data in editable fields
 
 #### Scenario: Saving edited details
 - **WHEN** the user changes fields in the detail panel and activates Save
@@ -103,13 +115,13 @@ so the field reopens at that height after a restart.
 
 ### Requirement: Adjust and persist the panel width
 The system SHALL let the user adjust the detail panel's width by dragging
-its left edge, with the table taking the remaining width, and SHALL persist
+its left edge, with the tree taking the remaining width, and SHALL persist
 an adjusted width so the panel reopens at that width after a restart. The
 panel SHALL NOT shrink below its minimum width.
 
 #### Scenario: Dragging the left edge
 - **WHEN** the user drags the panel's left edge
-- **THEN** the panel width changes and the table takes the remaining width
+- **THEN** the panel width changes and the tree takes the remaining width
 
 #### Scenario: Adjusted width survives a restart
 - **WHEN** the user adjusts the panel width, quits, and relaunches the application

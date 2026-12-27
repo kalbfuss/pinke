@@ -1,0 +1,119 @@
+# project-management Delta
+
+## MODIFIED Requirements
+
+### Requirement: Create a project with a non-empty name
+The system SHALL allow creating a new project with a non-empty name and a
+CBS template (defaulting to the built-in SIA BKP template) via the editable
+detail panel right of the project overview tree, opened from the toolbar or
+the File menu, and SHALL reject an empty name. The new project SHALL be
+created inside the selected folder (at the top level when no folder is
+selected).
+
+#### Scenario: Creating a project successfully
+- **WHEN** the user opens the detail panel for a new project, enters a non-empty name, and activates Save
+- **THEN** the project is created with the built-in SIA BKP template, stored, and appears in the project list inside the selected folder
+
+#### Scenario: Creating a project with another CBS template
+- **WHEN** the user enters a non-empty name, picks a different template in the detail panel, and activates Save
+- **THEN** the project is created with that template, stored, and appears in the project list
+
+#### Scenario: Rejecting an empty name
+- **WHEN** the user activates Save in the detail panel with an empty name
+- **THEN** no project is created and an error message is shown in the panel
+
+### Requirement: List all projects
+The system SHALL show every stored project in the project overview as a
+tree widget (QTreeWidget) with a header row and the columns Name, CBS, and
+Total, listing each project by name inside its folder hierarchy (top-level
+projects at the root), with whole-row selection.
+
+#### Scenario: Viewing the project list
+- **WHEN** the project overview tab is displayed
+- **THEN** every stored project is listed by name in the tree under the headers Name, CBS, and Total, nested inside its folder
+
+#### Scenario: Selecting a project row
+- **WHEN** the user clicks a project's row in the overview tree
+- **THEN** the whole row is selected (highlighted) and the toolbar actions apply to it
+
+### Requirement: Open a project
+The system SHALL open the detail view of a project in its own tab when the
+user double-clicks the project's row in the project overview tree.
+
+#### Scenario: Selecting a project
+- **WHEN** the user double-clicks a project row in the overview tree
+- **THEN** the project's detail tab is opened (or focused if already open) and shows the project name, its CBS template, and its line items
+
+### Requirement: Delete a project with its line items
+The system SHALL delete a project only after user confirmation, removing its
+line items as well; the Delete toolbar action applies to the selected row of
+the project overview tree (folders are deleted per the project-folders
+specification).
+
+#### Scenario: Confirming deletion
+- **WHEN** the user selects a project row, activates Delete, and confirms the deletion
+- **THEN** the project and all of its line items are permanently removed and no longer listed
+
+#### Scenario: Cancelling deletion
+- **WHEN** the user cancels the deletion confirmation
+- **THEN** the project and its line items remain unchanged
+
+### Requirement: Show the total cost per project in the overview
+The system SHALL display each project's total cost in a "Total" column of
+the project overview tree, formatted as a currency amount with two decimal
+places, and SHALL show updated totals whenever the overview tab is
+displayed.
+
+#### Scenario: Project with line items
+- **WHEN** the project overview is displayed and a project has line items of 2 x 50.00 and 3 x 10.50
+- **THEN** the project's row shows 131.50 in the Total column
+
+#### Scenario: Project without line items
+- **WHEN** the project overview is displayed and a project has no line items
+- **THEN** the project's row shows 0.00 in the Total column
+
+#### Scenario: Totals update after edits
+- **WHEN** the user changes line items in a project tab and switches back to the project overview tab
+- **THEN** the Total column shows the updated totals
+
+### Requirement: Show and edit project details beside the table
+The system SHALL show an editable detail panel right of the project overview
+tree when the user clicks a project row, displaying all project data (name,
+CBS template, sponsor, project manager, location, short description). The
+panel SHALL offer Save and Delete buttons and a close symbol in its
+top-right corner, SHALL be closable again, and SHALL replace any modal
+project edit dialog. The additional data SHALL NOT appear as tree columns.
+
+#### Scenario: Clicking a project row
+- **WHEN** the user clicks a project's row in the overview tree
+- **THEN** the detail panel right of the tree shows all of that project's data in editable fields
+
+#### Scenario: Saving edited details
+- **WHEN** the user changes fields in the detail panel and activates Save
+- **THEN** the changed data is stored and shown again when the project is clicked later
+
+#### Scenario: Closing via the corner symbol
+- **WHEN** the user activates the close symbol in the panel's top-right corner
+- **THEN** the panel is hidden and the project list remains usable
+
+#### Scenario: Deleting from the detail panel
+- **WHEN** the user activates Delete in the detail panel and confirms
+- **THEN** the project is deleted like via the toolbar Delete action and the panel is hidden
+
+### Requirement: Adjust and persist the panel width
+The system SHALL let the user adjust the detail panel's width by dragging
+its left edge, with the tree taking the remaining width, and SHALL persist
+an adjusted width so the panel reopens at that width after a restart. The
+panel SHALL NOT shrink below its minimum width.
+
+#### Scenario: Dragging the left edge
+- **WHEN** the user drags the panel's left edge
+- **THEN** the panel width changes and the tree takes the remaining width
+
+#### Scenario: Adjusted width survives a restart
+- **WHEN** the user adjusts the panel width, quits, and relaunches the application
+- **THEN** the panel reopens at the adjusted width
+
+#### Scenario: Minimum width is kept
+- **WHEN** the user drags the left edge far to the left
+- **THEN** the panel stops at its minimum width instead of collapsing

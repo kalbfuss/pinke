@@ -10,6 +10,7 @@ HISTORY_TABLES = [
     "line_items_version",
     "cbs_templates_version",
     "cbs_entries_version",
+    "folders_version",
 ]
 
 # sqlalchemy-history operation types.
@@ -180,3 +181,14 @@ def test_existing_database_gains_history_tables(tmp_path):
         assert [p.name for p in storage.list_projects()] == ["Legacy"]
     finally:
         storage.close()
+
+
+def test_folder_changes_are_versioned(storage, tmp_path):
+    """Creating, updating, and deleting a folder writes history rows."""
+    folder = storage.create_folder("F", "desc")
+    rows = history_rows(storage.path, "folders_version", f"WHERE id = {folder.id}")
+    assert [row.operation_type for row in rows] == [INSERT]
+    storage.update_folder(folder.id, "F2", "new")
+    storage.delete_folder(folder.id)
+    rows = history_rows(storage.path, "folders_version", f"WHERE id = {folder.id}")
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]

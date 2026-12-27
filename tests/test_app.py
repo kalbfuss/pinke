@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QTabBar,
     QTableWidget,
+    QTreeWidget,
 )
 
 import pinke.app as app_module
@@ -72,6 +73,37 @@ def table_headers(table):
 def table_row(table, row_index):
     """Cell texts of one table row."""
     return [table.item(row_index, c).text() for c in range(table.columnCount())]
+
+
+def tree_items(tree):
+    """All visible items of the overview tree in display order."""
+    items = []
+
+    def walk(item):
+        items.append(item)
+        if item.isExpanded():
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+    for index in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(index))
+    return items
+
+
+def tree_row(tree, row_index):
+    """Cell texts of one visible tree row."""
+    item = tree_items(tree)[row_index]
+    return [item.text(c) for c in range(tree.columnCount())]
+
+
+def tree_headers(tree):
+    """Header labels of the overview tree, in column order."""
+    return [tree.headerItem().text(c) for c in range(tree.columnCount())]
+
+
+def select_tree_row(tree, row_index):
+    """Select a visible tree row by index (triggers the selection signals)."""
+    tree.setCurrentItem(tree_items(tree)[row_index])
 
 
 def make_project(win, name="Demo"):
@@ -174,7 +206,7 @@ def test_menu_new_project_opens_detail_panel(window):
     panel.name_input.setText("Demo")
     panel.save_button.click()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
-    assert window.overview.table.rowCount() == 1
+    assert len(tree_items(window.overview.tree)) == 1
 
 
 def test_toolbar_icon_actions_per_active_tab(window):
@@ -256,7 +288,7 @@ def test_deleting_project_closes_its_tab(window, monkeypatch):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
     open_project_tab(window, project)
     window.show_overview()
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.overview.delete_selected()
     assert window.storage.list_projects() == []
     assert project.id not in window._project_tabs
@@ -296,14 +328,14 @@ def test_renamed_template_updates_tab_text(window):
     assert window.tabs.tabText(index) == "Renamed"
 
 
-def test_overview_lists_projects_as_table(window):
+def test_overview_lists_projects_as_tree(window):
     builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
     make_project(window, "Demo")
-    table = window.overview.table
-    assert isinstance(table, QTableWidget)
-    assert table.selectionBehavior() == QAbstractItemView.SelectRows
-    assert table_headers(table) == ["Project", "CBS", "Total"]
-    assert table_row(table, 0) == ["Demo", builtin.name, "0.00"]
+    tree = window.overview.tree
+    assert isinstance(tree, QTreeWidget)
+    assert tree.selectionBehavior() == QAbstractItemView.SelectRows
+    assert tree_headers(tree) == ["Name", "CBS", "Total"]
+    assert tree_row(tree, 0) == ["Demo", builtin.name, "0.00"]
 
 
 def test_overview_shows_total_column(window):
@@ -314,9 +346,12 @@ def test_overview_shows_total_column(window):
     make_project(window, "Empty")
     window.overview.refresh()
 
-    table = window.overview.table
-    assert table_headers(table) == ["Project", "CBS", "Total"]
-    rows = {table_row(table, r)[0]: table_row(table, r) for r in range(table.rowCount())}
+    tree = window.overview.tree
+    assert tree_headers(tree) == ["Name", "CBS", "Total"]
+    rows = {
+        tree_row(tree, r)[0]: tree_row(tree, r)
+        for r in range(len(tree_items(tree)))
+    }
     assert rows["Demo"][2] == "131.50"
     assert rows["Empty"][2] == "0.00"
 
@@ -328,15 +363,15 @@ def test_overview_totals_update_when_tab_is_shown(window):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
     detail.refresh()
     # the overview still shows the stale total until it is displayed again
-    assert table_row(window.overview.table, 0)[2] == "0.00"
+    assert tree_row(window.overview.tree, 0)[2] == "0.00"
 
     window.show_overview()
-    assert table_row(window.overview.table, 0)[2] == "100.00"
+    assert tree_row(window.overview.tree, 0)[2] == "100.00"
 
 
 def test_overview_double_click_opens_project_tab(window):
     project = make_project(window)
-    window.overview.table.cellDoubleClicked.emit(0, 0)
+    window.overview.tree.itemDoubleClicked.emit(tree_items(window.overview.tree)[0], 0)
     assert window.tabs.currentWidget() is window._project_tabs[project.id]
 
 
@@ -352,7 +387,7 @@ def test_overview_delete_cancel_keeps_project(window, monkeypatch):
         app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Cancel)
     )
     project = make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.overview.delete_selected()
     assert window.storage.get_project(project.id) is not None
 
@@ -364,14 +399,14 @@ def test_add_project_action_opens_panel_and_refreshes(window):
     panel.name_input.setText("Demo")
     panel.save_button.click()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
-    assert window.overview.table.rowCount() == 1
-    assert table_row(window.overview.table, 0)[0] == "Demo"
+    assert len(tree_items(window.overview.tree)) == 1
+    assert tree_row(window.overview.tree, 0)[0] == "Demo"
 
 
 def test_clicking_project_row_shows_detail_panel(window):
     """Clicking a row opens the editable detail panel below the table."""
     project = make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     assert not panel.isHidden() and not panel.creating
     assert panel.project_id == project.id
@@ -391,7 +426,7 @@ def test_detail_panel_shows_all_project_fields(window):
         description="Neue Halle",
     )
     window.overview.refresh()
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     assert panel.sponsor_input.text() == "ACME"
     assert panel.manager_input.text() == "J. Doe"
@@ -402,19 +437,19 @@ def test_detail_panel_shows_all_project_fields(window):
 def test_detail_panel_close_hides_and_click_reopens(window):
     """Close hides the panel; clicking the row again reopens it."""
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     assert not panel.isHidden()
     panel.close_button.click()
     assert panel.isHidden()
-    window.overview.table.cellClicked.emit(0, 0)
+    window.overview.tree.itemClicked.emit(tree_items(window.overview.tree)[0], 0)
     assert not panel.isHidden()
 
 
 def test_detail_panel_save_updates_project(window):
     """Saving edited fields stores them and refreshes the table."""
     project = make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     panel.name_input.setText("Demo II")
     panel.sponsor_input.setText("ACME")
@@ -428,14 +463,14 @@ def test_detail_panel_save_updates_project(window):
     assert updated.project_manager == "J. Doe"
     assert updated.location == "Berlin"
     assert updated.description == "Neue Halle"
-    assert table_row(window.overview.table, 0)[0] == "Demo II"
+    assert tree_row(window.overview.tree, 0)[0] == "Demo II"
     assert not panel.isHidden() and not panel.creating  # stays open in edit mode
 
 
 def test_detail_panel_rejects_empty_name(window):
     """Saving with an empty name shows an error and changes nothing."""
     project = make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     panel.name_input.setText("")
     panel.save_button.click()
@@ -472,20 +507,19 @@ def test_detail_panel_delete_removes_project(window, monkeypatch):
         staticmethod(lambda *a, **k: app_module.QMessageBox.Yes),
     )
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     panel = window.overview.panel
     panel.delete_button.click()
     assert window.storage.list_projects() == []
     assert panel.isHidden()
 
 
-def test_additional_fields_not_shown_in_table(window):
-    """The overview table keeps exactly its three columns."""
+def test_additional_fields_not_shown_in_tree(window):
+    """The overview tree keeps exactly its three columns."""
     make_project(window)
-    table = window.overview.table
-    assert table.columnCount() == 3
-    headers = [table.horizontalHeaderItem(c).text() for c in range(3)]
-    assert headers == ["Project", "CBS", "Total"]
+    tree = window.overview.tree
+    assert tree.columnCount() == 3
+    assert tree_headers(tree) == ["Name", "CBS", "Total"]
 
 
 def test_detail_panel_texts_follow_the_active_language(window):
@@ -506,19 +540,19 @@ def test_detail_panel_texts_follow_the_active_language(window):
         window.overview.retranslate()
 
 
-def test_detail_panel_sits_right_of_the_table(window, qapp):
-    """The detail panel is laid out to the right of the overview table."""
+def test_detail_panel_sits_right_of_the_tree(window, qapp):
+    """The detail panel is laid out to the right of the overview tree."""
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.show()
     for _ in range(3):
         qapp.processEvents()
-    table = window.overview.table
-    panel = window.overview.panel
-    assert not panel.isHidden()
-    assert panel.geometry().left() >= table.geometry().right() - 2
-    assert panel.geometry().top() < table.geometry().bottom()
-    assert panel.geometry().bottom() > table.geometry().top()
+    tree = window.overview.tree
+    container = window.overview.panel_container
+    assert not container.isHidden()
+    assert container.geometry().left() >= tree.geometry().right() - 2
+    assert container.geometry().top() < tree.geometry().bottom()
+    assert container.geometry().bottom() > tree.geometry().top()
 
 
 def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
@@ -527,7 +561,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     win = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
-    win.overview.table.selectRow(0)
+    select_tree_row(win.overview.tree, 0)
     win.show()
     for _ in range(3):
         qapp.processEvents()
@@ -541,7 +575,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
 
     win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win2)
-    win2.overview.table.selectRow(0)  # opening the panel triggers the restore
+    select_tree_row(win2.overview.tree, 0)  # opening the panel triggers the restore
     win2.show()
     for _ in range(3):
         qapp.processEvents()
@@ -558,7 +592,7 @@ def test_description_height_draggable_with_mouse(window, qapp):
     splitter and an empty buffer pane sits below the field.
     """
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.resize(1400, 1000)  # room for the buffer pane in both directions
     window.show()
     for _ in range(3):
@@ -589,7 +623,7 @@ def test_description_height_draggable_with_mouse(window, qapp):
 def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
     """The close button is a small symbol in the panel's top-right corner."""
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.show()
     for _ in range(3):
         qapp.processEvents()
@@ -605,7 +639,7 @@ def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
 def test_panel_opens_at_default_width(window, qapp):
     """The panel opens at the 320 px default when never adjusted."""
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.show()
     for _ in range(3):
         qapp.processEvents()
@@ -615,7 +649,7 @@ def test_panel_opens_at_default_width(window, qapp):
 def test_panel_width_minimum_is_kept(window, qapp):
     """Dragging the left edge far left stops at the 240 px minimum."""
     make_project(window)
-    window.overview.table.selectRow(0)
+    select_tree_row(window.overview.tree, 0)
     window.show()
     for _ in range(3):
         qapp.processEvents()
@@ -633,7 +667,7 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     win = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
-    win.overview.table.selectRow(0)
+    select_tree_row(win.overview.tree, 0)
     win.show()
     for _ in range(3):
         qapp.processEvents()
@@ -647,7 +681,7 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
 
     win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
     qtbot.addWidget(win2)
-    win2.overview.table.selectRow(0)
+    select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
@@ -753,19 +787,18 @@ def test_table_column_alignment(window):
     detail = open_project_tab(window, project)
     window.overview.refresh()
 
-    def align_of(item):
-        alignment = item.textAlignment()
+    def align_of(alignment):
         return "right" if alignment & Qt.AlignRight else "left"
 
-    overview = window.overview.table
+    overview = window.overview.tree
     for column, expected in enumerate(["left", "left", "right"]):
-        assert align_of(overview.horizontalHeaderItem(column)) == expected
-        assert align_of(overview.item(0, column)) == expected
+        assert align_of(overview.headerItem().textAlignment(column)) == expected
+        assert align_of(overview.topLevelItem(0).textAlignment(column)) == expected
 
     items = detail.items_table
     for column, expected in enumerate(["left", "left", "right", "right", "right"]):
-        assert align_of(items.horizontalHeaderItem(column)) == expected
-        assert align_of(items.item(0, column)) == expected
+        assert align_of(items.horizontalHeaderItem(column).textAlignment()) == expected
+        assert align_of(items.item(0, column).textAlignment()) == expected
 
 
 def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
@@ -801,14 +834,18 @@ def test_tables_stretch_to_full_width(window, qapp):
     window.open_cbs_overview()
     window.show()
     for screen, table in (
-        (window.overview, window.overview.table),
+        (window.overview, window.overview.tree),
         (detail, detail.items_table),
         (window.cbs_overview, window.cbs_overview.templates_table),
     ):
         window.tabs.setCurrentWidget(screen)
         for _ in range(3):
             qapp.processEvents()
-        header = table.horizontalHeader()
+        header = (
+            table.header()
+            if isinstance(table, QTreeWidget)
+            else table.horizontalHeader()
+        )
         for column in range(table.columnCount()):
             assert header.sectionResizeMode(column) == QHeaderView.Interactive
         total = sum(header.sectionSize(c) for c in range(table.columnCount()))
@@ -1045,22 +1082,22 @@ def test_overview_sort_by_header_click(window):
     make_project(window, "Bravo")
     make_project(window, "Alpha")
     make_project(window, "Charlie")
-    table = window.overview.table
-    header = table.horizontalHeader()
+    tree = window.overview.tree
+    header = tree.header()
 
     # natural order (by name), no sort indicator yet
-    assert [table_row(table, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
+    assert [tree_row(tree, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
     assert not header.isSortIndicatorShown()
 
     header.sectionClicked.emit(0)
     assert header.isSortIndicatorShown()
     assert header.sortIndicatorSection() == 0
     assert header.sortIndicatorOrder() == Qt.AscendingOrder
-    assert [table_row(table, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
+    assert [tree_row(tree, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
 
     header.sectionClicked.emit(0)
     assert header.sortIndicatorOrder() == Qt.DescendingOrder
-    assert [table_row(table, r)[0] for r in range(3)] == ["Charlie", "Bravo", "Alpha"]
+    assert [tree_row(tree, r)[0] for r in range(3)] == ["Charlie", "Bravo", "Alpha"]
 
     # clicking another column switches to ascending by that column
     header.sectionClicked.emit(2)
@@ -1075,19 +1112,19 @@ def test_overview_sort_by_total_keeps_row_mapping(window):
     window.storage.add_line_item(p_high.id, "x", 2, 50.0, "2")  # 100.00
     window.storage.add_line_item(p_low.id, "x", 1, 10.0, "2")  # 10.00
     window.overview.refresh()
-    table = window.overview.table
+    tree = window.overview.tree
 
-    table.horizontalHeader().sectionClicked.emit(2)  # Total ascending
-    assert [table_row(table, r)[0] for r in range(2)] == ["Low", "High"]
+    tree.header().sectionClicked.emit(2)  # Total ascending
+    assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
 
     # double-click on the first (sorted) row opens the low project's tab
-    table.cellDoubleClicked.emit(0, 0)
+    tree.itemDoubleClicked.emit(tree_items(tree)[0], 0)
     assert window.tabs.currentWidget() is window._project_tabs[p_low.id]
 
     # selection acts on the sorted row's project
     window.show_overview()
-    table.selectRow(1)  # "High" after ascending sort
-    assert window.overview._selected_id == p_high.id
+    select_tree_row(tree, 1)  # "High" after ascending sort
+    assert window.overview._selected == ("project", p_high.id)
 
 
 def test_line_items_sort_numeric_and_keep_row_mapping(window, monkeypatch):
@@ -1238,7 +1275,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
 
     assert win.overview.title_label.text() == "Projekte"
     assert win.overview.empty_label.text() == "Noch keine Projekte vorhanden"
-    assert table_headers(win.overview.table) == ["Projekt", "CBS", "Gesamt"]
+    assert tree_headers(win.overview.tree) == ["Name", "CBS", "Gesamt"]
     menus = {a.menu().title() for a in win.menuBar().actions()}
     assert menus == {"Datei", "CBS", "Hilfe"}
     assert menu_action(win, "File", "Neues Projekt") is not None
@@ -1247,7 +1284,14 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert menu_action(win, "Help", "Über") is not None
     assert action_texts(win) == [
         "Projekt hinzufügen",
+        "Neuer Ordner",
         "Löschen",
+        "Kopieren",
+        "Ausschneiden",
+        "Einfügen",
+        "Duplizieren",
+        "Alle aufklappen",
+        "Alle zuklappen",
         "CBS-Vorlagen",
         "",
         "Rückgängig",
@@ -1293,11 +1337,18 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
 
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
     assert window.overview.title_label.text() == "Projekte"
-    assert table_headers(window.overview.table) == ["Projekt", "CBS", "Gesamt"]
+    assert tree_headers(window.overview.tree) == ["Name", "CBS", "Gesamt"]
     assert menu_action(window, "File", "Neues Projekt") is not None
     assert action_texts(window) == [
         "Projekt hinzufügen",
+        "Neuer Ordner",
         "Löschen",
+        "Kopieren",
+        "Ausschneiden",
+        "Einfügen",
+        "Duplizieren",
+        "Alle aufklappen",
+        "Alle zuklappen",
         "CBS-Vorlagen",
         "",
         "Rückgängig",
@@ -1532,17 +1583,17 @@ def test_undo_button_reverts_change_and_redo_reapplies(window):
     """The toolbar buttons undo and redo a data change, refreshing views."""
     make_project(window, "Demo")
     assert window.action_undo.isEnabled()
-    assert window.overview.table.rowCount() == 1
+    assert len(tree_items(window.overview.tree)) == 1
 
     window.action_undo.trigger()
     assert window.storage.list_projects() == []
-    assert window.overview.table.rowCount() == 0
+    assert len(tree_items(window.overview.tree)) == 0
     assert not window.action_undo.isEnabled()
     assert window.action_redo.isEnabled()
 
     window.action_redo.trigger()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
-    assert window.overview.table.rowCount() == 1
+    assert len(tree_items(window.overview.tree)) == 1
     assert window.action_undo.isEnabled()
     assert not window.action_redo.isEnabled()
 
@@ -1647,7 +1698,7 @@ def test_column_widths_become_interactive_after_first_layout(window, qapp):
     window.show()
     qapp.processEvents()
     qapp.processEvents()
-    header = window.overview.table.horizontalHeader()
+    header = window.overview.tree.header()
     assert header.sectionResizeMode(0) == QHeaderView.Interactive
     # the automatic layout (not Qt's stretchLastSection) fills the view width
     assert not header.stretchLastSection()
@@ -1663,7 +1714,7 @@ def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
     win.show()
     qapp.processEvents()
     qapp.processEvents()
-    header = win.overview.table.horizontalHeader()
+    header = win.overview.tree.header()
     header.resizeSection(0, 333)  # same signal path as a user drag
     qapp.processEvents()
     win.close()  # closeEvent syncs the settings
@@ -1673,7 +1724,7 @@ def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
     win2.show()
     qapp.processEvents()
     qapp.processEvents()
-    header2 = win2.overview.table.horizontalHeader()
+    header2 = win2.overview.tree.header()
     assert header2.sectionSize(0) == 333
 
 
@@ -1697,7 +1748,7 @@ def test_invalid_saved_column_widths_are_ignored(tmp_path, qtbot, qapp):
     win.show()
     qapp.processEvents()
     qapp.processEvents()
-    header = win.overview.table.horizontalHeader()
+    header = win.overview.tree.header()
     assert header.sectionResizeMode(0) == QHeaderView.Interactive
     assert header.sectionSize(0) > 100
 
@@ -1709,10 +1760,10 @@ def test_column_drag_clamps_at_content_minimum(window, qapp):
     window.show()
     qapp.processEvents()
     qapp.processEvents()
-    header = window.overview.table.horizontalHeader()
+    header = window.overview.tree.header()
     header.resizeSection(0, 10)  # drag far below any content width
     qapp.processEvents()
-    expected = window.overview.table.fontMetrics().horizontalAdvance(project.name)
+    expected = window.overview.tree.fontMetrics().horizontalAdvance(project.name)
     assert header.sectionSize(0) >= expected
 
 
@@ -1723,15 +1774,15 @@ def test_widening_column_absorbs_then_overflows(window, qapp):
     window.show()
     qapp.processEvents()
     qapp.processEvents()
-    table = window.overview.table
-    header = table.horizontalHeader()
+    tree = window.overview.tree
+    header = tree.header()
     last = header.count() - 1
     original_last = header.sectionSize(last)
 
     header.resizeSection(0, header.sectionSize(0) + 100)  # moderate widening
     qapp.processEvents()
     qapp.processEvents()
-    assert not table.horizontalScrollBar().isVisible()
+    assert not tree.horizontalScrollBar().isVisible()
     assert header.sectionSize(last) < original_last  # last column yielded space
     total = sum(header.sectionSize(c) for c in range(header.count()))
     assert abs(total - header.width()) <= 2  # still fills the width
@@ -1740,7 +1791,7 @@ def test_widening_column_absorbs_then_overflows(window, qapp):
     qapp.processEvents()
     qapp.processEvents()
     qapp.processEvents()
-    assert table.horizontalScrollBar().isVisible()  # overflow, not undershoot
+    assert tree.horizontalScrollBar().isVisible()  # overflow, not undershoot
     total = sum(header.sectionSize(c) for c in range(header.count()))
     assert total > header.width()
 
@@ -1752,7 +1803,7 @@ def test_column_minimums_follow_content(window, qapp):
     window.show()
     qapp.processEvents()
     qapp.processEvents()
-    header = window.overview.table.horizontalHeader()
+    header = window.overview.tree.header()
     header.resizeSection(0, 10)
     qapp.processEvents()
     narrow_minimum = header.sectionSize(0)
@@ -1765,3 +1816,342 @@ def test_column_minimums_follow_content(window, qapp):
     header.resizeSection(0, 10)
     qapp.processEvents()
     assert header.sectionSize(0) > narrow_minimum
+
+
+# -- folders ------------------------------------------------------------
+
+
+def make_folder(window, name="Folder", description="", parent_id=None):
+    """Create a folder in storage and refresh the overview tree."""
+    folder = window.storage.create_folder(name, description, parent_id)
+    window.overview.refresh()
+    return folder
+
+
+def select_entry(window, kind, row_id):
+    """Select a tree entry by its (kind, id) via the current item."""
+    window.overview.tree.setCurrentItem(window.overview._items[(kind, row_id)])
+
+
+def test_overview_toolbar_has_folder_actions(window):
+    """The overview toolbar offers the folder and clipboard actions."""
+    texts = action_texts(window)
+    for label in (
+        "Add project",
+        "New folder",
+        "Delete",
+        "Copy",
+        "Cut",
+        "Paste",
+        "Duplicate",
+        "Expand all",
+        "Collapse all",
+        "CBS templates",
+    ):
+        assert texts.count(label) == 1
+
+
+def test_folder_panel_creates_folder(window, qapp):
+    """New folder opens the folder panel; Save creates the folder."""
+    overview = window.overview
+    overview.add_folder()
+    panel = overview.folder_panel
+    assert not panel.isHidden() and panel.creating
+    assert overview.panel.isHidden()  # only one panel at a time
+    panel.name_input.setText("Phase 1")
+    panel.description_edit.setPlainText("Erste Phase")
+    panel.save_button.click()
+    for _ in range(3):
+        qapp.processEvents()
+    folders = window.storage.list_folders()
+    assert [(f.name, f.description, f.parent_id) for f in folders] == [
+        ("Phase 1", "Erste Phase", None)
+    ]
+    assert tree_row(overview.tree, 0)[0] == "Phase 1"
+    assert not panel.creating and panel.folder_id == folders[0].id  # edit mode
+
+
+def test_folder_panel_rejects_empty_name(window):
+    """Saving a folder with an empty name shows an error and creates nothing."""
+    overview = window.overview
+    overview.add_folder()
+    panel = overview.folder_panel
+    panel.name_input.setText("")
+    panel.save_button.click()
+    assert "must not be empty" in panel.error_label.text()
+    assert window.storage.list_folders() == []
+
+
+def test_nested_folders_and_projects_form_a_hierarchy(window, qapp):
+    """Folders contain projects and further folders in the tree."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    root = make_folder(window, "A")
+    child = make_folder(window, "B", parent_id=root.id)
+    project = window.storage.create_project("P", folder_id=child.id)
+    overview.refresh()
+    for _ in range(2):
+        qapp.processEvents()
+    items = tree_items(overview.tree)
+    assert [item.text(0) for item in items] == ["A", "B", "P"]
+    assert items[0].data(0, Qt.UserRole) == ("folder", root.id)
+    assert items[1].parent() is items[0]
+    assert items[2].parent() is items[1]
+    assert items[2].data(0, Qt.UserRole) == ("project", project.id)
+
+
+def test_clicking_folder_row_shows_folder_panel(window, qapp):
+    """Clicking a folder row shows the folder panel with its data."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    folder = make_folder(window, "A", "Description")
+    select_tree_row(overview.tree, 0)
+    for _ in range(2):
+        qapp.processEvents()
+    panel = overview.folder_panel
+    assert not panel.isHidden()
+    assert overview.panel.isHidden()
+    assert panel.name_input.text() == "A"
+    assert panel.description_edit.toPlainText() == "Description"
+    panel.name_input.setText("A2")
+    panel.save_button.click()
+    assert window.storage.get_folder(folder.id).name == "A2"
+
+
+def test_project_created_in_selected_folder(window, qapp):
+    """Add project with a folder selected creates the project inside it."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    folder = make_folder(window, "A")
+    select_tree_row(overview.tree, 0)
+    overview.add_project()
+    assert overview.panel.folder_id == folder.id
+    overview.panel.name_input.setText("P")
+    overview.panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+    project = window.storage.list_projects()[0]
+    assert project.folder_id == folder.id
+    rows = [tree_row(overview.tree, r)[0] for r in range(len(tree_items(overview.tree)))]
+    assert rows == ["A", "P"]
+
+
+def test_collapse_and_expand_folder(window, qapp):
+    """Collapsing hides the contents; the state survives a refresh."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    folder = make_folder(window, "A")
+    window.storage.create_project("P", folder_id=folder.id)
+    overview.refresh()
+    for _ in range(2):
+        qapp.processEvents()
+    assert len(tree_items(overview.tree)) == 2
+    overview._items[("folder", folder.id)].setExpanded(False)
+    for _ in range(2):
+        qapp.processEvents()
+    assert [tree_row(overview.tree, r)[0] for r in range(1)] == ["A"]
+    assert len(tree_items(overview.tree)) == 1
+    overview.refresh()  # a rebuild keeps the folder collapsed
+    assert len(tree_items(overview.tree)) == 1
+    overview.expand_all()
+    assert len(tree_items(overview.tree)) == 2
+    overview.collapse_all()
+    assert len(tree_items(overview.tree)) == 1
+
+
+def test_copy_paste_project_into_folder(window, qapp):
+    """Copy + Paste deep-copies the project into the selected folder."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    source = make_folder(window, "Source")
+    target = make_folder(window, "Target")
+    project = window.storage.create_project("P", folder_id=source.id)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    overview.refresh()
+    select_entry(window, "project", project.id)
+    overview.copy_selected()
+    select_entry(window, "folder", target.id)
+    overview.paste_clipboard()
+    for _ in range(2):
+        qapp.processEvents()
+    projects = window.storage.list_projects()
+    assert len(projects) == 2
+    clone = [p for p in projects if p.id != project.id][0]
+    assert clone.folder_id == target.id
+    assert len(window.storage.line_items_for_project(clone.id)) == 1
+    # a copy stays on the clipboard for further pastes
+    assert overview._clipboard == ("project", project.id, "copy")
+
+
+def test_cut_paste_moves_project_and_clears_clipboard(window, qapp):
+    """Cut + Paste moves the project and clears the clipboard."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    source = make_folder(window, "Source")
+    target = make_folder(window, "Target")
+    project = window.storage.create_project("P", folder_id=source.id)
+    overview.refresh()
+    select_entry(window, "project", project.id)
+    overview.cut_selected()
+    select_entry(window, "folder", target.id)
+    overview.paste_clipboard()
+    for _ in range(2):
+        qapp.processEvents()
+    assert [p.id for p in window.storage.list_projects()] == [project.id]
+    assert window.storage.get_project(project.id).folder_id == target.id
+    assert overview._clipboard is None
+
+
+def test_paste_without_clipboard_shows_hint(window):
+    """Paste with an empty clipboard changes nothing and shows a hint."""
+    window.overview.paste_clipboard()
+    assert window.overview.error_label.text() == "clipboard is empty"
+
+
+def test_duplicate_project_copies_into_same_folder(window, qapp):
+    """Duplicate copies the project with its line items into the same folder."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    folder = make_folder(window, "A")
+    project = window.storage.create_project("P", folder_id=folder.id)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    overview.refresh()
+    select_entry(window, "project", project.id)
+    overview.duplicate_selected()
+    for _ in range(2):
+        qapp.processEvents()
+    projects = window.storage.list_projects()
+    assert len(projects) == 2
+    assert all(p.folder_id == folder.id for p in projects)
+    clone = [p for p in projects if p.id != project.id][0]
+    assert len(window.storage.line_items_for_project(clone.id)) == 1
+
+
+def test_duplicate_folder_copies_subtree(window, qapp):
+    """Duplicate copies a folder with its subfolders into the same parent."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    root = make_folder(window, "A")
+    make_folder(window, "B", parent_id=root.id)
+    overview.refresh()
+    select_entry(window, "folder", root.id)
+    overview.duplicate_selected()
+    for _ in range(2):
+        qapp.processEvents()
+    folders = window.storage.list_folders()
+    assert len(folders) == 4
+    copies = [f for f in folders if f.name == "A" and f.id != root.id]
+    assert len(copies) == 1
+    assert copies[0].parent_id is None
+    assert [f.name for f in folders if f.parent_id == copies[0].id] == ["B"]
+
+
+def test_paste_folder_into_own_descendant_is_rejected(window, qapp):
+    """Moving a folder into its own descendant is rejected with an error."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    root = make_folder(window, "A")
+    child = make_folder(window, "B", parent_id=root.id)
+    overview.refresh()
+    select_entry(window, "folder", root.id)
+    overview.cut_selected()
+    select_entry(window, "folder", child.id)
+    overview.paste_clipboard()
+    assert "cycle" in overview.error_label.text()
+    assert window.storage.get_folder(root.id).parent_id is None
+    assert window.storage.get_folder(child.id).parent_id == root.id
+
+
+def test_delete_folder_confirm_moves_projects(window, monkeypatch, qapp):
+    """Deleting a folder (confirmed) removes it; projects move to the parent."""
+    monkeypatch.setattr(
+        app_module.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: app_module.QMessageBox.Yes),
+    )
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    root = make_folder(window, "A")
+    project = window.storage.create_project("P", folder_id=root.id)
+    overview.refresh()
+    select_entry(window, "folder", root.id)
+    overview.delete_selected()
+    for _ in range(2):
+        qapp.processEvents()
+    assert window.storage.list_folders() == []
+    assert window.storage.get_project(project.id).folder_id is None
+
+
+def test_delete_folder_cancel_keeps_everything(window, monkeypatch):
+    """Cancelling the folder deletion keeps the folder and its contents."""
+    monkeypatch.setattr(
+        app_module.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: app_module.QMessageBox.Cancel),
+    )
+    overview = window.overview
+    root = make_folder(window, "A")
+    project = window.storage.create_project("P", folder_id=root.id)
+    overview.refresh()
+    select_entry(window, "folder", root.id)
+    overview.delete_selected()
+    assert window.storage.get_folder(root.id) is not None
+    assert window.storage.get_project(project.id).folder_id == root.id
+
+
+def test_folder_operations_are_undoable(window, qapp):
+    """Creating a folder via the panel is recorded and undoable."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    overview = window.overview
+    overview.add_folder()
+    overview.folder_panel.name_input.setText("Phase 1")
+    overview.folder_panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+    assert window.action_undo.isEnabled()
+    window.action_undo.trigger()
+    for _ in range(2):
+        qapp.processEvents()
+    assert window.storage.list_folders() == []
+    window.action_redo.trigger()
+    for _ in range(2):
+        qapp.processEvents()
+    assert [f.name for f in window.storage.list_folders()] == ["Phase 1"]
+
+
+def test_folder_panel_texts_follow_the_active_language(window):
+    """The folder panel labels and buttons are translated to German."""
+    set_language(GERMAN)
+    try:
+        window.overview.retranslate()
+        panel = window.overview.folder_panel
+        assert panel.name_label.text() == "Name"
+        assert panel.description_label.text() == "Kurzbeschreibung"
+        assert panel.save_button.text() == "Speichern"
+        assert panel.delete_button.text() == "Löschen"
+        assert panel.close_button.toolTip() == "Schließen"
+    finally:
+        set_language("en")
+        window.overview.retranslate()

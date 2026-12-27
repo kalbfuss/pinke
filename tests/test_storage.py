@@ -575,7 +575,7 @@ def test_snapshot_captures_all_data_tables(storage):
     """A snapshot holds every data table keyed by row id and column."""
     project = storage.create_project("Demo")
     state = storage.snapshot()
-    assert set(state) == {"projects", "line_items", "cbs_templates", "cbs_entries"}
+    assert set(state) == {"projects", "line_items", "cbs_templates", "cbs_entries", "folders"}
     assert state["projects"][project.id]["name"] == "Demo"
     assert state["cbs_entries"]  # the built-in seed is included
 
@@ -628,3 +628,182 @@ def test_restore_reverts_entry_reparenting(storage):
     entries = {e.id: e for e in storage.entries_for_template(template.id)}
     assert parent.id in entries
     assert entries[child.id].parent_id == parent.id
+
+
+# -- folders ------------------------------------------------------------
+
+
+def test_folder_crud(storage):
+    """Folders store name, description, and parent; update works."""
+    root = storage.create_folder("Phase 1", "First phase")
+    child = storage.create_folder("Sub", parent_id=root.id)
+    assert (root.name, root.description, root.parent_id) == (
+        "Phase 1",
+        "First phase",
+        None,
+    )
+    assert child.parent_id == root.id
+    assert [f.name for f in storage.list_folders()] == ["Phase 1", "Sub"]
+    updated = storage.update_folder(root.id, "Phase 1b", "Changed")
+    assert (updated.name, updated.description) == ("Phase 1b", "Changed")
+    assert storage.get_folder(root.id).description == "Changed"
+    assert storage.get_folder(9999) is None
+    assert storage.update_folder(9999, "X") is None
+
+
+def test_folder_rejects_empty_name(storage):
+    with pytest.raises(ValidationError):
+        storage.create_folder("   ")
+    assert storage.list_folders() == []
+
+
+def test_folder_rejects_missing_parent(storage):
+    with pytest.raises(ValidationError):
+        storage.create_folder("X", parent_id=9999)
+
+
+def test_project_folder_assignment(storage):
+    """Projects are created in a folder and can be moved between folders."""
+    folder = storage.create_folder("F")
+    project = storage.create_project("P", folder_id=folder.id)
+    assert project.folder_id == folder.id
+    moved = storage.move_project(project.id, None)
+    assert moved.folder_id is None
+    assert storage.move_project(9999, None) is None
+    with pytest.raises(ValidationError):
+        storage.move_project(project.id, 9999)
+
+
+def test_move_folder_rejects_cycles(storage):
+    """A folder cannot move into itself or one of its own descendants."""
+    root = storage.create_folder("A")
+    child = storage.create_folder("B", parent_id=root.id)
+    grandchild = storage.create_folder("C", parent_id=child.id)
+    with pytest.raises(ValidationError):
+        storage.move_folder(root.id, root.id)
+    with pytest.raises(ValidationError):
+        storage.move_folder(root.id, grandchild.id)
+    moved = storage.move_folder(grandchild.id, None)
+    assert moved.parent_id is None
+    assert storage.move_folder(9999, None) is None
+
+
+def test_copy_project_copies_line_items(storage):
+    """Copying a project deep-copies its line items into the target folder."""
+    source_folder = storage.create_folder("Source")
+    target_folder = storage.create_folder("Target")
+    project = storage.create_project("P", folder_id=source_folder.id)
+    storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    clone = storage.copy_project(project.id, target_folder.id)
+    assert clone.id != project.id
+    assert clone.name == "P"
+    assert clone.folder_id == target_folder.id
+    items = storage.line_items_for_project(clone.id)
+    assert [(i.description, i.quantity, i.unit_price) for i in items] == [("a", 2, 50.0)]
+    # the original is unchanged
+    assert storage.get_project(project.id).folder_id == source_folder.id
+    assert storage.copy_project(9999, None) is None
+
+
+def test_copy_folder_copies_the_whole_subtree(storage):
+    """Copying a folder deep-copies subfolders, projects, and line items."""
+    root = storage.create_folder("A")
+    child = storage.create_folder("B", parent_id=root.id)
+    project = storage.create_project("P", folder_id=child.id)
+    storage.add_line_item(project.id, "a", 1, 10.0, "2")
+    target = storage.create_folder("Target")
+    clone = storage.copy_folder(root.id, target.id)
+    assert clone.id != root.id
+    assert clone.parent_id == target.id
+    cloned_child = [f for f in storage.list_folders() if f.parent_id == clone.id]
+    assert [f.name for f in cloned_child] == ["B"]
+    cloned_projects = [
+        p for p in storage.list_projects() if p.folder_id == cloned_child[0].id
+    ]
+    assert [p.name for p in cloned_projects] == ["P"]
+    assert len(storage.line_items_for_project(cloned_projects[0].id)) == 1
+    assert storage.copy_folder(9999, None) is None
+
+
+def test_delete_folder_moves_projects_to_the_parent(storage):
+    """Deleting a folder removes subfolders; projects move to the parent."""
+    root = storage.create_folder("A")
+    child = storage.create_folder("B", parent_id=root.id)
+    in_root = storage.create_project("P1", folder_id=root.id)
+    in_child = storage.create_project("P2", folder_id=child.id)
+    storage.delete_folder(root.id)
+    assert storage.list_folders() == []
+    assert storage.get_project(in_root.id).folder_id is None
+    assert storage.get_project(in_child.id).folder_id is None
+    storage.delete_folder(9999)  # no-op, no error
+
+
+def test_delete_subfolder_moves_projects_to_the_surviving_parent(storage):
+    """Projects of a deleted subfolder move to the surviving parent folder."""
+    root = storage.create_folder("A")
+    child = storage.create_folder("B", parent_id=root.id)
+    project = storage.create_project("P", folder_id=child.id)
+    storage.delete_folder(child.id)
+    assert [f.name for f in storage.list_folders()] == ["A"]
+    assert storage.get_project(project.id).folder_id == root.id
+
+
+def test_snapshot_includes_folders(storage):
+    folder = storage.create_folder("F")
+    project = storage.create_project("P", folder_id=folder.id)
+    state = storage.snapshot()
+    assert state["folders"][folder.id]["name"] == "F"
+    assert state["projects"][project.id]["folder_id"] == folder.id
+
+
+def test_restore_roundtrip_with_folders(storage):
+    """Restore reverts folder creation and project moves with stable ids."""
+    folder = storage.create_folder("F")
+    project = storage.create_project("P", folder_id=folder.id)
+    target = storage.snapshot()
+    storage.move_project(project.id, None)
+    storage.create_folder("Extra")
+    storage.restore(target)
+    assert [f.name for f in storage.list_folders()] == ["F"]
+    assert storage.get_project(project.id).folder_id == folder.id
+
+
+def test_migration_from_pre_folders_database(tmp_path):
+    """A pre-folders database gains the folders table and project folder_id."""
+    import sqlite3
+
+    db = tmp_path / "old_folders.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
+        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
+        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
+        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
+        " cbs_code TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
+        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
+        " UNIQUE (template_id, code));"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+        "INSERT INTO projects (name, cbs_template_id) VALUES ('Old', 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        project = s.list_projects()[0]
+        assert project.name == "Old"
+        assert project.folder_id is None  # the added column defaults to NULL
+        folder = s.create_folder("New")
+        moved = s.move_project(project.id, folder.id)
+        assert moved.folder_id == folder.id
+    finally:
+        s.close()

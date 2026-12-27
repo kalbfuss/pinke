@@ -26,7 +26,7 @@ from sqlalchemy_history import make_versioned
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
 from pinke.i18n import tr, trf
-from pinke.models import LineItem, Project
+from pinke.models import Folder, LineItem, Project
 from pinke.models import project_total as compute_total
 from pinke.validation import (
     ValidationError,
@@ -70,10 +70,26 @@ class ProjectRow(Base):
     project_manager = Column(String, nullable=False, server_default="", default="")
     location = Column(String, nullable=False, server_default="", default="")
     description = Column(String, nullable=False, server_default="", default="")
+    folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
     template = relationship("CbsTemplateRow")
+
+
+class FolderRow(Base):
+    """ORM row for the folders table: a group in the overview tree.
+
+    ``parent_id`` references another folder (the parent in the hierarchy);
+    NULL marks a top-level folder.
+    """
+
+    __versioned__ = {}
+    __tablename__ = "folders"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=False, server_default="", default="")
+    parent_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
 
 
 class LineItemRow(Base):
@@ -275,11 +291,13 @@ class Storage:
         project_manager: str = "",
         location: str = "",
         description: str = "",
+        folder_id: int | None = None,
     ) -> Project:
         self._require_open()
         name = require_non_empty(name, "project name")
         if cbs_template_id is None:
             cbs_template_id = self._builtin_template_id()
+        folder_id = self._require_folder_parent(folder_id)
         row = ProjectRow(
             name=name,
             cbs_template_id=cbs_template_id,
@@ -287,6 +305,7 @@ class Storage:
             project_manager=project_manager,
             location=location,
             description=description,
+            folder_id=folder_id,
         )
         self._session.add(row)
         self._session.commit()
@@ -336,6 +355,182 @@ class Storage:
         if row is not None:
             self._session.delete(row)
             self._session.commit()
+
+    # -- folders ---------------------------------------------------------
+
+    def create_folder(
+        self, name: str, description: str = "", parent_id: int | None = None
+    ) -> Folder:
+        """Create a folder inside the parent folder (None = top level)."""
+        self._require_open()
+        name = require_non_empty(name, "folder name")
+        parent_id = self._require_folder_parent(parent_id)
+        row = FolderRow(
+            name=name, description=(description or "").strip(), parent_id=parent_id
+        )
+        self._session.add(row)
+        self._session.commit()
+        return self._to_folder(row)
+
+    def update_folder(
+        self, folder_id: int, name: str, description: str = ""
+    ) -> Folder | None:
+        """Update a folder's name and description; None when it does not exist."""
+        self._require_open()
+        row = self._session.get(FolderRow, folder_id)
+        if row is None:
+            return None
+        row.name = require_non_empty(name, "folder name")
+        row.description = (description or "").strip()
+        self._session.commit()
+        return self._to_folder(row)
+
+    def get_folder(self, folder_id: int) -> Folder | None:
+        self._require_open()
+        row = self._session.get(FolderRow, folder_id)
+        if row is None:
+            return None
+        return self._to_folder(row)
+
+    def list_folders(self) -> list[Folder]:
+        self._require_open()
+        rows = self._session.execute(
+            select(FolderRow).order_by(FolderRow.name, FolderRow.id)
+        ).scalars()
+        return [self._to_folder(row) for row in rows]
+
+    def delete_folder(self, folder_id: int) -> None:
+        """Delete a folder and its subfolders; their projects move to the parent.
+
+        The projects contained in the deleted folders are re-assigned to the
+        deleted folder's parent (None = top level), so deleting a folder never
+        destroys projects.
+        """
+        self._require_open()
+        row = self._session.get(FolderRow, folder_id)
+        if row is None:
+            return
+        parent_id = row.parent_id
+        subtree = self._subtree_ids(folder_id)
+        projects = self._session.execute(
+            select(ProjectRow).where(ProjectRow.folder_id.in_(subtree))
+        ).scalars()
+        for project in projects:
+            project.folder_id = parent_id
+        for current_id in reversed(subtree):  # children before parents
+            current = self._session.get(FolderRow, current_id)
+            if current is not None:
+                self._session.delete(current)
+        self._session.commit()
+
+    def move_project(self, project_id: int, folder_id: int | None) -> Project | None:
+        """Assign a project to a folder (None = top level)."""
+        self._require_open()
+        row = self._session.get(ProjectRow, project_id)
+        if row is None:
+            return None
+        row.folder_id = self._require_folder_parent(folder_id)
+        self._session.commit()
+        return self._to_project(row)
+
+    def move_folder(self, folder_id: int, parent_id: int | None) -> Folder | None:
+        """Reparent a folder; reject the folder itself or a descendant as parent."""
+        self._require_open()
+        row = self._session.get(FolderRow, folder_id)
+        if row is None:
+            return None
+        row.parent_id = self._require_folder_parent(parent_id, self_id=folder_id)
+        self._session.commit()
+        return self._to_folder(row)
+
+    def copy_project(self, project_id: int, folder_id: int | None) -> Project | None:
+        """Deep-copy a project with its line items into the target folder."""
+        self._require_open()
+        row = self._session.get(ProjectRow, project_id)
+        if row is None:
+            return None
+        clone = self._clone_project(row, self._require_folder_parent(folder_id))
+        self._session.commit()
+        return self._to_project(clone)
+
+    def copy_folder(self, folder_id: int, parent_id: int | None) -> Folder | None:
+        """Deep-copy a folder with its subfolders, projects, and line items."""
+        self._require_open()
+        row = self._session.get(FolderRow, folder_id)
+        if row is None:
+            return None
+        parent_id = self._require_folder_parent(parent_id)
+        id_map: dict[int, int] = {}  # old folder id -> new folder id
+        for old_id in self._subtree_ids(folder_id):  # parents before children
+            old = self._session.get(FolderRow, old_id)
+            clone = FolderRow(
+                name=old.name,
+                description=old.description,
+                parent_id=parent_id if old_id == folder_id else id_map[old.parent_id],
+            )
+            self._session.add(clone)
+            self._session.flush()
+            id_map[old_id] = clone.id
+            projects = self._session.execute(
+                select(ProjectRow).where(ProjectRow.folder_id == old_id)
+            ).scalars()
+            for project in projects:
+                self._clone_project(project, clone.id)
+        self._session.commit()
+        return self._to_folder(self._session.get(FolderRow, id_map[folder_id]))
+
+    def _clone_project(self, row: ProjectRow, folder_id: int | None) -> ProjectRow:
+        """Insert a copy of a project row with its line items into a folder."""
+        clone = ProjectRow(
+            name=row.name,
+            cbs_template_id=row.cbs_template_id,
+            sponsor=row.sponsor,
+            project_manager=row.project_manager,
+            location=row.location,
+            description=row.description,
+            folder_id=folder_id,
+        )
+        self._session.add(clone)
+        self._session.flush()
+        for item in row.line_items:
+            self._session.add(
+                LineItemRow(
+                    project_id=clone.id,
+                    description=item.description,
+                    quantity=item.quantity,
+                    unit_price=item.unit_price,
+                    cbs_code=item.cbs_code,
+                )
+            )
+        return clone
+
+    def _subtree_ids(self, folder_id: int) -> list[int]:
+        """The folder id and all descendant folder ids, parents before children."""
+        pairs = self._session.execute(select(FolderRow.id, FolderRow.parent_id)).all()
+        children: dict[int | None, list[int]] = {}
+        for current_id, parent_id in pairs:
+            children.setdefault(parent_id, []).append(current_id)
+        order: list[int] = []
+        stack = [folder_id]
+        while stack:
+            current = stack.pop()
+            order.append(current)
+            stack.extend(children.get(current, []))
+        return order
+
+    def _require_folder_parent(
+        self, parent_id: int | None, self_id: int | None = None
+    ) -> int | None:
+        """Validate a folder parent reference: exists, not self, no cycle."""
+        if parent_id is None:
+            return None
+        if self_id is not None and parent_id == self_id:
+            raise ValidationError(tr("folder cannot be its own parent"))
+        if self._session.get(FolderRow, parent_id) is None:
+            raise ValidationError(tr("folder does not exist"))
+        if self_id is not None and parent_id in self._subtree_ids(self_id):
+            raise ValidationError(tr("folder parent reference would create a cycle"))
+        return parent_id
 
     # -- line items ----------------------------------------------------
 
@@ -642,6 +837,16 @@ class Storage:
             project_manager=row.project_manager,
             location=row.location,
             description=row.description,
+            folder_id=row.folder_id,
+        )
+
+    def _to_folder(self, row: FolderRow) -> Folder:
+        """Convert a folder row to the domain model."""
+        return Folder(
+            id=row.id,
+            name=row.name,
+            description=row.description,
+            parent_id=row.parent_id,
         )
 
     def snapshot(self) -> DatabaseState:
@@ -653,7 +858,7 @@ class Storage:
         """
         self._require_open()
         state: DatabaseState = {}
-        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow):
+        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow, FolderRow):
             table = row_cls.__table__
             columns = [column.name for column in table.columns]
             rows = self._session.execute(select(table)).mappings()
@@ -672,20 +877,20 @@ class Storage:
         """
         self._require_open()
         current = self.snapshot()
-        for row_cls in (LineItemRow, CbsEntryRow, ProjectRow, CbsTemplateRow):
+        for row_cls in (LineItemRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow):
             name = row_cls.__table__.name
             for row_id in set(current[name]) - set(state[name]):
                 row = self._session.get(row_cls, row_id)
                 if row is not None:
                     self._session.delete(row)
             self._session.flush()
-        for row_cls in (CbsTemplateRow, CbsEntryRow, ProjectRow, LineItemRow):
+        for row_cls in (CbsTemplateRow, CbsEntryRow, FolderRow, ProjectRow, LineItemRow):
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id not in current[name]:
                     self._session.add(row_cls(**values))
             self._session.flush()
-        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow):
+        for row_cls in (ProjectRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow):
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id in current[name] and current[name][row_id] != values:

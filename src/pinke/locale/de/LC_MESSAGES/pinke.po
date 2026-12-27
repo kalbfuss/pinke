@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 06:00+0000\n"
+"POT-Creation-Date: 2026-12-27 07:01+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -18,314 +18,382 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: src/pinke/app.py:523
+#: src/pinke/app.py:788 src/pinke/app.py:978
 msgid "Name"
 msgstr "Name"
 
-#: src/pinke/app.py:524
+#: src/pinke/app.py:789
 msgid "CBS template"
 msgstr "CBS-Vorlage"
 
-#: src/pinke/app.py:525
+#: src/pinke/app.py:790
 msgid "Sponsor"
 msgstr "Auftraggeber"
 
-#: src/pinke/app.py:526
+#: src/pinke/app.py:791
 msgid "Project manager"
 msgstr "Projektleiter"
 
-#: src/pinke/app.py:527
+#: src/pinke/app.py:792
 msgid "Location"
 msgstr "Ort"
 
-#: src/pinke/app.py:528
+#: src/pinke/app.py:793 src/pinke/app.py:979
 msgid "Short description"
 msgstr "Kurzbeschreibung"
 
-#: src/pinke/app.py:529
+#: src/pinke/app.py:794
 msgid "Project name"
 msgstr "Projektname"
 
-#: src/pinke/app.py:530 src/pinke/app.py:1720
+#: src/pinke/app.py:795 src/pinke/app.py:981 src/pinke/app.py:2539
 msgid "Save"
 msgstr "Speichern"
 
-#: src/pinke/app.py:531 src/pinke/app.py:1702 src/pinke/app.py:1708
-#: src/pinke/app.py:1715 src/pinke/app.py:1725
+#: src/pinke/app.py:796 src/pinke/app.py:982 src/pinke/app.py:2507
+#: src/pinke/app.py:2527 src/pinke/app.py:2534 src/pinke/app.py:2544
 msgid "Delete"
 msgstr "Löschen"
 
-#: src/pinke/app.py:532
+#: src/pinke/app.py:797 src/pinke/app.py:983
 msgid "Close"
 msgstr "Schließen"
 
-#: src/pinke/app.py:641 src/pinke/app.py:1393 src/pinke/app.py:1550
+#: src/pinke/app.py:980
+msgid "Folder name"
+msgstr "Ordnername"
+
+#: src/pinke/app.py:1099 src/pinke/app.py:2189 src/pinke/app.py:2346
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:642
+#: src/pinke/app.py:1100
 msgid "No projects yet"
 msgstr "Noch keine Projekte vorhanden"
 
-#: src/pinke/app.py:745 src/pinke/storage.py:353
+#: src/pinke/app.py:1386 src/pinke/app.py:1541 src/pinke/app.py:1568
+#: src/pinke/storage.py:548
 msgid "project does not exist"
 msgstr "Das Projekt existiert nicht"
 
-#: src/pinke/app.py:764
+#: src/pinke/app.py:1411 src/pinke/app.py:1539 src/pinke/app.py:1562
+#: src/pinke/storage.py:530
+msgid "folder does not exist"
+msgstr "Der Ordner existiert nicht"
+
+#: src/pinke/app.py:1440
 msgid "Delete project"
 msgstr "Projekt löschen"
 
-#: src/pinke/app.py:765
+#: src/pinke/app.py:1441
 #, python-brace-format
 msgid "Delete \"{name}\" and all its line items?"
 msgstr "„{name}“ und alle seine Positionen löschen?"
 
-#: src/pinke/app.py:781
-msgid "select a project first"
-msgstr "Zuerst ein Projekt auswählen"
+#: src/pinke/app.py:1461
+msgid "Delete folder"
+msgstr "Ordner löschen"
 
-#: src/pinke/app.py:833 src/pinke/app.py:873
+#: src/pinke/app.py:1463
+#, python-brace-format
+msgid ""
+"Delete \"{name}\" and all its subfolders? The projects inside move to the"
+" parent folder."
+msgstr ""
+"„{name}“ und alle seine Unterordner löschen? Die enthaltenen Projekte "
+"werden in den übergeordneten Ordner verschoben."
+
+#: src/pinke/app.py:1480 src/pinke/app.py:1490 src/pinke/app.py:1497
+#: src/pinke/app.py:1506 src/pinke/app.py:1555
+msgid "select a project or folder first"
+msgstr "Zuerst ein Projekt oder einen Ordner auswählen"
+
+#: src/pinke/app.py:1520
+msgid "clipboard is empty"
+msgstr "Die Zwischenablage ist leer"
+
+#: src/pinke/app.py:1627 src/pinke/app.py:1667
 #, python-brace-format
 msgid "Total: {amount}"
 msgstr "Gesamt: {amount}"
 
-#: src/pinke/app.py:940
+#: src/pinke/app.py:1734
 msgid "select a line item first"
 msgstr "Zuerst eine Position auswählen"
 
-#: src/pinke/app.py:983 src/pinke/app.py:1545 src/pinke/app.py:1553
-#: src/pinke/app.py:1605 src/pinke/app.py:1703
+#: src/pinke/app.py:1778 src/pinke/app.py:2341 src/pinke/app.py:2349
+#: src/pinke/app.py:2401 src/pinke/app.py:2522
 msgid "CBS templates"
 msgstr "CBS-Vorlagen"
 
-#: src/pinke/app.py:985
+#: src/pinke/app.py:1780
 msgid "Template name"
 msgstr "Vorlagenname"
 
-#: src/pinke/app.py:993
+#: src/pinke/app.py:1788
 #, python-brace-format
 msgid "{name} (built-in)"
 msgstr "{name} (integriert)"
 
-#: src/pinke/app.py:996
+#: src/pinke/app.py:1791
 msgid "built-in"
 msgstr "integriert"
 
-#: src/pinke/app.py:996
+#: src/pinke/app.py:1791
 msgid "user"
 msgstr "Benutzer"
 
-#: src/pinke/app.py:1063 src/pinke/app.py:1081 src/pinke/app.py:1098
+#: src/pinke/app.py:1858 src/pinke/app.py:1876 src/pinke/app.py:1893
 msgid "select a template first"
 msgstr "Zuerst eine Vorlage auswählen"
 
-#: src/pinke/app.py:1156
+#: src/pinke/app.py:1952
 msgid "Code"
 msgstr "Code"
 
-#: src/pinke/app.py:1157 src/pinke/dialogs.py:69 src/pinke/dialogs.py:81
+#: src/pinke/app.py:1953 src/pinke/dialogs.py:62 src/pinke/dialogs.py:74
 msgid "Description"
 msgstr "Beschreibung"
 
-#: src/pinke/app.py:1241
+#: src/pinke/app.py:2037
 msgid "select an entry first"
 msgstr "Zuerst einen Eintrag auswählen"
 
-#: src/pinke/app.py:1389 src/pinke/app.py:1554
+#: src/pinke/app.py:2185 src/pinke/app.py:2350
 msgid "Actions"
 msgstr "Aktionen"
 
-#: src/pinke/app.py:1536 src/pinke/dialogs.py:198
+#: src/pinke/app.py:2332 src/pinke/dialogs.py:191
 msgid "Language"
 msgstr "Sprache"
 
-#: src/pinke/app.py:1540
+#: src/pinke/app.py:2336
 msgid "File"
 msgstr "Datei"
 
-#: src/pinke/app.py:1541
+#: src/pinke/app.py:2337
 msgid "New project"
 msgstr "Neues Projekt"
 
-#: src/pinke/app.py:1542
+#: src/pinke/app.py:2338
 msgid "Preferences…"
 msgstr "Einstellungen…"
 
-#: src/pinke/app.py:1543
+#: src/pinke/app.py:2339
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/pinke/app.py:1544
+#: src/pinke/app.py:2340
 msgid "CBS"
 msgstr "CBS"
 
-#: src/pinke/app.py:1546
+#: src/pinke/app.py:2342
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/pinke/app.py:1547
+#: src/pinke/app.py:2343
 msgid "About"
 msgstr "Über"
 
-#: src/pinke/app.py:1555 src/pinke/app.py:1556
+#: src/pinke/app.py:2351 src/pinke/app.py:2352
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: src/pinke/app.py:1557 src/pinke/app.py:1558
+#: src/pinke/app.py:2353 src/pinke/app.py:2354
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: src/pinke/app.py:1593
+#: src/pinke/app.py:2389
 msgid "About pinke"
 msgstr "Über pinke"
 
-#: src/pinke/app.py:1594
+#: src/pinke/app.py:2390
 msgid "Project cost estimation software"
 msgstr "Software zur Projektkostenschätzung"
 
-#: src/pinke/app.py:1701
+#: src/pinke/app.py:2505
 msgid "Add project"
 msgstr "Projekt hinzufügen"
 
-#: src/pinke/app.py:1707 src/pinke/dialogs.py:67
+#: src/pinke/app.py:2506
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+#: src/pinke/app.py:2508
+msgid "Copy"
+msgstr "Kopieren"
+
+#: src/pinke/app.py:2509
+msgid "Cut"
+msgstr "Ausschneiden"
+
+#: src/pinke/app.py:2510
+msgid "Paste"
+msgstr "Einfügen"
+
+#: src/pinke/app.py:2512
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+#: src/pinke/app.py:2516
+msgid "Expand all"
+msgstr "Alle aufklappen"
+
+#: src/pinke/app.py:2518
+msgid "Collapse all"
+msgstr "Alle zuklappen"
+
+#: src/pinke/app.py:2526 src/pinke/dialogs.py:60
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:1712
+#: src/pinke/app.py:2531
 msgid "New"
 msgstr "Neu"
 
-#: src/pinke/app.py:1713
+#: src/pinke/app.py:2532
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: src/pinke/app.py:1714
+#: src/pinke/app.py:2533
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/pinke/app.py:1719
+#: src/pinke/app.py:2538
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: src/pinke/app.py:1721
+#: src/pinke/app.py:2540
 msgid "Up"
 msgstr "Nach oben"
 
-#: src/pinke/app.py:1722
+#: src/pinke/app.py:2541
 msgid "Down"
 msgstr "Nach unten"
 
-#: src/pinke/app.py:1723
+#: src/pinke/app.py:2542
 msgid "In"
 msgstr "Einrücken"
 
-#: src/pinke/app.py:1724
+#: src/pinke/app.py:2543
 msgid "Out"
 msgstr "Ausrücken"
 
-#: src/pinke/dialogs.py:67
+#: src/pinke/dialogs.py:60
 msgid "Edit item"
 msgstr "Position bearbeiten"
 
-#: src/pinke/dialogs.py:71 src/pinke/dialogs.py:83
+#: src/pinke/dialogs.py:64 src/pinke/dialogs.py:76
 msgid "Qty"
 msgstr "Menge"
 
-#: src/pinke/dialogs.py:72
+#: src/pinke/dialogs.py:65
 msgid "Price"
 msgstr "Preis"
 
-#: src/pinke/dialogs.py:82
+#: src/pinke/dialogs.py:75
 msgid "CBS code"
 msgstr "CBS-Code"
 
-#: src/pinke/dialogs.py:84
+#: src/pinke/dialogs.py:77
 msgid "Unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/dialogs.py:152
+#: src/pinke/dialogs.py:145
 msgid "line item does not exist"
 msgstr "Position existiert nicht"
 
-#: src/pinke/dialogs.py:178
+#: src/pinke/dialogs.py:171
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/pinke/dialogs.py:199
+#: src/pinke/dialogs.py:192
 msgid "Maximum undo steps"
 msgstr "Maximale Undo-Schritte"
 
-#: src/pinke/i18n.py:147
+#: src/pinke/i18n.py:167
 msgid "System language"
 msgstr "Systemsprache"
 
-#: src/pinke/i18n.py:163
+#: src/pinke/i18n.py:183
 msgid "top level"
 msgstr "Oberste Ebene"
 
-#: src/pinke/i18n.py:164
+#: src/pinke/i18n.py:184
 msgid "project name"
 msgstr "Projektname"
 
-#: src/pinke/i18n.py:165
+#: src/pinke/i18n.py:185
+msgid "folder name"
+msgstr "Ordnername"
+
+#: src/pinke/i18n.py:186
 msgid "description"
 msgstr "Beschreibung"
 
-#: src/pinke/i18n.py:166
+#: src/pinke/i18n.py:187
 msgid "quantity"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:167
+#: src/pinke/i18n.py:188
 msgid "unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:168
+#: src/pinke/i18n.py:189
 msgid "Project"
 msgstr "Projekt"
 
-#: src/pinke/i18n.py:169
+#: src/pinke/i18n.py:190
 msgid "Total"
 msgstr "Gesamt"
 
-#: src/pinke/i18n.py:170
+#: src/pinke/i18n.py:191
 msgid "Template"
 msgstr "Vorlage"
 
-#: src/pinke/i18n.py:171
+#: src/pinke/i18n.py:192
 msgid "Kind"
 msgstr "Art"
 
-#: src/pinke/storage.py:256
+#: src/pinke/storage.py:272
 msgid "built-in CBS template is missing"
 msgstr "Die integrierte CBS-Vorlage fehlt"
 
-#: src/pinke/storage.py:425 src/pinke/storage.py:455
+#: src/pinke/storage.py:528
+msgid "folder cannot be its own parent"
+msgstr "Ein Ordner kann nicht sein eigener übergeordneter Ordner sein"
+
+#: src/pinke/storage.py:532
+msgid "folder parent reference would create a cycle"
+msgstr "Die Ordner-Elternreferenz würde einen Zyklus erzeugen"
+
+#: src/pinke/storage.py:620 src/pinke/storage.py:650
 #, python-brace-format
 msgid "template name {name!r} already exists"
 msgstr "Der Vorlagenname {name!r} existiert bereits"
 
-#: src/pinke/storage.py:465
+#: src/pinke/storage.py:660
 msgid "built-in CBS template cannot be deleted"
 msgstr "Die integrierte CBS-Vorlage kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:481
+#: src/pinke/storage.py:676
 msgid "template does not exist"
 msgstr "Die Vorlage existiert nicht"
 
-#: src/pinke/storage.py:497 src/pinke/storage.py:522
+#: src/pinke/storage.py:692 src/pinke/storage.py:717
 #, python-brace-format
 msgid "code {code!r} already exists in this template"
 msgstr "Der Code {code!r} existiert bereits in dieser Vorlage"
 
-#: src/pinke/storage.py:556
+#: src/pinke/storage.py:751
 msgid "entry does not exist"
 msgstr "Der Eintrag existiert nicht"
 
-#: src/pinke/storage.py:730
+#: src/pinke/storage.py:935
 msgid "project has no CBS template"
 msgstr "Das Projekt hat keine CBS-Vorlage"
 
-#: src/pinke/storage.py:733
+#: src/pinke/storage.py:938
 msgid "project's CBS template does not exist"
 msgstr "Die CBS-Vorlage des Projekts existiert nicht"
 
@@ -342,33 +410,33 @@ msgstr "Die Menge muss größer als null sein"
 msgid "unit price must not be negative"
 msgstr "Der Einzelpreis darf nicht negativ sein"
 
-#: src/pinke/validation.py:43
+#: src/pinke/validation.py:51
 #, python-brace-format
 msgid "{field} must be a number"
 msgstr "{field} muss eine Zahl sein"
 
-#: src/pinke/validation.py:50
+#: src/pinke/validation.py:58
 msgid "template name must not be empty"
 msgstr "Der Vorlagenname darf nicht leer sein"
 
-#: src/pinke/validation.py:57
+#: src/pinke/validation.py:65
 msgid "CBS code must not be empty"
 msgstr "Der CBS-Code darf nicht leer sein"
 
-#: src/pinke/validation.py:67
+#: src/pinke/validation.py:75
 #, python-brace-format
 msgid "CBS code {code!r} is not an entry of the project's template"
 msgstr "Der CBS-Code {code!r} ist kein Eintrag der CBS-Vorlage des Projekts"
 
-#: src/pinke/validation.py:86
+#: src/pinke/validation.py:94
 msgid "CBS entry cannot be its own parent"
 msgstr "Ein CBS-Eintrag kann nicht sein eigenes Elternelement sein"
 
-#: src/pinke/validation.py:89
+#: src/pinke/validation.py:97
 msgid "CBS parent entry does not exist in this template"
 msgstr "Der CBS-Elterneintrag existiert nicht in dieser Vorlage"
 
-#: src/pinke/validation.py:94
+#: src/pinke/validation.py:102
 msgid "CBS parent reference would create a cycle"
 msgstr "Die CBS-Elternreferenz würde einen Zyklus erzeugen"
 

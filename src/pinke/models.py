@@ -11,7 +11,8 @@ class Project:
     """A cost-estimation project with its metadata.
 
     ``description`` is the short description; the four metadata fields are
-    optional free text and default to empty strings.
+    optional free text and default to empty strings. ``folder_id`` references
+    the containing folder (None = top level of the overview tree).
     """
 
     name: str
@@ -21,6 +22,21 @@ class Project:
     project_manager: str = ""
     location: str = ""
     description: str = ""
+    folder_id: int | None = None
+
+
+@dataclass
+class Folder:
+    """A folder grouping projects and further folders in the overview tree.
+
+    ``parent_id`` references the parent folder (None = top level);
+    ``description`` is the optional short description.
+    """
+
+    name: str
+    id: int | None = None
+    description: str = ""
+    parent_id: int | None = None
 
 
 @dataclass

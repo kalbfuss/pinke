@@ -182,6 +182,7 @@ def _declare_variable_msgids() -> None:
     """
     tr("top level")
     tr("project name")
+    tr("folder name")
     tr("description")
     tr("quantity")
     tr("unit price")

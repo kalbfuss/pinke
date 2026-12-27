@@ -5,8 +5,10 @@ in ``pinke.validation``, controller in ``pinke.storage``, and this module holds
 the Qt views. The main window has a native menu bar (File/CBS/Help), one icon
 toolbar rebuilt for the active tab, and a tab widget as the central workspace:
 a permanent project overview tab plus one closable tab per open project or CBS
-template. Tables are ``QTableWidget`` with whole-row selection and stretched
-columns; toolbar actions act on the selected row. Creation dialogs live in
+template. The project overview is a ``QTreeWidget`` grouping projects in
+folders; the other tables are ``QTableWidget`` with whole-row selection and
+stretched columns. Toolbar actions act on the selected row. Creation
+dialogs live in
 ``pinke.dialogs``.
 """
 from __future__ import annotations
@@ -16,7 +18,16 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QLocale,
+    QObject,
+    QRectF,
+    QSettings,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -40,6 +51,9 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QTreeWidgetItemIterator,
     QVBoxLayout,
     QWidget,
 )
@@ -61,7 +75,7 @@ from pinke.i18n import (
     tr,
     trf,
 )
-from pinke.models import LineItem, Project, format_amount, line_total
+from pinke.models import Folder, LineItem, Project, format_amount, line_total
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.storage import DatabaseState, Storage
 from pinke.undo import (
@@ -148,6 +162,39 @@ def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
     table.setUpdatesEnabled(True)
 
 
+def make_tree(headers: list[str], numeric_columns: tuple[int, ...] = ()) -> QTreeWidget:
+    """Read-only tree with a header row and whole-row selection.
+
+    Same conventions as ``make_table``: English header keys kept on the
+    widget as ``header_keys``, numeric columns right-aligned, single
+    whole-row selection, no edit triggers. The tree shows native disclosure
+    triangles for the folder hierarchy. Column widths are managed per screen
+    by ``ColumnWidths``.
+    """
+    tree = QTreeWidget()
+    tree.header_keys = list(headers)
+    tree.setColumnCount(len(headers))
+    tree.setHeaderLabels([tr(header) for header in headers])
+    tree.numeric_columns = frozenset(numeric_columns)
+    for column in range(len(headers)):
+        tree.headerItem().setTextAlignment(column, column_alignment(tree, column))
+    tree.setSelectionBehavior(QAbstractItemView.SelectRows)
+    tree.setSelectionMode(QAbstractItemView.SingleSelection)
+    tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    tree.setUniformRowHeights(True)
+    # QTreeView stretches the last section by default; ColumnWidths manages
+    # the last column itself (same automatic layout as the tables).
+    tree.header().setStretchLastSection(False)
+    return tree
+
+
+def retranslate_tree(tree: QTreeWidget) -> None:
+    """Re-apply the active language to a tree's header labels and alignment."""
+    tree.setHeaderLabels([tr(header) for header in tree.header_keys])
+    for column in range(len(tree.header_keys)):
+        tree.headerItem().setTextAlignment(column, column_alignment(tree, column))
+
+
 def _sort_key(value: str, numeric: bool) -> float | str:
     """Sort key of a cell value: numeric value for numeric columns, text else."""
     return float(value) if numeric else str(value)
@@ -198,6 +245,65 @@ class TableSort:
         return [rows[i] for i in order], [ids[i] for i in order]
 
 
+class TreeSort:
+    """Clickable column sorting state for the overview tree.
+
+    Owns the sort column and direction, toggles them on header clicks like
+    ``TableSort``, and orders one sibling group in ``ordered``: folders
+    before projects, each group by the active column (folders always by
+    name — their other cells are empty; the default is name ascending).
+    The header arrow is rendered natively via the sort indicator.
+    """
+
+    def __init__(self, tree: QTreeWidget, on_change: Callable[[], None]) -> None:
+        self.tree = tree
+        self.column: int | None = None
+        self.descending = False
+        self._on_change = on_change
+        tree.header().sectionClicked.connect(self._on_section_clicked)
+
+    def _on_section_clicked(self, column: int) -> None:
+        """Sort by a new column ascending; clicking the same column reverses."""
+        if self.column == column:
+            self.descending = not self.descending
+        else:
+            self.column = column
+            self.descending = False
+        self._on_change()
+
+    def ordered(self, entries: list[tuple]) -> list[tuple]:
+        """Order one sibling group of ``(kind, name, cells, obj)`` entries."""
+        def key(entry: tuple) -> tuple:
+            kind, name, cells, _obj = entry
+            if kind == "folder" or self.column is None:
+                return (str(name),)
+            numeric = self.column in self.tree.numeric_columns
+            return (_sort_key(cells[self.column], numeric),)
+
+        folders = sorted(
+            (entry for entry in entries if entry[0] == "folder"),
+            key=key,
+            reverse=self.descending,
+        )
+        projects = sorted(
+            (entry for entry in entries if entry[0] == "project"),
+            key=key,
+            reverse=self.descending,
+        )
+        return folders + projects
+
+    def apply_indicator(self) -> None:
+        """Update the header's sort indicator from the current sort state."""
+        header = self.tree.header()
+        if self.column is None:
+            header.setSortIndicatorShown(False)
+            return
+        header.setSortIndicator(
+            self.column, Qt.DescendingOrder if self.descending else Qt.AscendingOrder
+        )
+        header.setSortIndicatorShown(True)
+
+
 class ColumnWidths(QObject):
     """User-resizable, persisted column widths with content-based minimums.
 
@@ -219,12 +325,16 @@ class ColumnWidths(QObject):
 
     CELL_PADDING = 12  # pixels around the measured text width
 
-    def __init__(self, table: QTableWidget, settings: QSettings, key: str) -> None:
+    def __init__(self, table: QTableWidget | QTreeWidget, settings: QSettings, key: str) -> None:
         super().__init__(table)
         self.table = table
         self.settings = settings
         self.key = key
-        self._header = table.horizontalHeader()
+        self._header = (
+            table.header()
+            if isinstance(table, QTreeWidget)
+            else table.horizontalHeader()
+        )
         self._applying = False
         self._captured = False
         self._capture_requested = False
@@ -302,12 +412,38 @@ class ColumnWidths(QObject):
                 column, Qt.Orientation.Horizontal
             )
             width = metrics.horizontalAdvance(str(label)) if label else 0
-            for row in range(self.table.rowCount()):
-                item = self.table.item(row, column)
-                if item is not None:
-                    width = max(width, metrics.horizontalAdvance(item.text()))
+            for cell_width in self._cell_widths(column, metrics):
+                width = max(width, cell_width)
             minimums.append(width + self.CELL_PADDING)
         return minimums
+
+    def _cell_widths(self, column: int, metrics) -> list[int]:
+        """Pixel widths of all cell texts of a column (table rows or tree items).
+
+        Tree items in column 0 additionally need room for their indentation
+        and the disclosure triangle, so their depth is added.
+        """
+        if isinstance(self.table, QTreeWidget):
+            widths = []
+            iterator = QTreeWidgetItemIterator(self.table)
+            while iterator.value() is not None:
+                item = iterator.value()
+                width = metrics.horizontalAdvance(item.text(column))
+                if column == 0:
+                    depth = 0
+                    parent = item.parent()
+                    while parent is not None:
+                        depth += 1
+                        parent = parent.parent()
+                    width += self.table.indentation() * (depth + 1)
+                widths.append(width)
+                iterator += 1
+            return widths
+        return [
+            metrics.horizontalAdvance(item.text())
+            for row in range(self.table.rowCount())
+            if (item := self.table.item(row, column)) is not None
+        ]
 
     # -- automatic layout: the last column absorbs or yields space ------
 
@@ -420,6 +556,9 @@ def _deduplicated_shortcuts(*keys: QKeySequence) -> list[QKeySequence]:
 
 UNDO_GLYPH = "\u21b6"  # ↶ anticlockwise top semicircle arrow
 REDO_GLYPH = "\u21b7"  # ↷ clockwise top semicircle arrow
+CUT_GLYPH = "\u2702"  # ✂ black scissors
+EXPAND_GLYPH = "\u229e"  # ⊞ squared plus
+COLLAPSE_GLYPH = "\u229f"  # ⊟ squared minus
 
 
 def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
@@ -438,6 +577,63 @@ def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
     font.setPixelSize(round(size * 0.85))
     painter.setFont(font)
     painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def make_pages_icon(with_plus: bool = False, size: int = 32) -> QIcon:
+    """Icon of two overlapping pages; ``with_plus`` adds a plus badge.
+
+    Used for the Copy button (two pages) and the Duplicate button (two
+    pages with a plus badge). QStyle has no copy/duplicate standard icons
+    and the candidate Unicode glyphs do not render on every platform, so
+    the shapes are drawn directly — identical everywhere, the same
+    rationale as ``make_glyph_icon``.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(Qt.GlobalColor.white)
+    margin = size // 8
+    offset = size // 4
+    page_width = size - 2 * margin - offset
+    page_height = size - 2 * margin - offset
+    painter.drawRect(margin + offset, margin, page_width, page_height)  # back page
+    painter.drawRect(margin, margin + offset, page_width, page_height)  # front page
+    if with_plus:
+        badge = size // 2
+        left = size - badge - margin // 2
+        top = size - badge - margin // 2
+        painter.drawRect(left, top, badge, badge)
+        center_x = left + badge // 2
+        center_y = top + badge // 2
+        painter.drawLine(center_x - badge // 4, center_y, center_x + badge // 4, center_y)
+        painter.drawLine(center_x, center_y - badge // 4, center_x, center_y + badge // 4)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def make_clipboard_icon(size: int = 32) -> QIcon:
+    """Icon of a clipboard with two text lines, used for the Paste button.
+
+    Drawn with QPainter like ``make_pages_icon``: no standard icon and no
+    reliably rendering Unicode glyph exists for a clipboard.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(Qt.GlobalColor.white)
+    margin = size // 8
+    body = QRectF(margin, margin + size // 8, size - 2 * margin, size - 2 * margin - size // 8)
+    painter.drawRoundedRect(body, 4, 4)
+    clamp = QRectF(size / 2 - size / 8, margin, size / 4, size // 6)
+    painter.drawRect(clamp)
+    line_left = margin + size // 8
+    line_right = size - margin - size // 8
+    for row in (size // 2, size // 2 + size // 6):
+        painter.drawLine(line_left, row, line_right, row)
     painter.end()
     return QIcon(pixmap)
 
@@ -505,6 +701,8 @@ class ProjectEditorPanel(QWidget):
         """True in create mode, False when editing an existing project."""
         self.project_id: int | None = None
         """The edited project's id in edit mode, None in create mode."""
+        self.folder_id: int | None = None
+        """The target folder in create mode (None = top level)."""
         self._pending_description_height = (
             self._saved_description_height() or DEFAULT_DESCRIPTION_HEIGHT
         )
@@ -618,10 +816,15 @@ class ProjectEditorPanel(QWidget):
         data = self.template_combo.currentData()
         return int(data) if data is not None else None
 
-    def show_new(self) -> None:
-        """Switch to create mode: empty fields, built-in template, no Delete."""
+    def show_new(self, folder_id: int | None = None) -> None:
+        """Switch to create mode: empty fields, built-in template, no Delete.
+
+        ``folder_id`` is the target folder of the new project (None = top
+        level); the owning screen passes it to ``create_project`` on Save.
+        """
         self.creating = True
         self.project_id = None
+        self.folder_id = folder_id
         for field in (
             self.name_input,
             self.sponsor_input,
@@ -638,6 +841,7 @@ class ProjectEditorPanel(QWidget):
         """Switch to edit mode and fill the fields with the project's data."""
         self.creating = False
         self.project_id = project.id
+        self.folder_id = project.folder_id
         self.name_input.setText(project.name)
         self.sponsor_input.setText(project.sponsor)
         self.manager_input.setText(project.project_manager)
@@ -705,44 +909,174 @@ class ProjectEditorPanel(QWidget):
         self.splitter.setSizes([height, max(0, total - height)])
 
 
-class ProjectListScreen(QWidget):
-    """Project overview tab: projects as a table, double-click opens a tab.
+class FolderEditorPanel(QWidget):
+    """Editable detail panel for a folder: name, short description, actions.
 
-    Clicking a row shows the editable detail panel right of the table; the
-    toolbar actions (Add project, Delete) act on the selected row, and Add
-    project opens the panel in create mode. A horizontal splitter lets the
-    user drag the panel's left edge to adjust its width; an adjusted width
-    is persisted and restored.
+    Analogous to ``ProjectEditorPanel``: pure presentation and user input;
+    the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
+    storage. Two modes: creating a folder inside a target parent
+    (``show_new``) and editing an existing folder (``show_folder``). All
+    texts go through ``tr()`` and follow the active language.
+    """
+
+    shown = Signal()
+    """Emitted from showEvent; the screen uses it to restore the panel width."""
+
+    def __init__(
+        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.settings = settings
+        self.creating = True
+        """True in create mode, False when editing an existing folder."""
+        self.folder_id: int | None = None
+        """The edited folder's id in edit mode, None in create mode."""
+        self.parent_id: int | None = None
+        """The target parent folder in create mode (None = top level)."""
+
+        # Created first so the default tab order (creation order) matches the
+        # visual order: the close symbol sits topmost in the panel.
+        self.close_button = QToolButton()
+        self.close_button.setText("×")
+        self.close_button.setAutoRaise(True)
+        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
+
+        self.name_label = QLabel()
+        self.description_label = QLabel()
+        for label in (self.name_label, self.description_label):
+            label.setWordWrap(True)  # longer translations wrap, not clip
+        self.name_input = QLineEdit()
+        self.description_edit = QPlainTextEdit()
+        self.error_label = make_error_label()
+
+        self.save_button = QPushButton()
+        self.delete_button = QPushButton()
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
+        form.addRow(self.name_label, self.name_input)
+
+        description_widget = QWidget()
+        description_layout = QVBoxLayout(description_widget)
+        description_layout.setContentsMargins(0, 0, 0, 0)
+        description_layout.addWidget(self.description_label)
+        description_layout.addWidget(self.description_edit)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
+        layout.addWidget(description_widget, 1)
+        layout.addWidget(self.error_label)
+        layout.addLayout(buttons)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.name_label.setText(tr("Name"))
+        self.description_label.setText(tr("Short description"))
+        self.name_input.setPlaceholderText(tr("Folder name"))
+        self.save_button.setText(tr("Save"))
+        self.delete_button.setText(tr("Delete"))
+        self.close_button.setToolTip(tr("Close"))
+
+    def show_new(self, parent_id: int | None = None) -> None:
+        """Switch to create mode: empty fields, no Delete button."""
+        self.creating = True
+        self.folder_id = None
+        self.parent_id = parent_id
+        self.name_input.clear()
+        self.description_edit.clear()
+        self.delete_button.setVisible(False)
+        self.set_error("")
+
+    def show_folder(self, folder: Folder) -> None:
+        """Switch to edit mode and fill the fields with the folder's data."""
+        self.creating = False
+        self.folder_id = folder.id
+        self.parent_id = folder.parent_id
+        self.name_input.setText(folder.name)
+        self.description_edit.setPlainText(folder.description)
+        self.delete_button.setVisible(True)
+        self.set_error("")
+
+    def field_values(self) -> dict[str, object]:
+        """The current field values, matching the storage method signatures."""
+        return {
+            "name": self.name_input.text(),
+            "description": self.description_edit.toPlainText(),
+        }
+
+    def set_error(self, text: str) -> None:
+        """Show a validation message in the panel's error label."""
+        self.error_label.setText(text)
+
+    def showEvent(self, event) -> None:
+        """Emit ``shown`` so the screen can restore the panel width."""
+        super().showEvent(event)
+        self.shown.emit()
+
+
+class ProjectListScreen(QWidget):
+    """Project overview tab: folders and projects as a tree, panels right.
+
+    Clicking a row shows the editable detail panel (project or folder) right
+    of the tree; the toolbar actions act on the selected row. A horizontal
+    splitter lets the user drag the panel's left edge to adjust its width;
+    an adjusted width is persisted and restored. Copy/Cut/Paste/Duplicate
+    work on a session clipboard; folder contents expand and collapse.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
         self.window = window
         self.storage = window.storage
-        self._project_ids: list[int] = []
-        self._selected_id: int | None = None
-        self._syncing = False  # True while the table is rebuilt programmatically
+        self._rows: list[tuple[str, int]] = []  # visible (kind, id), display order
+        self._items: dict[tuple[str, int], QTreeWidgetItem] = {}
+        self._selected: tuple[str, int] | None = None
+        self._collapsed: set[int] = set()  # folder ids the user collapsed
+        self._clipboard: tuple[str, int, str] | None = None  # (kind, id, operation)
+        self._syncing = False  # True while the tree is rebuilt programmatically
 
         self.title_label = QLabel()
         apply_title_role(self.title_label)
         self.empty_label = QLabel()
-        self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
-        self.column_widths = ColumnWidths(self.table, window.settings, "overview")
-        self.table.itemSelectionChanged.connect(self._on_selection)
-        self.table.cellClicked.connect(self._on_cell_clicked)
-        self.table.cellDoubleClicked.connect(self._on_double_click)
-        self.sort = TableSort(self.table, on_change=self.refresh)
+        self.tree = make_tree(["Name", "CBS", "Total"], numeric_columns=(2,))
+        self.column_widths = ColumnWidths(self.tree, window.settings, "overview")
+        self.tree.itemSelectionChanged.connect(self._on_selection)
+        self.tree.itemClicked.connect(self._on_item_clicked)
+        self.tree.itemDoubleClicked.connect(self._on_double_click)
+        self.tree.itemCollapsed.connect(self._on_item_collapsed)
+        self.tree.itemExpanded.connect(self._on_item_expanded)
+        self.sort = TreeSort(self.tree, on_change=self.refresh)
         self.error_label = make_error_label()
+
         self.panel = ProjectEditorPanel(self.storage, window.settings, self)
-        self.panel.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.folder_panel = FolderEditorPanel(self.storage, window.settings, self)
+        self.panel_container = QWidget()
+        container_layout = QVBoxLayout(self.panel_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.addWidget(self.panel)
+        container_layout.addWidget(self.folder_panel)
         self.panel.hide()
+        self.folder_panel.hide()
+        self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.panel_container.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
-        self.panel.close_button.clicked.connect(self.panel.hide)
+        self.panel.close_button.clicked.connect(self._close_panels)
+        self.folder_panel.save_button.clicked.connect(self._save_folder_panel)
+        self.folder_panel.delete_button.clicked.connect(self._delete_panel_folder)
+        self.folder_panel.close_button.clicked.connect(self._close_panels)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.table)
-        self.splitter.addWidget(self.panel)
+        self.splitter.addWidget(self.tree)
+        self.splitter.addWidget(self.panel_container)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
@@ -752,6 +1086,7 @@ class ProjectListScreen(QWidget):
         self._panel_width_timer.setSingleShot(True)
         self._panel_width_timer.timeout.connect(self._apply_pending_panel_width)
         self.panel.shown.connect(lambda: self._panel_width_timer.start(0))
+        self.folder_panel.shown.connect(lambda: self._panel_width_timer.start(0))
         self._pending_panel_width = self._saved_panel_width() or DEFAULT_PANEL_WIDTH
 
         layout = QVBoxLayout(self)
@@ -766,37 +1101,127 @@ class ProjectListScreen(QWidget):
         """Re-apply the active language to all visible texts of this screen."""
         self.title_label.setText(tr("Projects"))
         self.empty_label.setText(tr("No projects yet"))
-        retranslate_table(self.table)
+        retranslate_tree(self.tree)
         self.panel.retranslate()
+        self.folder_panel.retranslate()
         self.refresh()
 
     def refresh(self) -> None:
-        """Rebuild the table rows from storage, keeping the selection if possible."""
+        """Rebuild the tree from storage, keeping selection and expansion state."""
+        folders = self.storage.list_folders()
         projects = self.storage.list_projects()
-        self._project_ids = [project.id for project in projects]
-        self.empty_label.setVisible(not projects)
-        rows = []
+        folder_children: dict[int | None, list[Folder]] = {}
+        for folder in folders:
+            folder_children.setdefault(folder.parent_id, []).append(folder)
+        project_children: dict[int | None, list[Project]] = {}
         for project in projects:
-            template = self.storage.get_template(project.cbs_template_id)
-            rows.append(
-                (
-                    project.name,
-                    template.name if template else "",
-                    format_amount(self.storage.project_total(project.id)),
-                )
-            )
-        rows, self._project_ids = self.sort.apply(rows, self._project_ids)
+            project_children.setdefault(project.folder_id, []).append(project)
+
         self._syncing = True
-        set_table_rows(self.table, rows)
+        self.tree.clear()
+        self._items = {}
+
+        def build(parent_item: QTreeWidgetItem | None, parent_id: int | None) -> None:
+            entries = [
+                ("folder", folder.name, (folder.name, "", ""), folder)
+                for folder in folder_children.get(parent_id, [])
+            ]
+            entries += [
+                ("project", project.name, self._project_cells(project), project)
+                for project in project_children.get(parent_id, [])
+            ]
+            for kind, _name, cells, obj in self.sort.ordered(entries):
+                item = QTreeWidgetItem()
+                for column, value in enumerate(cells):
+                    item.setText(column, str(value))
+                    item.setTextAlignment(column, column_alignment(self.tree, column))
+                item.setData(0, Qt.ItemDataRole.UserRole, (kind, obj.id))
+                if parent_item is None:
+                    self.tree.addTopLevelItem(item)
+                else:
+                    parent_item.addChild(item)
+                self._items[(kind, obj.id)] = item
+                if kind == "folder":
+                    build(item, obj.id)
+                    item.setExpanded(obj.id not in self._collapsed)
+
+        build(None, None)
         self._syncing = False
-        if self._selected_id not in self._project_ids:
-            self._selected_id = None
+        self.sort.apply_indicator()
+        self.empty_label.setVisible(not folders and not projects)
+        self._reindex_rows()
+        if self._selected not in self._items:
+            self._selected = None
         else:
             self._syncing = True
-            self.table.selectRow(self._project_ids.index(self._selected_id))
+            self.tree.setCurrentItem(self._items[self._selected])
             self._syncing = False
-        if not self.panel.creating and self.panel.project_id not in self._project_ids:
-            self.panel.hide()  # the panel's project no longer exists
+        if (
+            not self.panel.creating
+            and self.panel.project_id is not None
+            and self.storage.get_project(self.panel.project_id) is None
+        ):
+            self._close_panels()  # the panel's project no longer exists
+        if (
+            not self.folder_panel.creating
+            and self.folder_panel.folder_id is not None
+            and self.storage.get_folder(self.folder_panel.folder_id) is None
+        ):
+            self._close_panels()  # the panel's folder no longer exists
+
+    def _project_cells(self, project: Project) -> tuple[str, str, str]:
+        """The tree row cells of a project: name, template name, total."""
+        template = self.storage.get_template(project.cbs_template_id)
+        return (
+            project.name,
+            template.name if template else "",
+            format_amount(self.storage.project_total(project.id)),
+        )
+
+    def _reindex_rows(self) -> None:
+        """Rebuild the visible (kind, id) list in display order from the tree."""
+        self._rows = []
+
+        def walk(item: QTreeWidgetItem) -> None:
+            self._rows.append(item.data(0, Qt.ItemDataRole.UserRole))
+            if item.isExpanded():
+                for index in range(item.childCount()):
+                    walk(item.child(index))
+
+        for index in range(self.tree.topLevelItemCount()):
+            walk(self.tree.topLevelItem(index))
+
+    def _on_item_collapsed(self, item: QTreeWidgetItem) -> None:
+        """Remember a collapsed folder so refreshes keep it collapsed."""
+        if self._syncing:
+            return
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if kind == "folder":
+            self._collapsed.add(row_id)
+            self._reindex_rows()
+
+    def _on_item_expanded(self, item: QTreeWidgetItem) -> None:
+        """Forget a re-expanded folder so refreshes keep it expanded."""
+        if self._syncing:
+            return
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if kind == "folder":
+            self._collapsed.discard(row_id)
+            self._reindex_rows()
+
+    def expand_all(self) -> None:
+        """Expand every folder in the tree."""
+        self._collapsed.clear()
+        self.tree.expandAll()
+        self._reindex_rows()
+
+    def collapse_all(self) -> None:
+        """Collapse every folder in the tree."""
+        self._collapsed = {
+            row_id for (kind, row_id) in self._items if kind == "folder"
+        }
+        self.tree.collapseAll()
+        self._reindex_rows()
 
     def showEvent(self, event) -> None:
         """Retry the pending panel-width restore when the screen is shown."""
@@ -817,21 +1242,21 @@ class ProjectListScreen(QWidget):
 
     def _on_panel_width_moved(self, pos: int, index: int) -> None:
         """Persist the panel width when the user drags its left edge."""
-        width = self.panel.width()
+        width = self.panel_container.width()
         if width > 0:
             self.window.settings.setValue(PANEL_WIDTH_SETTING_KEY, width)
 
     def _apply_pending_panel_width(self) -> None:
         """Apply the saved/default panel width once the layout has settled.
 
-        Runs on a zero timer after the panel's show event: at show time the
+        Runs on a zero timer after a panel's show event: at show time the
         splitter may still carry stale geometry, and ``setSizes`` only scales
-        proportionally before it has its real size. Does nothing while the
-        panel is not visible; a later show event retries. The splitter
+        proportionally before it has its real size. Does nothing while no
+        panel is visible; a later show event retries. The splitter itself
         remembers the width across hide/show cycles, so the pending width
         clears after the first successful apply.
         """
-        if self._pending_panel_width is None or not self.panel.isVisible():
+        if self._pending_panel_width is None or not self.panel_container.isVisible():
             return
         width = self._pending_panel_width
         self._pending_panel_width = None
@@ -841,67 +1266,120 @@ class ProjectListScreen(QWidget):
     def _on_selection(self) -> None:
         if self._syncing:
             return
-        selected = self.table.selectedItems()
-        if selected:
-            self.select_row(selected[0].row())
-            self._show_panel_for(self._selected_id)
-
-    def _on_cell_clicked(self, row: int, column: int) -> None:
-        """Show the detail panel for the clicked row, even if already selected."""
-        if 0 <= row < len(self._project_ids):
-            self.select_row(row)
-            self._show_panel_for(self._project_ids[row])
-
-    def _show_panel_for(self, project_id: int | None) -> None:
-        """Open the detail panel in edit mode for the given project."""
-        project = self.storage.get_project(project_id) if project_id else None
-        if project is not None:
-            self.panel.show_project(project)
-            self.panel.show()
-
-    def _select_project(self, project_id: int) -> None:
-        """Select the project's row and show it in the panel (edit mode)."""
-        if project_id not in self._project_ids:
+        item = self.tree.currentItem()
+        if item is None:
             return
-        self._selected_id = project_id
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        self._selected = (kind, row_id)
+        self.error_label.setText("")
+        self._show_panel_for(kind, row_id)
+
+    def _on_item_clicked(self, item: QTreeWidgetItem, column: int) -> None:
+        """Show the detail panel for the clicked row, even if already selected."""
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        self._selected = (kind, row_id)
+        self._show_panel_for(kind, row_id)
+
+    def _show_panel_for(self, kind: str, row_id: int) -> None:
+        """Open the matching detail panel in edit mode for the given entry."""
+        if kind == "folder":
+            folder = self.storage.get_folder(row_id)
+            if folder is not None:
+                self.panel.hide()
+                self.folder_panel.show_folder(folder)
+                self.folder_panel.show()
+                self.panel_container.show()
+        else:
+            project = self.storage.get_project(row_id)
+            if project is not None:
+                self.folder_panel.hide()
+                self.panel.show_project(project)
+                self.panel.show()
+                self.panel_container.show()
+
+    def _close_panels(self) -> None:
+        """Hide both detail panels and their container."""
+        self.panel.hide()
+        self.folder_panel.hide()
+        self.panel_container.hide()
+
+    def _select_entry(self, kind: str, row_id: int) -> None:
+        """Select the entry's row (expanding its ancestors) and show its panel."""
+        key = (kind, row_id)
+        if key not in self._items:
+            return
+        item = self._items[key]
+        parent = item.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self._selected = key
         self._syncing = True
-        self.table.selectRow(self._project_ids.index(project_id))
+        self.tree.setCurrentItem(item)
         self._syncing = False
-        self._show_panel_for(project_id)
+        self._reindex_rows()
+        self._show_panel_for(kind, row_id)
 
     def select_row(self, row_index: int) -> None:
-        """Select a project row by its index in the table."""
-        if 0 <= row_index < len(self._project_ids):
-            self._selected_id = self._project_ids[row_index]
+        """Select a visible row by its index in display order."""
+        if 0 <= row_index < len(self._rows):
+            self._selected = self._rows[row_index]
             self.error_label.setText("")
 
-    def _on_double_click(self, row: int, column: int) -> None:
+    def _on_double_click(self, item: QTreeWidgetItem, column: int) -> None:
         """Open the double-clicked project in its own tab."""
-        if 0 <= row < len(self._project_ids):
-            project = self.storage.get_project(self._project_ids[row])
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if kind == "project":
+            project = self.storage.get_project(row_id)
             if project is not None:
                 self.window.open_project(project)
 
-    def _selected_project(self) -> Project | None:
-        if self._selected_id is None:
+    def _target_folder_id(self) -> int | None:
+        """The folder new items and pastes go into.
+
+        The selected folder, else the selected project's folder, else the
+        top level (None).
+        """
+        if self._selected is None:
             return None
-        return self.storage.get_project(self._selected_id)
+        kind, row_id = self._selected
+        if kind == "folder":
+            return row_id
+        project = self.storage.get_project(row_id)
+        return project.folder_id if project is not None else None
 
     def add_project(self) -> None:
-        """Open the detail panel in create mode for a new project."""
-        self._selected_id = None
-        self.table.clearSelection()
+        """Open the project panel in create mode for the target folder."""
+        target = self._target_folder_id()
+        self._selected = None
+        self.tree.setCurrentItem(None)
         self.error_label.setText("")
-        self.panel.show_new()
+        self.folder_panel.hide()
+        self.panel.show_new(target)
         self.panel.show()
+        self.panel_container.show()
         self.panel.name_input.setFocus()
+
+    def add_folder(self) -> None:
+        """Open the folder panel in create mode for the target folder."""
+        target = self._target_folder_id()
+        self._selected = None
+        self.tree.setCurrentItem(None)
+        self.error_label.setText("")
+        self.panel.hide()
+        self.folder_panel.show_new(target)
+        self.folder_panel.show()
+        self.panel_container.show()
+        self.folder_panel.name_input.setFocus()
 
     def _save_panel(self) -> None:
         """Create or update the project from the panel's fields."""
         values = self.panel.field_values()
         try:
             if self.panel.creating:
-                project = self.storage.create_project(**values)
+                project = self.storage.create_project(
+                    folder_id=self.panel.folder_id, **values
+                )
             else:
                 project = self.storage.update_project(self.panel.project_id, **values)
         except ValidationError as exc:
@@ -912,8 +1390,35 @@ class ProjectListScreen(QWidget):
             return
         self.panel.set_error("")
         self.error_label.setText("")
+        if self.panel.creating and self.panel.folder_id is not None:
+            self._collapsed.discard(self.panel.folder_id)  # reveal the new project
         self.refresh()
-        self._select_project(project.id)
+        self._select_entry("project", project.id)
+
+    def _save_folder_panel(self) -> None:
+        """Create or update the folder from the folder panel's fields."""
+        values = self.folder_panel.field_values()
+        try:
+            if self.folder_panel.creating:
+                folder = self.storage.create_folder(
+                    parent_id=self.folder_panel.parent_id, **values
+                )
+            else:
+                folder = self.storage.update_folder(
+                    self.folder_panel.folder_id, **values
+                )
+        except ValidationError as exc:
+            self.folder_panel.set_error(str(exc))
+            return
+        if folder is None:
+            self.folder_panel.set_error(tr("folder does not exist"))
+            return
+        self.folder_panel.set_error("")
+        self.error_label.setText("")
+        if self.folder_panel.creating and self.folder_panel.parent_id is not None:
+            self._collapsed.discard(self.folder_panel.parent_id)
+        self.refresh()
+        self._select_entry("folder", folder.id)
 
     def _delete_panel_project(self) -> None:
         """Delete the panel's project after confirmation (hides via refresh)."""
@@ -922,6 +1427,14 @@ class ProjectListScreen(QWidget):
         project = self.storage.get_project(self.panel.project_id)
         if project is not None:
             self._confirm_delete(project)
+
+    def _delete_panel_folder(self) -> None:
+        """Delete the folder panel's folder after confirmation."""
+        if self.folder_panel.creating or self.folder_panel.folder_id is None:
+            return
+        folder = self.storage.get_folder(self.folder_panel.folder_id)
+        if folder is not None:
+            self._confirm_delete_folder(folder)
 
     def _confirm_delete(self, project: Project) -> bool:
         """Delete the project after confirmation; return True when deleted."""
@@ -935,18 +1448,135 @@ class ProjectListScreen(QWidget):
             return False
         self.storage.delete_project(project.id)
         self.window.close_project_tab(project.id)
-        self._selected_id = None
+        self._selected = None
+        self.error_label.setText("")
+        self.refresh()
+        return True
+
+    def _confirm_delete_folder(self, folder: Folder) -> bool:
+        """Delete the folder after confirmation; return True when deleted.
+
+        Subfolders are removed recursively; the contained projects move to
+        the deleted folder's parent instead of being deleted.
+        """
+        answer = QMessageBox.question(
+            self,
+            tr("Delete folder"),
+            trf(
+                'Delete "{name}" and all its subfolders? '
+                "The projects inside move to the parent folder.",
+                name=folder.name,
+            ),
+            QMessageBox.Yes | QMessageBox.Cancel,
+        )
+        if answer != QMessageBox.Yes:
+            return False
+        self.storage.delete_folder(folder.id)
+        self._selected = None
         self.error_label.setText("")
         self.refresh()
         return True
 
     def delete_selected(self) -> None:
-        """Delete the selected project after confirmation, closing its tab."""
-        project = self._selected_project()
+        """Delete the selected project or folder after confirmation."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a project or folder first"))
+            return
+        kind, row_id = self._selected
+        if kind == "folder":
+            folder = self.storage.get_folder(row_id)
+            if folder is not None:
+                self._confirm_delete_folder(folder)
+            return
+        project = self.storage.get_project(row_id)
         if project is None:
-            self.error_label.setText(tr("select a project first"))
+            self.error_label.setText(tr("select a project or folder first"))
             return
         self._confirm_delete(project)
+
+    def copy_selected(self) -> None:
+        """Place the selected entry on the clipboard as a copy."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a project or folder first"))
+            return
+        kind, row_id = self._selected
+        self._clipboard = (kind, row_id, "copy")
+        self.error_label.setText("")
+
+    def cut_selected(self) -> None:
+        """Place the selected entry on the clipboard as a cut (move on paste)."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a project or folder first"))
+            return
+        kind, row_id = self._selected
+        self._clipboard = (kind, row_id, "cut")
+        self.error_label.setText("")
+
+    def paste_clipboard(self) -> None:
+        """Insert the clipboard content into the target folder.
+
+        A cut moves the element and clears the clipboard; a copy deep-copies
+        it and keeps the clipboard. Validation errors (e.g. moving a folder
+        into its own descendant) are shown in the error label.
+        """
+        if self._clipboard is None:
+            self.error_label.setText(tr("clipboard is empty"))
+            return
+        kind, row_id, operation = self._clipboard
+        target = self._target_folder_id()
+        try:
+            if operation == "cut":
+                if kind == "folder":
+                    moved = self.storage.move_folder(row_id, target)
+                else:
+                    moved = self.storage.move_project(row_id, target)
+            elif kind == "folder":
+                moved = self.storage.copy_folder(row_id, target)
+            else:
+                moved = self.storage.copy_project(row_id, target)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        if moved is None:
+            self.error_label.setText(
+                tr("folder does not exist")
+                if kind == "folder"
+                else tr("project does not exist")
+            )
+            return
+        if operation == "cut":
+            self._clipboard = None
+        if target is not None:
+            self._collapsed.discard(target)  # reveal the pasted element
+        self.error_label.setText("")
+        self.refresh()
+        self._select_entry(kind, moved.id)
+
+    def duplicate_selected(self) -> None:
+        """Copy the selected entry into its own parent folder."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a project or folder first"))
+            return
+        kind, row_id = self._selected
+        try:
+            if kind == "folder":
+                folder = self.storage.get_folder(row_id)
+                if folder is None:
+                    self.error_label.setText(tr("folder does not exist"))
+                    return
+                duplicate = self.storage.copy_folder(row_id, folder.parent_id)
+            else:
+                project = self.storage.get_project(row_id)
+                if project is None:
+                    self.error_label.setText(tr("project does not exist"))
+                    return
+                duplicate = self.storage.copy_project(row_id, project.folder_id)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        self.error_label.setText("")
+        self.refresh()
+        self._select_entry(kind, duplicate.id)
 
 
 class ProjectDetailScreen(QWidget):
@@ -1856,7 +2486,10 @@ class MainWindow(QMainWindow):
         """
         self.toolbar.clear()
         for label, icon, handler in self._toolbar_actions(self.tabs.currentWidget()):
-            action = self.toolbar.addAction(self.style().standardIcon(icon), label)
+            if isinstance(icon, QIcon):
+                action = self.toolbar.addAction(icon, label)
+            else:
+                action = self.toolbar.addAction(self.style().standardIcon(icon), label)
             action.setToolTip(label)
             action.triggered.connect(lambda _checked=False, cb=handler: cb())
         self.toolbar.addSeparator()
@@ -1864,11 +2497,31 @@ class MainWindow(QMainWindow):
         self.toolbar.addAction(self.action_redo)
 
     def _toolbar_actions(self, widget: QWidget | None) -> list[tuple]:
-        """The active view's primary actions as (label, standard icon, handler)."""
+        """The active view's primary actions as (label, icon, handler).
+
+        ``icon`` is either a QStyle standard icon enum or a ready QIcon
+        (the drawn/glyph icons for Copy, Cut, Paste, Duplicate, Expand all,
+        Collapse all).
+        """
         if widget is self.overview:
             return [
-                (tr("Add project"), QStyle.SP_FileDialogNewFolder, self.overview.add_project),
+                (tr("Add project"), QStyle.SP_FileIcon, self.overview.add_project),
+                (tr("New folder"), QStyle.SP_FileDialogNewFolder, self.overview.add_folder),
                 (tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected),
+                (tr("Copy"), make_pages_icon(), self.overview.copy_selected),
+                (tr("Cut"), make_glyph_icon(CUT_GLYPH), self.overview.cut_selected),
+                (tr("Paste"), make_clipboard_icon(), self.overview.paste_clipboard),
+                (
+                    tr("Duplicate"),
+                    make_pages_icon(with_plus=True),
+                    self.overview.duplicate_selected,
+                ),
+                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), self.overview.expand_all),
+                (
+                    tr("Collapse all"),
+                    make_glyph_icon(COLLAPSE_GLYPH),
+                    self.overview.collapse_all,
+                ),
                 (tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
             ]
         if isinstance(widget, ProjectDetailScreen):
