@@ -368,7 +368,7 @@ def test_detail_panel_shows_all_project_fields(window):
     assert panel.sponsor_input.text() == "ACME"
     assert panel.manager_input.text() == "J. Doe"
     assert panel.location_input.text() == "Berlin"
-    assert panel.description_input.text() == "Neue Halle"
+    assert panel.description_edit.toPlainText() == "Neue Halle"
 
 
 def test_detail_panel_close_hides_and_click_reopens(window):
@@ -392,7 +392,7 @@ def test_detail_panel_save_updates_project(window):
     panel.sponsor_input.setText("ACME")
     panel.manager_input.setText("J. Doe")
     panel.location_input.setText("Berlin")
-    panel.description_input.setText("Neue Halle")
+    panel.description_edit.setPlainText("Neue Halle")
     panel.save_button.click()
     updated = window.storage.get_project(project.id)
     assert updated.name == "Demo II"
@@ -423,7 +423,7 @@ def test_detail_panel_creates_project_with_all_fields(window):
     panel.sponsor_input.setText("ACME")
     panel.manager_input.setText("J. Doe")
     panel.location_input.setText("Berlin")
-    panel.description_input.setText("Neue Halle")
+    panel.description_edit.setPlainText("Neue Halle")
     panel.save_button.click()
     project = window.storage.list_projects()[0]
     assert (
@@ -470,11 +470,70 @@ def test_detail_panel_texts_follow_the_active_language(window):
         assert panel.manager_label.text() == "Projektleiter"
         assert panel.location_label.text() == "Ort"
         assert panel.description_label.text() == "Kurzbeschreibung"
-        assert panel.close_button.text() == "Schließen"
+        assert panel.close_button.text() == "×"
+        assert panel.close_button.toolTip() == "Schließen"
         assert panel.save_button.text() == "Speichern"
     finally:
         set_language("en")
         window.overview.retranslate()
+
+
+def test_detail_panel_sits_right_of_the_table(window, qapp):
+    """The detail panel is laid out to the right of the overview table."""
+    make_project(window)
+    window.overview.table.selectRow(0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    table = window.overview.table
+    panel = window.overview.panel
+    assert not panel.isHidden()
+    assert panel.geometry().left() >= table.geometry().right() - 2
+    assert panel.geometry().top() < table.geometry().bottom()
+    assert panel.geometry().bottom() > table.geometry().top()
+
+
+def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted description height is saved and restored on restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    make_project(win)
+    win.overview.table.selectRow(0)
+    win.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = win.overview.panel
+    total = panel.splitter.height() - panel.splitter.handleWidth()
+    panel.splitter.setSizes([total - 260, 260])  # same effect as a user drag
+    panel.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("projectPanel/descriptionHeight")))
+    assert abs(saved - panel.splitter.widget(1).height()) <= 2
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    win2.overview.table.selectRow(0)  # opening the panel triggers the restore
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    pane = win2.overview.panel.splitter.widget(1)
+    assert abs(pane.height() - saved) <= 4
+
+
+def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
+    """The close button is a small symbol in the panel's top-right corner."""
+    make_project(window)
+    window.overview.table.selectRow(0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = window.overview.panel
+    button = panel.close_button
+    assert button.text() == "×"
+    geometry = button.geometry()
+    assert geometry.right() >= panel.width() - 20
+    assert geometry.top() <= 20
 
 
 def test_detail_has_no_input_row(window):

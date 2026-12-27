@@ -31,7 +31,9 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
+    QSplitter,
     QStyle,
     QTabBar,
     QTabWidget,
@@ -462,22 +464,33 @@ def make_combo(width: int = 170) -> QComboBox:
     return combo
 
 
+DESCRIPTION_HEIGHT_SETTING_KEY = "projectPanel/descriptionHeight"
+"""QSettings key of the persisted description pane height (panel UI state)."""
+
+
 class ProjectEditorPanel(QWidget):
-    """Editable detail panel below the project table: all project data + actions.
+    """Editable detail panel right of the project table: all data + actions.
 
     Two modes: editing an existing project (``show_project``) and creating a
     new one (``show_new``). The panel is pure presentation and user input;
     the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
-    storage. All texts go through ``tr()`` and follow the active language.
+    storage. The short description is a multi-line text field whose height
+    the user adjusts by dragging the splitter handle; an adjusted height is
+    persisted in QSettings and restored on the next start. All texts go
+    through ``tr()`` and follow the active language.
     """
 
-    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.storage = storage
+        self.settings = settings
         self.creating = True
         """True in create mode, False when editing an existing project."""
         self.project_id: int | None = None
         """The edited project's id in edit mode, None in create mode."""
+        self._pending_description_height = self._saved_description_height()
 
         self.name_label = QLabel()
         self.template_label = QLabel()
@@ -490,28 +503,47 @@ class ProjectEditorPanel(QWidget):
         self.sponsor_input = QLineEdit()
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
-        self.description_input = QLineEdit()
+        self.description_edit = QPlainTextEdit()
         self.error_label = make_error_label()
 
         self.save_button = QPushButton()
         self.delete_button = QPushButton()
-        self.close_button = QPushButton()
         buttons = QHBoxLayout()
         buttons.addWidget(self.save_button)
         buttons.addWidget(self.delete_button)
-        buttons.addWidget(self.close_button)
         buttons.addStretch(1)
 
-        form = QFormLayout()
+        self.close_button = QToolButton()
+        self.close_button.setText("×")
+        self.close_button.setAutoRaise(True)
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
         form.addRow(self.template_label, self.template_combo)
         form.addRow(self.sponsor_label, self.sponsor_input)
         form.addRow(self.manager_label, self.manager_input)
         form.addRow(self.location_label, self.location_input)
-        form.addRow(self.description_label, self.description_input)
+
+        description_widget = QWidget()
+        description_layout = QVBoxLayout(description_widget)
+        description_layout.setContentsMargins(0, 0, 0, 0)
+        description_layout.addWidget(self.description_label)
+        description_layout.addWidget(self.description_edit)
+
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.addWidget(form_widget)
+        self.splitter.addWidget(description_widget)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.splitterMoved.connect(self._on_splitter_moved)
+        self._height_timer = QTimer(self)
+        self._height_timer.setSingleShot(True)
+        self._height_timer.timeout.connect(self._apply_pending_description_height)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
         layout.addLayout(buttons)
 
@@ -529,7 +561,7 @@ class ProjectEditorPanel(QWidget):
         self.name_input.setPlaceholderText(tr("Project name"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
-        self.close_button.setText(tr("Close"))
+        self.close_button.setToolTip(tr("Close"))
 
     def _load_templates(self) -> None:
         """Fill the template picker; the built-in template is the default."""
@@ -557,7 +589,7 @@ class ProjectEditorPanel(QWidget):
             self.sponsor_input,
             self.manager_input,
             self.location_input,
-            self.description_input,
+            self.description_edit,
         ):
             field.clear()
         self._load_templates()
@@ -572,7 +604,7 @@ class ProjectEditorPanel(QWidget):
         self.sponsor_input.setText(project.sponsor)
         self.manager_input.setText(project.project_manager)
         self.location_input.setText(project.location)
-        self.description_input.setText(project.description)
+        self.description_edit.setPlainText(project.description)
         self._load_templates()
         index = self.template_combo.findData(project.cbs_template_id)
         if index >= 0:
@@ -588,18 +620,56 @@ class ProjectEditorPanel(QWidget):
             "sponsor": self.sponsor_input.text(),
             "project_manager": self.manager_input.text(),
             "location": self.location_input.text(),
-            "description": self.description_input.text(),
+            "description": self.description_edit.toPlainText(),
         }
 
     def set_error(self, text: str) -> None:
         """Show a validation message in the panel's error label."""
         self.error_label.setText(text)
 
+    def _saved_description_height(self) -> int | None:
+        """The persisted description pane height, or None when absent/invalid."""
+        raw = self.settings.value(DESCRIPTION_HEIGHT_SETTING_KEY)
+        if raw is None:
+            return None
+        try:
+            height = int(str(raw))
+        except ValueError:
+            return None
+        return height if height > 0 else None
+
+    def _on_splitter_moved(self, pos: int, index: int) -> None:
+        """Persist the description pane height when the user drags the handle."""
+        height = self.splitter.widget(1).height()
+        if height > 0:
+            self.settings.setValue(DESCRIPTION_HEIGHT_SETTING_KEY, height)
+
+    def showEvent(self, event) -> None:
+        """Defer the saved-height restore until the layout has settled."""
+        super().showEvent(event)
+        if self._pending_description_height is not None:
+            self._height_timer.start(0)
+
+    def _apply_pending_description_height(self) -> None:
+        """Apply the saved description height once the layout has settled.
+
+        Runs on a zero timer after the panel's show event: at show time the
+        splitter may still carry stale geometry, and ``setSizes`` only scales
+        proportionally before the splitter has its real size. Does nothing
+        while the panel is not visible; a later show event retries.
+        """
+        if self._pending_description_height is None or not self.isVisible():
+            return
+        height = self._pending_description_height
+        self._pending_description_height = None
+        total = self.splitter.height() - self.splitter.handleWidth()
+        self.splitter.setSizes([max(0, total - height), height])
+
 
 class ProjectListScreen(QWidget):
     """Project overview tab: projects as a table, double-click opens a tab.
 
-    Clicking a row shows the editable detail panel below the table; the
+    Clicking a row shows the editable detail panel right of the table; the
     toolbar actions (Add project, Delete) act on the selected row, and Add
     project opens the panel in create mode.
     """
@@ -621,7 +691,8 @@ class ProjectListScreen(QWidget):
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.table, on_change=self.refresh)
         self.error_label = make_error_label()
-        self.panel = ProjectEditorPanel(self.storage, self)
+        self.panel = ProjectEditorPanel(self.storage, window.settings, self)
+        self.panel.setFixedWidth(320)
         self.panel.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
@@ -630,8 +701,10 @@ class ProjectListScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
         layout.addWidget(self.empty_label)
-        layout.addWidget(self.table)
-        layout.addWidget(self.panel)
+        row = QHBoxLayout()
+        row.addWidget(self.table, 1)
+        row.addWidget(self.panel)
+        layout.addLayout(row)
         layout.addWidget(self.error_label)
 
         self.retranslate()
