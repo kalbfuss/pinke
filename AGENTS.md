@@ -153,12 +153,22 @@ This project uses OpenSpec (spec-driven). Skills are available project-local
 - After implementing a change, sync specs with `openspec-sync-specs` and
   archive with `openspec-archive-change`.
 - Test scope follows the change type: documentation-only changes
-  (AGENTS.md, specs, OpenSpec artifacts) need no test run at all. Code
-  changes get targeted tests for the touched modules while implementing
-  and exactly one full suite run at the end — the suite parallelizes
-  across cores via pytest-xdist (~40 s), which is cheap insurance because
-  storage, i18n, and the storage facade sit under nearly every test. This
-  environment does not support background processes (verified: neither
+  (AGENTS.md, specs, OpenSpec artifacts) need no test run at all.
+- For code changes, run targeted tests after each coherent implementation
+  step, not after every individual file edit. Start with the test modules
+  mirroring the touched source modules. When shared code changes
+  (`storage.py`, `undo.py`, `i18n.py`, or validation used by several
+  layers), also run the directly dependent test modules.
+- Use explicit test node IDs and `-n 0` only when debugging a single
+  test; targeted runs of whole modules stay parallel via pytest-xdist.
+  Do not repeatedly run the full suite while implementing.
+- Before committing a code change, run exactly one full suite
+  (`env -u LD_LIBRARY_PATH .venv/bin/python -m pytest`). This final run is
+  mandatory even when all targeted tests pass, because storage, i18n, and
+  the storage facade sit under nearly every test.
+- Report targeted-test and full-suite results separately in the completion
+  summary.
+- This environment does not support background processes (verified: neither
   the process tool nor nohup survive), so spec sync and archive happen
   before or after the suite run, not during it.
 - Keep OpenSpec artifacts proportional to the change: short proposals,
