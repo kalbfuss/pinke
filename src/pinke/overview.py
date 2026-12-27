@@ -5,12 +5,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
+    QScrollArea,
     QSplitter,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
-from pinke.dialogs import SubprojectDialog
+from pinke.dialogs import PhaseDialog, SubprojectDialog
 from pinke.i18n import tr, trf
 from pinke.models import Folder, Project, manual_order_key
 from pinke.uistyle import apply_title_role, make_error_label
@@ -113,8 +114,20 @@ class ProjectListScreen(QWidget):
         container_layout.addWidget(self.folder_panel)
         self.panel.hide()
         self.folder_panel.hide()
+        # vertical scrollbar when the window is too short for the panel
+        self.panel_scroll = QScrollArea()
+        self.panel_scroll.setWidgetResizable(True)
+        self.panel_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.panel_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.panel_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.panel_scroll.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.panel_scroll.setWidget(self.panel_container)
         self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
-        self.panel_container.hide()
+        self.panel_scroll.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
         self.panel.close_button.clicked.connect(self._close_panels)
@@ -125,20 +138,27 @@ class ProjectListScreen(QWidget):
         self.panel.subprojects_tree.itemDoubleClicked.connect(
             lambda *_args: self._edit_subproject()
         )
+        self.panel.add_phase_button.clicked.connect(self._add_phase)
+        self.panel.edit_phase_button.clicked.connect(self._edit_phase)
+        self.panel.delete_phase_button.clicked.connect(self._delete_phase)
+        # double-clicking a phase row is equivalent to the Edit button
+        self.panel.phases_tree.itemDoubleClicked.connect(
+            lambda *_args: self._edit_phase()
+        )
         self.folder_panel.save_button.clicked.connect(self._save_folder_panel)
         self.folder_panel.delete_button.clicked.connect(self._delete_panel_folder)
         self.folder_panel.close_button.clicked.connect(self._close_panels)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.addWidget(self.tree)
-        self.splitter.addWidget(self.panel_container)
+        self.splitter.addWidget(self.panel_scroll)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
         self.panel_width = PanelWidthController(
             self.splitter,
-            self.panel_container,
+            self.panel_scroll,
             window.settings,
             PANEL_WIDTH_SETTING_KEY,
             DEFAULT_PANEL_WIDTH,
@@ -344,20 +364,20 @@ class ProjectListScreen(QWidget):
                 self.panel.hide()
                 self.folder_panel.show_folder(folder)
                 self.folder_panel.show()
-                self.panel_container.show()
+                self.panel_scroll.show()
         else:
             project = self.storage.get_project(row_id)
             if project is not None:
                 self.folder_panel.hide()
                 self.panel.show_project(project)
                 self.panel.show()
-                self.panel_container.show()
+                self.panel_scroll.show()
 
     def _close_panels(self) -> None:
         """Hide both detail panels and their container."""
         self.panel.hide()
         self.folder_panel.hide()
-        self.panel_container.hide()
+        self.panel_scroll.hide()
 
     def _select_entry(self, kind: str, row_id: int) -> None:
         """Select the entry's row (expanding its ancestors) and show its panel."""
@@ -413,7 +433,7 @@ class ProjectListScreen(QWidget):
         self.folder_panel.hide()
         self.panel.show_new(target)
         self.panel.show()
-        self.panel_container.show()
+        self.panel_scroll.show()
         self.panel.name_input.setFocus()
 
     def add_folder(self) -> None:
@@ -425,7 +445,7 @@ class ProjectListScreen(QWidget):
         self.panel.hide()
         self.folder_panel.show_new(target)
         self.folder_panel.show()
-        self.panel_container.show()
+        self.panel_scroll.show()
         self.folder_panel.name_input.setFocus()
 
     def _add_subproject(self) -> None:
@@ -489,6 +509,65 @@ class ProjectListScreen(QWidget):
         self.error_label.setText("")
         self.panel.refresh_subprojects()
 
+    def _add_phase(self) -> None:
+        """Open the phase dialog for the shown project; create on accept."""
+        if self.panel.project_id is None:
+            self.error_label.setText(tr("select a project first"))
+            return
+        self.error_label.setText("")
+        dialog = PhaseDialog(self.storage, self.panel.project_id, self)
+        if dialog.exec():
+            self.panel.refresh_phases()
+
+    def _edit_phase(self) -> None:
+        """Open the phase dialog in edit mode for the selected row; update on accept."""
+        phase_id = self.panel.selected_phase_id()
+        if phase_id is None or self.panel.project_id is None:
+            self.error_label.setText(tr("select a phase first"))
+            return
+        phase = next(
+            (
+                ph
+                for ph in self.storage.list_phases(self.panel.project_id)
+                if ph.id == phase_id
+            ),
+            None,
+        )
+        if phase is None:
+            self.error_label.setText(tr("select a phase first"))
+            return
+        self.error_label.setText("")
+        dialog = PhaseDialog(self.storage, self.panel.project_id, self, phase=phase)
+        if dialog.exec():
+            self.panel.refresh_phases()
+
+    def _delete_phase(self) -> None:
+        """Delete the selected phase after confirmation; renumber the list."""
+        phase_id = self.panel.selected_phase_id()
+        if phase_id is None or self.panel.project_id is None:
+            self.error_label.setText(tr("select a phase first"))
+            return
+        phase = next(
+            (
+                ph
+                for ph in self.storage.list_phases(self.panel.project_id)
+                if ph.id == phase_id
+            ),
+            None,
+        )
+        if phase is None:
+            self.error_label.setText(tr("select a phase first"))
+            return
+        if not confirm_yes_no(
+            self,
+            tr("Delete phase"),
+            trf('Delete the phase "{label}"?', label=phase.name),
+        ):
+            return
+        self.storage.delete_phase(phase.id)
+        self.error_label.setText("")
+        self.panel.refresh_phases()
+
     def _save_panel(self) -> None:
         """Create or update the project from the panel's fields.
 
@@ -507,6 +586,14 @@ class ProjectListScreen(QWidget):
                 self.panel.set_error(str(exc))
                 return
             self.panel.clear_pending_subproject_order()
+        pending_phase_order = self.panel.pending_phase_order()
+        if pending_phase_order and self.panel.project_id is not None:
+            try:
+                self.storage.reorder_phases(self.panel.project_id, pending_phase_order)
+            except ValidationError as exc:
+                self.panel.set_error(str(exc))
+                return
+            self.panel.clear_pending_phase_order()
         values = self.panel.field_values()
         folder_id = self.panel.selected_folder_id()
         moved = False

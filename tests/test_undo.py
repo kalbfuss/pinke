@@ -260,6 +260,32 @@ def test_subproject_operations_are_recorded_and_undoable(facade, storage):
     assert [(s.name, s.position) for s in subs] == [("Part A", 0)]
 
 
+def test_phase_operations_are_recorded_and_undoable(facade, storage):
+    """Create, update, reorder, and delete of phases are undoable and redoable."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    a = wrapped.create_phase(project.id, "Phase A", "desc")
+    b = wrapped.create_phase(project.id, "Phase B")
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase A", "Phase B"]
+    # update is recorded
+    wrapped.update_phase(a.id, "Phase A edited", "new desc")
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase A edited", "Phase B"]
+    storage.restore(stack.undo(wrapped.snapshot()))
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase A", "Phase B"]
+    storage.restore(stack.redo(wrapped.snapshot()))
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase A edited", "Phase B"]
+    # reorder is recorded
+    wrapped.reorder_phases(project.id, [b.id, a.id])
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase B", "Phase A edited"]
+    storage.restore(stack.undo(wrapped.snapshot()))
+    assert [ph.name for ph in storage.list_phases(project.id)] == ["Phase A edited", "Phase B"]
+    # delete is recorded and renumbers
+    wrapped.delete_phase(b.id)
+    assert [(ph.name, ph.position) for ph in storage.list_phases(project.id)] == [
+        ("Phase A edited", 0)
+    ]
+
+
 def test_set_exchange_rate_is_recorded_and_undoable(facade, storage):
     """Editing a rate is undoable and restores the converted totals."""
     wrapped, stack = facade

@@ -49,6 +49,23 @@ class Subproject:
 
 
 @dataclass
+class Phase:
+    """A project phase of a project, defined by id, position, name, description.
+
+    ``project_id`` references the owning project. ``position`` is the
+    manual order within the project (auto-assigned on create and on
+    reorder/delete); the displayed number is position + 1.
+    """
+
+    project_id: int
+    name: str
+    id: int | None = None
+    description: str = ""
+    position: int | None = None
+    """Manual order within the project, dense 0-based; None sorts last."""
+
+
+@dataclass
 class Folder:
     """A folder grouping projects and further folders in the overview tree.
 

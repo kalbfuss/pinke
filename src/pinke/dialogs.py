@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
-from pinke.models import Currency, PREFIX, Project, Subproject, SUFFIX
+from pinke.models import Currency, Phase, PREFIX, Project, Subproject, SUFFIX
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.ui_helpers import confirm_yes_no, make_line_edit
@@ -322,6 +322,87 @@ class SubprojectDialog(QDialog):
     def accept(self) -> None:
         """Save the subproject, then close; stay open on validation errors."""
         if self.save_subproject() is not None:
+            super().accept()
+
+
+class PhaseDialog(QDialog):
+    """Modal dialog for adding or editing a project phase: name + description.
+
+    Without ``phase`` the dialog creates a new phase of the project; with
+    ``phase`` it edits that phase's name and description (fields prefilled).
+    Accept validates through the storage and keeps the dialog open with an
+    error message on invalid input; exposes the logic as ``save_phase`` so
+    tests can drive it without a modal event loop (like ``SubprojectDialog``).
+    """
+
+    def __init__(
+        self,
+        storage: Storage,
+        project_id: int,
+        parent: QWidget | None = None,
+        phase: Phase | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.project_id = project_id
+        self.phase = phase
+        self.saved_phase: Phase | None = None
+        self.setWindowTitle(tr("Edit phase") if phase else tr("Add phase"))
+        # large enough for a comfortable name and a multi-line description
+        self.setMinimumSize(480, 320)
+
+        self.name_input = make_line_edit(tr("Phase name"))
+        self.description_label = QLabel(tr("Description"))
+        self.description_edit = QPlainTextEdit()
+        self.error_label = make_error_label()
+        if phase is not None:
+            self.name_input.setText(phase.name)
+            self.description_edit.setPlainText(phase.description)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        form = QFormLayout()
+        form.addRow(tr("Name"), self.name_input)
+        form.addRow(self.description_label, self.description_edit)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addWidget(self.buttons)
+
+    def save_phase(self) -> Phase | None:
+        """Validate the fields and store the phase (create or update).
+
+        Returns the saved phase, or None when validation failed (the error
+        message is shown in the dialog's error label).
+        """
+        try:
+            if self.phase is not None:
+                saved = self.storage.update_phase(
+                    self.phase.id,
+                    self.name_input.text(),
+                    self.description_edit.toPlainText(),
+                )
+            else:
+                saved = self.storage.create_phase(
+                    self.project_id,
+                    self.name_input.text(),
+                    self.description_edit.toPlainText(),
+                )
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return None
+        if saved is None:
+            self.error_label.setText(tr("phase does not exist"))
+            return None
+        self.saved_phase = saved
+        self.error_label.setText("")
+        return saved
+
+    def accept(self) -> None:
+        """Save the phase, then close; stay open on validation errors."""
+        if self.save_phase() is not None:
             super().accept()
 
 

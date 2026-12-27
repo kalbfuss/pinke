@@ -31,6 +31,7 @@ from pinke.models import (
     ExchangeRate,
     Folder,
     LineItem,
+    Phase,
     Project,
     Subproject,
     PREFIX,
@@ -105,6 +106,9 @@ class ProjectRow(Base):
     )
     subprojects = relationship(
         "SubprojectRow", cascade="all, delete-orphan", back_populates="project"
+    )
+    phases = relationship(
+        "PhaseRow", cascade="all, delete-orphan", back_populates="project"
     )
     template = relationship("CbsTemplateRow")
 
@@ -208,6 +212,27 @@ class SubprojectRow(Base):
     project = relationship("ProjectRow", back_populates="subprojects")
 
 
+class PhaseRow(Base):
+    """ORM row for the project_phases table: a project phase of a project.
+
+    ``project_id`` references the owning project (deleted with it via the
+    cascade); ``name`` is required, ``description`` optional free text;
+    ``position`` is the manual order within the project (dense 0-based,
+    auto-assigned, backfilled on migration).
+    """
+
+    __versioned__ = {}
+    __tablename__ = "project_phases"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=False, server_default="", default="")
+    position = Column(Integer, nullable=True)
+    project = relationship("ProjectRow", back_populates="phases")
+
+
 class CbsTemplateRow(Base):
     """ORM row for the cbs_templates table."""
 
@@ -247,6 +272,7 @@ DATA_ROW_CLASSES = (
     LineItemRow,
     ExchangeRateRow,
     SubprojectRow,
+    PhaseRow,
     CbsTemplateRow,
     CbsEntryRow,
     FolderRow,
@@ -254,13 +280,13 @@ DATA_ROW_CLASSES = (
 )
 """All versioned data row classes, in snapshot order (read order is irrelevant)."""
 
-DELETE_ORDER = (LineItemRow, ExchangeRateRow, SubprojectRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+DELETE_ORDER = (LineItemRow, ExchangeRateRow, SubprojectRow, PhaseRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
 """Restore deletion order: children before parents so foreign keys hold."""
 
-INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow)
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow)
 """Restore insertion order: parents before children so foreign keys hold."""
 
-UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow, FolderRow, CbsTemplateRow, CbsEntryRow)
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
@@ -283,6 +309,7 @@ class Storage:
         self._backfill_positions()
         self._backfill_item_positions()
         self._backfill_subproject_positions()
+        self._backfill_phase_positions()
         self._seed_currencies()
         self._backfill_project_currencies()
         self._backfill_item_currencies()
@@ -295,6 +322,32 @@ class Storage:
         """
         changed = False
         rows = self._session.execute(select(SubprojectRow)).scalars()
+        groups: dict[int, list] = {}
+        for row in rows:
+            groups.setdefault(row.project_id, []).append(row)
+        for group in groups.values():
+            if all(row.position is not None for row in group):
+                continue
+            next_pos = max(
+                (row.position for row in group if row.position is not None),
+                default=-1,
+            ) + 1
+            for row in sorted(group, key=lambda r: r.id):  # creation order
+                if row.position is None:
+                    row.position = next_pos
+                    next_pos += 1
+                    changed = True
+        if changed:
+            self._session.commit()
+
+    def _backfill_phase_positions(self) -> None:
+        """Assign dense positions to phases that have none, in creation order.
+
+        Runs on every startup but only touches rows with a NULL position, so
+        a user-reordered list keeps its order.
+        """
+        changed = False
+        rows = self._session.execute(select(PhaseRow)).scalars()
         groups: dict[int, list] = {}
         for row in rows:
             groups.setdefault(row.project_id, []).append(row)
@@ -1217,6 +1270,92 @@ class Storage:
     def _to_subproject(self, row: SubprojectRow) -> Subproject:
         """Convert a subproject row to the domain model."""
         return Subproject(
+            id=row.id,
+            project_id=row.project_id,
+            name=row.name,
+            description=row.description or "",
+            position=row.position,
+        )
+
+    # -- project phases --------------------------------------------------
+
+    def create_phase(
+        self, project_id: int, name: str, description: str = ""
+    ) -> Phase:
+        """Create a project phase of the project; the name must be non-empty."""
+        self._require_open()
+        if self._session.get(ProjectRow, project_id) is None:
+            raise ValidationError(tr("project does not exist"))
+        row = PhaseRow(
+            project_id=project_id,
+            name=require_non_empty(name, "phase name"),
+            description=(description or "").strip(),
+            position=self._append_position(PhaseRow, PhaseRow.project_id, project_id),
+        )
+        self._session.add(row)
+        self._session.commit()
+        return self._to_phase(row)
+
+    def update_phase(
+        self, phase_id: int, name: str, description: str = ""
+    ) -> Phase | None:
+        """Update a phase's name and description; the name must be non-empty.
+
+        Returns the updated phase, or None when it does not exist.
+        """
+        self._require_open()
+        row = self._session.get(PhaseRow, phase_id)
+        if row is None:
+            return None
+        row.name = require_non_empty(name, "phase name")
+        row.description = (description or "").strip()
+        self._session.commit()
+        return self._to_phase(row)
+
+    def list_phases(self, project_id: int) -> list[Phase]:
+        """The project's phases in manual order (position, name, id)."""
+        self._require_open()
+        rows = self._session.execute(
+            select(PhaseRow).where(PhaseRow.project_id == project_id)
+        ).scalars()
+        return [self._to_phase(row) for row in sorted(rows, key=manual_order_key)]
+
+    def delete_phase(self, phase_id: int) -> bool:
+        """Delete a phase and renumber the remaining positions densely."""
+        self._require_open()
+        row = self._session.get(PhaseRow, phase_id)
+        if row is None:
+            return False
+        project_id = row.project_id
+        self._session.delete(row)
+        self._session.flush()
+        self._renumber_group(PhaseRow, PhaseRow.project_id, project_id)
+        self._session.commit()
+        return True
+
+    def reorder_phases(self, project_id: int, ordered_ids: list[int]) -> None:
+        """Persist a drag'n'drop order: dense positions in the given id order.
+
+        ``ordered_ids`` must be exactly the project's phase ids.
+        """
+        self._require_open()
+        if self._session.get(ProjectRow, project_id) is None:
+            raise ValidationError(tr("project does not exist"))
+        rows = {
+            row.id: row
+            for row in self._session.execute(
+                select(PhaseRow).where(PhaseRow.project_id == project_id)
+            ).scalars()
+        }
+        if set(ordered_ids) != set(rows) or len(ordered_ids) != len(rows):
+            raise ValidationError(tr("invalid phase order"))
+        for position, phase_id in enumerate(ordered_ids):
+            rows[phase_id].position = position
+        self._session.commit()
+
+    def _to_phase(self, row: PhaseRow) -> Phase:
+        """Convert a phase row to the domain model."""
+        return Phase(
             id=row.id,
             project_id=row.project_id,
             name=row.name,

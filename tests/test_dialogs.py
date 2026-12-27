@@ -267,3 +267,58 @@ def test_subproject_dialog_rejects_empty_name(storage, qapp):
     assert "must not be empty" in dialog.error_label.text()
     assert storage.list_subprojects(project.id) == []
     dialog.deleteLater()
+
+
+def test_phase_dialog_creates_phase_on_accept(storage, qapp):
+    """PhaseDialog saves name + description, appends the position, has a minimum size."""
+    from pinke.dialogs import PhaseDialog
+
+    project = storage.create_project("Demo")
+    dialog = PhaseDialog(storage, project.id)
+    qapp.processEvents()
+    assert dialog.windowTitle() == "Add phase"
+    assert dialog.minimumWidth() >= 480 and dialog.minimumHeight() >= 320
+    dialog.name_input.setText("Phase A")
+    dialog.description_edit.setPlainText("first phase")
+    dialog.accept()
+    assert dialog.result() == 1  # accepted
+    phases = storage.list_phases(project.id)
+    assert [(p.name, p.description, p.position) for p in phases] == [
+        ("Phase A", "first phase", 0)
+    ]
+    assert dialog.saved_phase is not None and dialog.saved_phase.id == phases[0].id
+    dialog.deleteLater()
+
+
+def test_phase_dialog_edit_mode_updates_phase(storage, qapp):
+    """PhaseDialog with a phase prefills the fields and updates on accept."""
+    from pinke.dialogs import PhaseDialog
+
+    project = storage.create_project("Demo")
+    phase = storage.create_phase(project.id, "Phase A", "old text")
+    dialog = PhaseDialog(storage, project.id, phase=phase)
+    assert dialog.windowTitle() == "Edit phase"
+    assert dialog.name_input.text() == "Phase A"
+    assert dialog.description_edit.toPlainText() == "old text"
+    dialog.name_input.setText("Phase A renamed")
+    dialog.accept()
+    assert dialog.result() == 1
+    phases = storage.list_phases(project.id)
+    assert [(p.id, p.name, p.description, p.position) for p in phases] == [
+        (phase.id, "Phase A renamed", "old text", 0)
+    ]
+    dialog.deleteLater()
+
+
+def test_phase_dialog_rejects_empty_name(storage, qapp):
+    """An empty name keeps the dialog open with an error and creates nothing."""
+    from pinke.dialogs import PhaseDialog
+
+    project = storage.create_project("Demo")
+    dialog = PhaseDialog(storage, project.id)
+    dialog.name_input.setText("   ")
+    dialog.accept()
+    assert dialog.result() == 0  # not accepted
+    assert "must not be empty" in dialog.error_label.text()
+    assert storage.list_phases(project.id) == []
+    dialog.deleteLater()

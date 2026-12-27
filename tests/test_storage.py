@@ -287,6 +287,120 @@ def test_subprojects_survive_snapshot_restore(storage):
     assert [(s.name, s.description) for s in subs] == [("Part A", "desc")]
 
 
+def test_create_and_list_phases(storage):
+    """Phases belong to a project and are listed in position order."""
+    p = storage.create_project("Demo")
+    other = storage.create_project("Other")
+    a = storage.create_phase(p.id, "Phase A", "first phase")
+    b = storage.create_phase(p.id, "  Phase B  ")
+    assert a.project_id == p.id
+    assert a.name == "Phase A" and a.description == "first phase"
+    assert b.name == "Phase B" and b.description == ""  # name stripped, default desc
+    assert (a.position, b.position) == (0, 1)  # dense 0-based, appended at the end
+    subs = storage.list_phases(p.id)
+    assert [ph.id for ph in subs] == [a.id, b.id]
+    assert [ph.name for ph in subs] == ["Phase A", "Phase B"]
+    assert storage.list_phases(other.id) == []
+
+
+def test_update_phase(storage):
+    """update_phase changes name/description, keeps id and position."""
+    p = storage.create_project("Demo")
+    a = storage.create_phase(p.id, "Phase A", "old")
+    b = storage.create_phase(p.id, "Phase B")
+    updated = storage.update_phase(a.id, "  Phase A renamed  ", "new text")
+    assert updated is not None
+    assert (updated.id, updated.project_id, updated.position) == (a.id, p.id, 0)
+    assert updated.name == "Phase A renamed" and updated.description == "new text"
+    phases = storage.list_phases(p.id)
+    assert [(ph.name, ph.description, ph.position) for ph in phases] == [
+        ("Phase A renamed", "new text", 0),
+        ("Phase B", "", 1),
+    ]
+    assert storage.update_phase(9999, "x") is None  # unknown id
+    with pytest.raises(ValidationError):
+        storage.update_phase(b.id, "   ")  # empty name
+    assert storage.list_phases(p.id)[1].name == "Phase B"  # failed update changed nothing
+
+
+def test_reorder_phases(storage):
+    """reorder_phases persists a new order with dense positions."""
+    p = storage.create_project("Demo")
+    a = storage.create_phase(p.id, "A")
+    b = storage.create_phase(p.id, "B")
+    c = storage.create_phase(p.id, "C")
+    storage.reorder_phases(p.id, [c.id, a.id, b.id])
+    phases = storage.list_phases(p.id)
+    assert [ph.name for ph in phases] == ["C", "A", "B"]
+    assert [ph.position for ph in phases] == [0, 1, 2]
+    with pytest.raises(ValidationError):
+        storage.reorder_phases(p.id, [a.id, b.id])  # incomplete set
+    with pytest.raises(ValidationError):
+        storage.reorder_phases(p.id, [a.id, b.id, c.id, 9999])  # foreign id
+    with pytest.raises(ValidationError):
+        storage.reorder_phases(9999, [])  # unknown project
+    assert [ph.name for ph in storage.list_phases(p.id)] == ["C", "A", "B"]
+
+
+def test_delete_phase_renumbers(storage):
+    """Deleting a phase removes it and renumbers the rest densely."""
+    p = storage.create_project("Demo")
+    a = storage.create_phase(p.id, "A")
+    b = storage.create_phase(p.id, "B")
+    c = storage.create_phase(p.id, "C")
+    assert storage.delete_phase(b.id) is True
+    phases = storage.list_phases(p.id)
+    assert [(ph.name, ph.position) for ph in phases] == [("A", 0), ("C", 1)]
+    assert storage.delete_phase(9999) is False  # unknown id
+
+
+def test_phase_positions_backfilled_on_reopen(storage):
+    """Rows without a position get dense positions in creation order on startup."""
+    import sqlalchemy as sa
+
+    p = storage.create_project("Demo")
+    a = storage.create_phase(p.id, "A")
+    b = storage.create_phase(p.id, "B")
+    engine = sa.create_engine(f"sqlite:///{storage.path}")
+    with engine.begin() as conn:
+        conn.execute(sa.text("UPDATE project_phases SET position = NULL"))
+    engine.dispose()
+    storage.close()
+    reopened = Storage(storage.path)
+    try:
+        phases = reopened.list_phases(p.id)
+        assert [(ph.name, ph.position) for ph in phases] == [("A", 0), ("B", 1)]
+    finally:
+        reopened.close()
+
+
+def test_create_phase_validation(storage):
+    p = storage.create_project("Demo")
+    with pytest.raises(ValidationError):
+        storage.create_phase(p.id, "   ")  # empty name
+    with pytest.raises(ValidationError):
+        storage.create_phase(9999, "x")  # unknown project
+    assert storage.list_phases(p.id) == []
+
+
+def test_delete_project_deletes_its_phases(storage):
+    p = storage.create_project("Demo")
+    storage.create_phase(p.id, "Phase A")
+    assert len(storage.snapshot()["project_phases"]) == 1
+    storage.delete_project(p.id)
+    assert storage.snapshot()["project_phases"] == {}
+
+
+def test_phases_survive_snapshot_restore(storage):
+    p = storage.create_project("Demo")
+    storage.create_phase(p.id, "Phase A", "desc")
+    snap = storage.snapshot()
+    storage.delete_project(p.id)
+    storage.restore(snap)
+    phases = storage.list_phases(p.id)
+    assert [(ph.name, ph.description) for ph in phases] == [("Phase A", "desc")]
+
+
 def test_delete_line_item(storage):
     p = storage.create_project("Demo")
     item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
@@ -721,6 +835,7 @@ def test_snapshot_captures_all_data_tables(storage):
         "line_items",
         "exchange_rates",
         "subprojects",
+        "project_phases",
         "cbs_templates",
         "cbs_entries",
         "folders",

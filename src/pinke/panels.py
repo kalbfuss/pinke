@@ -155,6 +155,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.project_id: int | None = None
         self._pending_order: list[int] | None = None
         """Subproject ids in the drag'n'drop order, not yet stored."""
+        self._pending_phase_order: list[int] | None = None
+        """Phase ids in the drag'n'drop order, not yet stored."""
         """The edited project's id in edit mode, None in create mode."""
         self.folder_id: int | None = None
         """The target folder in create mode (None = top level)."""
@@ -195,12 +197,15 @@ class ProjectEditorPanel(EditorPanelBase):
         form.addRow(self.location_label, self.location_input)
 
         self.description = DescriptionField(
-            settings, DESCRIPTION_HEIGHT_SETTING_KEY, DEFAULT_DESCRIPTION_HEIGHT, self
+            settings,
+            DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_DESCRIPTION_HEIGHT,
+            self,
+            with_buffer=False,  # no buffer pane; the panel scrolls instead
         )
         # aliases kept for call sites and tests
         self.description_label = self.description.label
         self.description_edit = self.description.edit
-        self.splitter = self.description.splitter
 
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
@@ -224,6 +229,26 @@ class ProjectEditorPanel(EditorPanelBase):
         subproject_buttons.addWidget(self.delete_subproject_button)
         subproject_buttons.addStretch(1)
 
+        self.phases_label = QLabel()
+        self.phases_label.setWordWrap(True)
+        self.phases_tree = ReorderableTree(["Pos.", "Name"], numeric_columns=(0,))
+        # same column behavior as the subprojects tree: Pos. fits its
+        # two-digit content, Name takes the remaining width
+        phases_header = self.phases_tree.header()
+        phases_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        phases_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.phases_tree.setMinimumHeight(60)
+        self.phases_tree.setMaximumHeight(90)
+        self.phases_tree.reordered.connect(self._on_phases_reordered)
+        self.add_phase_button = QPushButton()
+        self.edit_phase_button = QPushButton()
+        self.delete_phase_button = QPushButton()
+        phase_buttons = QHBoxLayout()
+        phase_buttons.addWidget(self.add_phase_button)
+        phase_buttons.addWidget(self.edit_phase_button)
+        phase_buttons.addWidget(self.delete_phase_button)
+        phase_buttons.addStretch(1)
+
         layout = QVBoxLayout(self)
         gap = layout.spacing()  # style default, re-added explicitly below
         layout.setSpacing(0)  # no implicit gaps; spacers mark the wanted ones
@@ -237,6 +262,10 @@ class ProjectEditorPanel(EditorPanelBase):
         layout.addWidget(self.subprojects_label)
         layout.addWidget(self.subprojects_tree)
         layout.addLayout(subproject_buttons)
+        # the phases section sits flush under the subprojects section
+        layout.addWidget(self.phases_label)
+        layout.addWidget(self.phases_tree)
+        layout.addLayout(phase_buttons)
         layout.addSpacing(gap)
         layout.addWidget(self.error_label)
         layout.addSpacing(gap)
@@ -262,6 +291,11 @@ class ProjectEditorPanel(EditorPanelBase):
         self.add_subproject_button.setText(tr("Add"))
         self.edit_subproject_button.setText(tr("Edit"))
         self.delete_subproject_button.setText(tr("Delete"))
+        self.phases_label.setText(tr("Project phases"))
+        retranslate_tree(self.phases_tree)
+        self.add_phase_button.setText(tr("Add"))
+        self.edit_phase_button.setText(tr("Edit"))
+        self.delete_phase_button.setText(tr("Delete"))
         self.name_input.setPlaceholderText(tr("Project name"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
@@ -344,6 +378,7 @@ class ProjectEditorPanel(EditorPanelBase):
             self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(False)
         self._set_subprojects_visible(False)
+        self._set_phases_visible(False)
         self.set_error("")
 
     def show_project(self, project: Project) -> None:
@@ -369,6 +404,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.delete_button.setVisible(True)
         self._set_subprojects_visible(True)
         self.refresh_subprojects()
+        self._set_phases_visible(True)
+        self.refresh_phases()
         self.set_error("")
 
     def _set_subprojects_visible(self, visible: bool) -> None:
@@ -428,6 +465,63 @@ class ProjectEditorPanel(EditorPanelBase):
             row.setData(0, Qt.ItemDataRole.UserRole, ("subproject", subproject.id))
             self.subprojects_tree.addTopLevelItem(row)
 
+    def _set_phases_visible(self, visible: bool) -> None:
+        """Show or hide the whole phases section (label, tree, buttons)."""
+        self.phases_label.setVisible(visible)
+        self.phases_tree.setVisible(visible)
+        self.add_phase_button.setVisible(visible)
+        self.edit_phase_button.setVisible(visible)
+        self.delete_phase_button.setVisible(visible)
+        if not visible:
+            self.phases_tree.clear()
+            self._pending_phase_order = None
+
+    def _on_phases_reordered(self) -> None:
+        """Mark the dragged order as pending and renumber the visible rows.
+
+        The stored positions change only on Save, but the list's numbers
+        follow the dragged order immediately.
+        """
+        tree = self.phases_tree
+        self._pending_phase_order = []
+        for index in range(tree.topLevelItemCount()):
+            item = tree.topLevelItem(index)
+            item.setText(0, f"{index + 1:02d}")
+            self._pending_phase_order.append(item.data(0, Qt.ItemDataRole.UserRole)[1])
+
+    def pending_phase_order(self) -> list[int] | None:
+        """The dragged phase order, or None when nothing was moved."""
+        return self._pending_phase_order
+
+    def clear_pending_phase_order(self) -> None:
+        """Drop the pending order after it was stored."""
+        self._pending_phase_order = None
+
+    def selected_phase_id(self) -> int | None:
+        """The id of the selected phase row, or None."""
+        item = self.phases_tree.currentItem()
+        if item is None:
+            return None
+        return item.data(0, Qt.ItemDataRole.UserRole)[1]
+
+    def refresh_phases(self) -> None:
+        """Rebuild the phases tree from storage (numbered by position)."""
+        self.phases_tree.clear()
+        self._pending_phase_order = None
+        if self.project_id is None:
+            return
+        for phase in self.storage.list_phases(self.project_id):
+            row = QTreeWidgetItem()
+            number = (
+                f"{phase.position + 1:02d}"
+                if phase.position is not None
+                else ""
+            )
+            row.setText(0, number)
+            row.setText(1, phase.name)
+            row.setData(0, Qt.ItemDataRole.UserRole, ("phase", phase.id))
+            self.phases_tree.addTopLevelItem(row)
+
     def field_values(self) -> dict[str, object]:
         """The current field values, matching the storage method signatures."""
         return {
@@ -478,11 +572,11 @@ class FolderEditorPanel(EditorPanelBase):
             FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
             DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
             self,
+            with_buffer=False,  # no buffer pane; the panel scrolls instead
         )
         # aliases kept for call sites and tests
         self.description_label = self.description.label
         self.description_edit = self.description.edit
-        self.splitter = self.description.splitter
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)

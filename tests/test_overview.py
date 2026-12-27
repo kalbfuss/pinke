@@ -29,7 +29,6 @@ from ui_helpers import (
     tree_headers,
     select_tree_row,
     make_project,
-    drag_handle,
     open_project_tab,
     fake_dialog_exec,
     make_folder,
@@ -281,7 +280,7 @@ def test_detail_panel_sits_right_of_the_tree(window, qapp):
     for _ in range(3):
         qapp.processEvents()
     tree = window.overview.tree
-    container = window.overview.panel_container
+    container = window.overview.panel_scroll  # the splitter's panel-side child
     assert not container.isHidden()
     assert container.geometry().left() >= tree.geometry().right() - 2
     assert container.geometry().top() < tree.geometry().bottom()
@@ -289,9 +288,16 @@ def test_detail_panel_sits_right_of_the_tree(window, qapp):
 
 
 @pytest.mark.slow
-def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
-    """A user-adjusted description height is saved and restored on restart."""
+def test_description_height_applied_from_settings(tmp_path, qtbot, qapp):
+    """The description field has no buffer pane; its edit height is the saved one.
+
+    Without a saved value the default height is used. The height survives a
+    restart because it is read from the settings when the panel is built.
+    """
+    from pinke.ui_helpers import DEFAULT_DESCRIPTION_HEIGHT
+
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue("projectPanel/descriptionHeight", 260)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
@@ -300,55 +306,55 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     for _ in range(3):
         qapp.processEvents()
     panel = win.overview.panel
-    total = panel.splitter.height() - panel.splitter.handleWidth()
-    panel.splitter.setSizes([260, total - 260])  # same effect as a user drag
-    panel.splitter.splitterMoved.emit(0, 1)
-    saved = int(str(settings.value("projectPanel/descriptionHeight")))
-    assert abs(saved - panel.splitter.widget(0).height()) <= 2
+    assert panel.description.splitter is None  # buffer pane removed
+    assert panel.description_edit.height() == 260
     win2 = restart_window(win, qtbot)
-    select_tree_row(win2.overview.tree, 0)  # opening the panel triggers the restore
+    select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    pane = win2.overview.panel.splitter.widget(0)
-    assert abs(pane.height() - saved) <= 4
+    assert win2.overview.panel.description_edit.height() == 260  # restored
 
-
-def test_description_height_draggable_with_mouse(window, qapp):
-    """Dragging the handle at the field's bottom edge resizes it both ways.
-
-    Regression test: previously the form pane sat inside the splitter at its
-    minimum height, so the handle could not move gradually and dragging past
-    the minimum collapsed the whole form. Now the form is fixed above the
-    splitter and an empty buffer pane sits below the field.
-    """
-    make_project(window)
-    select_tree_row(window.overview.tree, 0)
-    window.resize(1400, 1000)  # room for the buffer pane in both directions
-    window.show()
+    # no saved value -> default height
+    settings2 = QSettings(str(tmp_path / "settings2.ini"), QSettings.IniFormat)
+    win3 = MainWindow(str(seeded_db_copy(tmp_path, "app2.db")), settings=settings2)
+    qtbot.addWidget(win3)
+    make_project(win3)
+    select_tree_row(win3.overview.tree, 0)
+    win3.show()
     for _ in range(3):
         qapp.processEvents()
-    panel = window.overview.panel
-    splitter = panel.splitter
-    field = splitter.widget(0)
-    handle = splitter.handle(1)
+    assert win3.overview.panel.description_edit.height() == DEFAULT_DESCRIPTION_HEIGHT
 
-    before = field.height()
-    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
-    grown = field.height()
-    assert grown > before + 30
-    assert panel.name_input.isVisible()  # the form is untouched by the drag
 
-    drag_handle(qapp, handle, -60)  # up: the field shrinks again
-    assert abs(field.height() - before) <= 20
+def test_overview_panel_vertical_scrollbar_only_when_window_too_short(window, qapp):
+    """The detail panel scrolls vertically when the window height is insufficient.
 
-    drag_handle(qapp, handle, -2000)  # extreme up: stop at the minimum
-    assert 0 < field.height() < before
-    assert panel.name_input.isVisible()  # nothing collapses to 0
-
-    drag_handle(qapp, handle, 2000)  # extreme down: the buffer gives way
-    assert field.height() > before
-    assert panel.name_input.isVisible()
+    The description field no longer has a buffer pane that shrinks; instead
+    the panel container gets a vertical scrollbar as needed.
+    """
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A")
+    window.storage.create_phase(project.id, "Phase A")
+    select_tree_row(window.overview.tree, 0)
+    window.show()
+    scroll = window.overview.panel_scroll
+    bar = scroll.verticalScrollBar()
+    # tall window: everything fits, no scrollbar
+    window.resize(1400, 1400)
+    for _ in range(3):
+        qapp.processEvents()
+    assert bar.maximum() == 0
+    # short window: content taller than the viewport -> vertical scrollbar
+    window.resize(1400, 400)
+    for _ in range(3):
+        qapp.processEvents()
+    assert bar.maximum() > 0
+    assert bar.isVisible()
+    # the description field keeps its fixed height instead of collapsing
+    assert window.overview.panel.description_edit.height() > 0
+    # horizontal scrollbar stays off
+    assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
 
 def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
@@ -374,7 +380,7 @@ def test_panel_opens_at_default_width(window, qapp):
     window.show()
     for _ in range(3):
         qapp.processEvents()
-    assert abs(window.overview.panel.width() - 320) <= 8
+    assert abs(window.overview.panel_scroll.width() - 320) <= 8
 
 
 def test_panel_width_minimum_is_kept(window, qapp):
@@ -389,7 +395,7 @@ def test_panel_width_minimum_is_kept(window, qapp):
     screen.splitter.setSizes([total - 100, 100])
     for _ in range(2):
         qapp.processEvents()
-    assert screen.panel.width() >= 240
+    assert screen.panel_scroll.width() >= 240
 
 
 @pytest.mark.slow
@@ -408,13 +414,13 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     screen.splitter.setSizes([total - 420, 420])  # same effect as a user drag
     screen.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("projectPanel/width")))
-    assert abs(saved - screen.panel.width()) <= 2
+    assert abs(saved - screen.panel_scroll.width()) <= 2
     win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    assert abs(win2.overview.panel.width() - saved) <= 8
+    assert abs(win2.overview.panel_scroll.width() - saved) <= 8
 
 
 def test_overview_sort_by_header_click(window):
@@ -979,9 +985,10 @@ def test_folder_panel_texts_follow_the_active_language(window):
 
 
 @pytest.mark.slow
-def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
-    """A user-adjusted folder description height is saved and restored."""
+def test_folder_description_height_applied_from_settings(tmp_path, qtbot, qapp):
+    """The folder panel's description field has no buffer; saved height is applied."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue("folderPanel/descriptionHeight", 200)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     folder = make_folder(win, "Folder")
@@ -990,40 +997,8 @@ def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qap
     for _ in range(3):
         qapp.processEvents()
     panel = win.overview.folder_panel
-    total = panel.splitter.height() - panel.splitter.handleWidth()
-    panel.splitter.setSizes([200, total - 200])  # same effect as a user drag
-    panel.splitter.splitterMoved.emit(0, 1)
-    saved = int(str(settings.value("folderPanel/descriptionHeight")))
-    assert abs(saved - panel.splitter.widget(0).height()) <= 2
-    win2 = restart_window(win, qtbot)
-    select_entry(win2, "folder", folder.id)  # opening the panel triggers the restore
-    win2.show()
-    for _ in range(3):
-        qapp.processEvents()
-    pane = win2.overview.folder_panel.splitter.widget(0)
-    assert abs(pane.height() - saved) <= 4
-
-
-def test_folder_description_height_draggable_with_mouse(window, qapp):
-    """Dragging the folder panel's splitter handle resizes the field both ways."""
-    folder = make_folder(window, "Folder")
-    select_entry(window, "folder", folder.id)
-    window.resize(1400, 1000)  # room for the buffer pane in both directions
-    window.show()
-    for _ in range(3):
-        qapp.processEvents()
-    panel = window.overview.folder_panel
-    splitter = panel.splitter
-    field = splitter.widget(0)
-    handle = splitter.handle(1)
-
-    before = field.height()
-    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
-    assert field.height() > before + 30
-    assert panel.name_input.isVisible()  # the form is untouched by the drag
-
-    drag_handle(qapp, handle, -60)  # up: the field shrinks again
-    assert abs(field.height() - before) <= 20
+    assert panel.description.splitter is None  # buffer pane removed
+    assert panel.description_edit.height() == 200
 
 
 def test_drop_reorders_folders_within_group(window):
@@ -1816,6 +1791,11 @@ def test_overview_subprojects_section_flush_under_short_description(window):
     assert layout.indexOf(panel.subprojects_tree) == desc + 2  # flush below the label
     buttons_item = layout.itemAt(desc + 3)  # Add/Edit/Delete row follows the tree directly
     assert buttons_item is not None and buttons_item.layout() is not None
+    # the phases section follows the subprojects button row flush as well
+    assert layout.indexOf(panel.phases_label) == desc + 4
+    assert layout.indexOf(panel.phases_tree) == desc + 5
+    phase_buttons = layout.itemAt(desc + 6)
+    assert phase_buttons is not None and phase_buttons.layout() is not None
     # gaps are kept elsewhere: a spacer item sits between the form and the description
     spacer = layout.itemAt(desc - 1)
     assert spacer is not None and spacer.widget() is None and spacer.layout() is None
@@ -1894,6 +1874,158 @@ def test_overview_edit_subproject_without_selection_shows_error(window):
     panel.subprojects_tree.setCurrentItem(None)
     panel.edit_subproject_button.click()
     assert window.overview.error_label.text() == "select a subproject first"
+
+
+def test_overview_project_panel_lists_phases(window):
+    """Selecting a project lists its phases (Pos. + Name) with Add/Edit/Delete buttons."""
+    project = make_project(window)
+    window.storage.create_phase(project.id, "Phase A", "d1")
+    window.storage.create_phase(project.id, "Phase B")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    assert panel.phases_label.text() == "Project phases"
+    assert tree_headers(panel.phases_tree) == ["Pos.", "Name"]
+    assert panel.add_phase_button.text() == "Add"
+    assert panel.edit_phase_button.text() == "Edit"
+    assert panel.delete_phase_button.text() == "Delete"
+    rows = tree_items(panel.phases_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Phase A"), ("02", "Phase B")]
+
+
+def test_overview_add_phase_via_dialog(window, monkeypatch):
+    """The phases section's Add button opens a dialog; accept creates the phase."""
+    from pinke.dialogs import PhaseDialog
+
+    project = make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Add phase"
+        dialog.name_input.setText("Phase A")
+        dialog.description_edit.setPlainText("first phase")
+
+    fake_dialog_exec(monkeypatch, PhaseDialog, fill)
+    panel.add_phase_button.click()
+    phases = window.storage.list_phases(project.id)
+    assert [(p.name, p.description, p.position) for p in phases] == [
+        ("Phase A", "first phase", 0)
+    ]
+    rows = tree_items(panel.phases_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Phase A")]
+    assert rows[0].data(0, Qt.ItemDataRole.UserRole) == ("phase", phases[0].id)
+
+
+def test_overview_edit_phase_via_button_and_double_click(window, monkeypatch):
+    """Edit button and row double-click both open the prefilled dialog; accept updates."""
+    from pinke.dialogs import PhaseDialog
+
+    project = make_project(window)
+    first = window.storage.create_phase(project.id, "Phase A", "old text")
+    window.storage.create_phase(project.id, "Phase B")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    panel.phases_tree.setCurrentItem(tree_items(panel.phases_tree)[0])
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Edit phase"
+        assert dialog.name_input.text() == "Phase A"  # prefilled
+        assert dialog.description_edit.toPlainText() == "old text"  # prefilled
+        dialog.name_input.setText("Phase A renamed")
+
+    fake_dialog_exec(monkeypatch, PhaseDialog, fill)
+    panel.edit_phase_button.click()
+    phases = window.storage.list_phases(project.id)
+    assert [(p.name, p.description, p.position) for p in phases] == [
+        ("Phase A renamed", "old text", 0),
+        ("Phase B", "", 1),
+    ]
+    assert phases[0].id == first.id  # editing keeps the id and position
+    assert [r.text(1) for r in tree_items(panel.phases_tree)] == ["Phase A renamed", "Phase B"]
+
+    # double-clicking the second row is equivalent to clicking Edit
+    def fill2(dialog):
+        assert dialog.windowTitle() == "Edit phase"
+        assert dialog.name_input.text() == "Phase B"
+        dialog.name_input.setText("Phase B edited")
+
+    fake_dialog_exec(monkeypatch, PhaseDialog, fill2)
+    row = tree_items(panel.phases_tree)[1]
+    panel.phases_tree.setCurrentItem(row)  # a real click selects the row first
+    panel.phases_tree.itemDoubleClicked.emit(row, 1)
+    assert [p.name for p in window.storage.list_phases(project.id)] == [
+        "Phase A renamed",
+        "Phase B edited",
+    ]
+
+
+def test_overview_delete_phase_button(window, monkeypatch):
+    """The phases Delete button removes the selected phase after confirmation; renumbers."""
+    from PySide6.QtWidgets import QMessageBox
+
+    _confirm_subproject_deletion(monkeypatch, QMessageBox.Yes)  # same confirm patch
+    project = make_project(window)
+    a = window.storage.create_phase(project.id, "Phase A")
+    window.storage.create_phase(project.id, "Phase B")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    panel.phases_tree.setCurrentItem(tree_items(panel.phases_tree)[0])
+    panel.delete_phase_button.click()
+    phases = window.storage.list_phases(project.id)
+    assert [(p.name, p.position) for p in phases] == [("Phase B", 0)]
+    assert a.id not in [p.id for p in phases]
+    assert [(r.text(0), r.text(1)) for r in tree_items(panel.phases_tree)] == [("01", "Phase B")]
+    # cancelling the confirmation keeps the phase
+    _confirm_subproject_deletion(monkeypatch, QMessageBox.Cancel)
+    panel.phases_tree.setCurrentItem(tree_items(panel.phases_tree)[0])
+    panel.delete_phase_button.click()
+    assert len(window.storage.list_phases(project.id)) == 1
+
+
+def test_overview_phase_drag_reorder_renumbers_and_saved_first_on_save(window):
+    """A phase drag renumbers the list immediately; Save stores the order first."""
+    project = make_project(window)
+    window.storage.create_phase(project.id, "Phase A")
+    window.storage.create_phase(project.id, "Phase B")
+    window.storage.create_phase(project.id, "Phase C")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    tree = panel.phases_tree
+    assert [r.text(1) for r in tree_items(tree)] == ["Phase A", "Phase B", "Phase C"]
+
+    # simulate a drag of "Phase A" to the end
+    item = tree.takeTopLevelItem(0)
+    tree.insertTopLevelItem(2, item)
+    tree.setCurrentItem(item)
+    tree.reordered.emit()  # what ReorderableTree emits after a completed move
+    assert [r.text(1) for r in tree_items(tree)] == ["Phase B", "Phase C", "Phase A"]
+    assert [r.text(0) for r in tree_items(tree)] == ["01", "02", "03"]  # renumbered at once
+    assert panel.pending_phase_order() is not None
+    # not stored yet
+    assert [p.name for p in window.storage.list_phases(project.id)] == [
+        "Phase A", "Phase B", "Phase C",
+    ]
+
+    panel.save_button.click()  # Save stores the phase order first, then the project
+    assert [(p.name, p.position) for p in window.storage.list_phases(project.id)] == [
+        ("Phase B", 0),
+        ("Phase C", 1),
+        ("Phase A", 2),
+    ]
+    assert panel.pending_phase_order() is None
+
+
+def test_overview_phases_hidden_in_create_mode(window):
+    """The project panel in create mode (Add project) shows no phases section."""
+    make_project(window)
+    trigger_action(window, "Add project")
+    panel = window.overview.panel
+    assert panel.creating
+    assert panel.phases_tree.isHidden()
+    assert panel.phases_label.isHidden()
+    assert panel.add_phase_button.isHidden()
+    assert panel.edit_phase_button.isHidden()
+    assert panel.delete_phase_button.isHidden()
 
 
 def test_overview_delete_subproject_button(window, monkeypatch):
@@ -2071,8 +2203,15 @@ def test_subproject_ui_labels_follow_the_active_language(window):
         assert panel.add_subproject_button.text() == "Hinzufügen"
         assert panel.edit_subproject_button.text() == "Bearbeiten"
         assert panel.delete_subproject_button.text() == "Löschen"
+        assert panel.phases_label.text() == "Projektphasen"
+        assert tree_headers(panel.phases_tree) == ["Pos.", "Name"]
+        assert panel.add_phase_button.text() == "Hinzufügen"
+        assert panel.edit_phase_button.text() == "Bearbeiten"
+        assert panel.delete_phase_button.text() == "Löschen"
         # no selection -> German error
         panel.delete_subproject_button.click()
         assert window.overview.error_label.text() == "Zuerst ein Unterprojekt auswählen"
+        panel.delete_phase_button.click()
+        assert window.overview.error_label.text() == "Zuerst eine Phase auswählen"
     finally:
         set_language("en")

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 22:12+0000\n"
+"POT-Creation-Date: 2026-12-27 22:47+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -22,11 +22,11 @@ msgstr ""
 msgid "Actions"
 msgstr "Aktionen"
 
-#: src/pinke/app.py:160 src/pinke/app.py:317 src/pinke/overview.py:161
+#: src/pinke/app.py:160 src/pinke/app.py:317 src/pinke/overview.py:168
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:303 src/pinke/dialogs.py:452
+#: src/pinke/app.py:303 src/pinke/dialogs.py:533
 msgid "Language"
 msgstr "Sprache"
 
@@ -88,8 +88,8 @@ msgid "New folder"
 msgstr "Neuer Ordner"
 
 #: src/pinke/app.py:506 src/pinke/app.py:531 src/pinke/app.py:554
-#: src/pinke/app.py:564 src/pinke/panels.py:256 src/pinke/panels.py:259
-#: src/pinke/panels.py:494 src/pinke/panels.py:858
+#: src/pinke/app.py:564 src/pinke/panels.py:290 src/pinke/panels.py:295
+#: src/pinke/panels.py:298 src/pinke/panels.py:593 src/pinke/panels.py:957
 msgid "Delete"
 msgstr "Löschen"
 
@@ -125,7 +125,7 @@ msgstr "Bis Ebene aufklappen…"
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:544 src/pinke/dialogs.py:527
+#: src/pinke/app.py:544 src/pinke/dialogs.py:608
 msgid "Exchange rates"
 msgstr "Wechselkurse"
 
@@ -141,12 +141,12 @@ msgstr "Umbenennen"
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/pinke/app.py:558 src/pinke/panels.py:254
+#: src/pinke/app.py:558 src/pinke/panels.py:288 src/pinke/panels.py:293
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: src/pinke/app.py:559 src/pinke/panels.py:258 src/pinke/panels.py:493
-#: src/pinke/panels.py:857
+#: src/pinke/app.py:559 src/pinke/panels.py:297 src/pinke/panels.py:592
+#: src/pinke/panels.py:956
 msgid "Save"
 msgstr "Speichern"
 
@@ -198,8 +198,8 @@ msgstr "Zuerst eine Vorlage auswählen"
 msgid "Code"
 msgstr "Code"
 
-#: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:274 src/pinke/i18n.py:197
-#: src/pinke/panels.py:850
+#: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:274
+#: src/pinke/dialogs.py:355 src/pinke/i18n.py:198 src/pinke/panels.py:949
 msgid "Description"
 msgstr "Beschreibung"
 
@@ -219,11 +219,11 @@ msgstr "Vor dem Betrag"
 msgid "After the amount"
 msgstr "Nach dem Betrag"
 
-#: src/pinke/dialogs.py:185 src/pinke/dialogs.py:346
+#: src/pinke/dialogs.py:185 src/pinke/dialogs.py:427
 msgid "Edit currency"
 msgstr "Währung bearbeiten"
 
-#: src/pinke/dialogs.py:185 src/pinke/dialogs.py:345
+#: src/pinke/dialogs.py:185 src/pinke/dialogs.py:426
 msgid "Add currency"
 msgstr "Währung hinzufügen"
 
@@ -247,7 +247,8 @@ msgstr "Unterprojekt hinzufügen"
 msgid "Subproject name"
 msgstr "Name des Unterprojekts"
 
-#: src/pinke/dialogs.py:286 src/pinke/panels.py:244 src/pinke/panels.py:490
+#: src/pinke/dialogs.py:286 src/pinke/dialogs.py:367 src/pinke/panels.py:278
+#: src/pinke/panels.py:589
 msgid "Name"
 msgstr "Name"
 
@@ -255,36 +256,52 @@ msgstr "Name"
 msgid "subproject does not exist"
 msgstr "Unterprojekt existiert nicht"
 
-#: src/pinke/dialogs.py:347 src/pinke/dialogs.py:408
+#: src/pinke/dialogs.py:350
+msgid "Edit phase"
+msgstr "Phase bearbeiten"
+
+#: src/pinke/dialogs.py:350
+msgid "Add phase"
+msgstr "Phase hinzufügen"
+
+#: src/pinke/dialogs.py:354
+msgid "Phase name"
+msgstr "Phasenname"
+
+#: src/pinke/dialogs.py:397
+msgid "phase does not exist"
+msgstr "Phase existiert nicht"
+
+#: src/pinke/dialogs.py:428 src/pinke/dialogs.py:489
 msgid "Delete currency"
 msgstr "Währung löschen"
 
-#: src/pinke/dialogs.py:394 src/pinke/dialogs.py:404
+#: src/pinke/dialogs.py:475 src/pinke/dialogs.py:485
 msgid "select a currency first"
 msgstr "Zuerst eine Währung auswählen"
 
-#: src/pinke/dialogs.py:409
+#: src/pinke/dialogs.py:490
 #, python-brace-format
 msgid "Delete currency \"{code}\"?"
 msgstr "Währung \"{code}\" löschen?"
 
-#: src/pinke/dialogs.py:437
+#: src/pinke/dialogs.py:518
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/pinke/dialogs.py:453
+#: src/pinke/dialogs.py:534
 msgid "Maximum undo steps"
 msgstr "Maximale Undo-Schritte"
 
-#: src/pinke/dialogs.py:458
+#: src/pinke/dialogs.py:539
 msgid "General"
 msgstr "Allgemein"
 
-#: src/pinke/dialogs.py:459
+#: src/pinke/dialogs.py:540
 msgid "Currencies"
 msgstr "Währungen"
 
-#: src/pinke/dialogs.py:574
+#: src/pinke/dialogs.py:655
 #, python-brace-format
 msgid "Buy/sell price of 1 unit of each currency in {currency}"
 msgstr "Kauf-/Verkaufspreis von 1 Einheit jeder Währung in {currency}"
@@ -310,127 +327,146 @@ msgid "subproject name"
 msgstr "Unterprojektname"
 
 #: src/pinke/i18n.py:187
+msgid "phase name"
+msgstr "Phasenname"
+
+#: src/pinke/i18n.py:188
 msgid "quantity"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:188
+#: src/pinke/i18n.py:189
 msgid "unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:189
+#: src/pinke/i18n.py:190
 msgid "Project"
 msgstr "Projekt"
 
-#: src/pinke/i18n.py:190 src/pinke/panels.py:855
+#: src/pinke/i18n.py:191 src/pinke/panels.py:954
 msgid "Total"
 msgstr "Gesamt"
 
-#: src/pinke/i18n.py:191
+#: src/pinke/i18n.py:192
 msgid "Template"
 msgstr "Vorlage"
 
-#: src/pinke/i18n.py:192
+#: src/pinke/i18n.py:193
 msgid "Kind"
 msgstr "Art"
 
-#: src/pinke/i18n.py:194
+#: src/pinke/i18n.py:195
 msgid "Pos."
 msgstr "Pos."
 
-#: src/pinke/i18n.py:196 src/pinke/panels.py:849
+#: src/pinke/i18n.py:197 src/pinke/panels.py:948
 msgid "CBS code"
 msgstr "CBS-Code"
 
-#: src/pinke/i18n.py:198 src/pinke/panels.py:851
+#: src/pinke/i18n.py:199 src/pinke/panels.py:950
 msgid "Qty"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:199 src/pinke/panels.py:852
+#: src/pinke/i18n.py:200 src/pinke/panels.py:951
 msgid "Unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:200 src/pinke/panels.py:247 src/pinke/panels.py:853
+#: src/pinke/i18n.py:201 src/pinke/panels.py:281 src/pinke/panels.py:952
 msgid "Currency"
 msgstr "Währung"
 
-#: src/pinke/i18n.py:201 src/pinke/panels.py:854
+#: src/pinke/i18n.py:202 src/pinke/panels.py:953
 msgid "Total in local currency"
 msgstr "Gesamt in lokaler Währung"
 
-#: src/pinke/i18n.py:202
+#: src/pinke/i18n.py:203
 msgid "buy price"
 msgstr "Kaufpreis"
 
-#: src/pinke/i18n.py:203
+#: src/pinke/i18n.py:204
 msgid "sell price"
 msgstr "Verkaufspreis"
 
-#: src/pinke/i18n.py:205
+#: src/pinke/i18n.py:206
 msgid "Buy price"
 msgstr "Kaufpreis"
 
-#: src/pinke/i18n.py:206
+#: src/pinke/i18n.py:207
 msgid "Sell price"
 msgstr "Verkaufspreis"
 
-#: src/pinke/i18n.py:208
+#: src/pinke/i18n.py:209
 #, python-brace-format
 msgid "template name {name!r} already exists"
 msgstr "Der Vorlagenname {name!r} existiert bereits"
 
-#: src/pinke/i18n.py:209
+#: src/pinke/i18n.py:210
 #, python-brace-format
 msgid "code {code!r} already exists in this template"
 msgstr "Der Code {code!r} existiert bereits in dieser Vorlage"
 
-#: src/pinke/overview.py:162
+#: src/pinke/overview.py:169
 msgid "No projects yet"
 msgstr "Noch keine Projekte vorhanden"
 
-#: src/pinke/overview.py:434
+#: src/pinke/overview.py:441 src/pinke/overview.py:502
 msgid "select a project first"
 msgstr "Zuerst ein Projekt auswählen"
 
-#: src/pinke/overview.py:445 src/pinke/overview.py:456
-#: src/pinke/overview.py:469 src/pinke/overview.py:480
+#: src/pinke/overview.py:452 src/pinke/overview.py:463
+#: src/pinke/overview.py:476 src/pinke/overview.py:487
 msgid "select a subproject first"
 msgstr "Zuerst ein Unterprojekt auswählen"
 
-#: src/pinke/overview.py:484
+#: src/pinke/overview.py:491
 msgid "Delete subproject"
 msgstr "Unterprojekt löschen"
 
-#: src/pinke/overview.py:485
+#: src/pinke/overview.py:492
 #, python-brace-format
 msgid "Delete the subproject \"{label}\"?"
 msgstr "Unterprojekt „{label}“ wirklich löschen?"
 
-#: src/pinke/overview.py:527 src/pinke/overview.py:678
-#: src/pinke/overview.py:705 src/pinke/storage.py:1045
-#: src/pinke/storage.py:1144 src/pinke/storage.py:1204
-#: src/pinke/storage.py:1320 src/pinke/storage.py:1339
+#: src/pinke/overview.py:513 src/pinke/overview.py:524
+#: src/pinke/overview.py:535 src/pinke/overview.py:546
+msgid "select a phase first"
+msgstr "Zuerst eine Phase auswählen"
+
+#: src/pinke/overview.py:550
+msgid "Delete phase"
+msgstr "Phase löschen"
+
+#: src/pinke/overview.py:551
+#, python-brace-format
+msgid "Delete the phase \"{label}\"?"
+msgstr "Phase „{label}\" wirklich löschen?"
+
+#: src/pinke/overview.py:601 src/pinke/overview.py:752
+#: src/pinke/overview.py:779 src/pinke/storage.py:1098
+#: src/pinke/storage.py:1197 src/pinke/storage.py:1257
+#: src/pinke/storage.py:1288 src/pinke/storage.py:1343
+#: src/pinke/storage.py:1459 src/pinke/storage.py:1478
 msgid "project does not exist"
 msgstr "Das Projekt existiert nicht"
 
-#: src/pinke/overview.py:552 src/pinke/overview.py:676
-#: src/pinke/overview.py:699 src/pinke/storage.py:929
+#: src/pinke/overview.py:626 src/pinke/overview.py:750
+#: src/pinke/overview.py:773 src/pinke/storage.py:982
 msgid "folder does not exist"
 msgstr "Der Ordner existiert nicht"
 
-#: src/pinke/overview.py:581
+#: src/pinke/overview.py:655
 msgid "Delete project"
 msgstr "Projekt löschen"
 
-#: src/pinke/overview.py:582
+#: src/pinke/overview.py:656
 #, python-brace-format
 msgid "Delete \"{name}\" and all its line items?"
 msgstr "„{name}“ und alle seine Positionen löschen?"
 
-#: src/pinke/overview.py:600
+#: src/pinke/overview.py:674
 msgid "Delete folder"
 msgstr "Ordner löschen"
 
-#: src/pinke/overview.py:602
+#: src/pinke/overview.py:676
 #, python-brace-format
 msgid ""
 "Delete \"{name}\" and all its subfolders? The projects inside move to the"
@@ -439,65 +475,69 @@ msgstr ""
 "„{name}“ und alle seine Unterordner löschen? Die enthaltenen Projekte "
 "werden in den übergeordneten Ordner verschoben."
 
-#: src/pinke/overview.py:617 src/pinke/overview.py:627
-#: src/pinke/overview.py:634 src/pinke/overview.py:643
-#: src/pinke/overview.py:692
+#: src/pinke/overview.py:691 src/pinke/overview.py:701
+#: src/pinke/overview.py:708 src/pinke/overview.py:717
+#: src/pinke/overview.py:766
 msgid "select a project or folder first"
 msgstr "Zuerst ein Projekt oder einen Ordner auswählen"
 
-#: src/pinke/overview.py:657
+#: src/pinke/overview.py:731
 msgid "clipboard is empty"
 msgstr "Die Zwischenablage ist leer"
 
-#: src/pinke/panels.py:245
+#: src/pinke/panels.py:279
 msgid "Folder"
 msgstr "Ordner"
 
-#: src/pinke/panels.py:246
+#: src/pinke/panels.py:280
 msgid "CBS template"
 msgstr "CBS-Vorlage"
 
-#: src/pinke/panels.py:248
+#: src/pinke/panels.py:282
 msgid "Sponsor"
 msgstr "Auftraggeber"
 
-#: src/pinke/panels.py:249
+#: src/pinke/panels.py:283
 msgid "Project manager"
 msgstr "Projektleiter"
 
-#: src/pinke/panels.py:250
+#: src/pinke/panels.py:284
 msgid "Location"
 msgstr "Ort"
 
-#: src/pinke/panels.py:251 src/pinke/panels.py:491
+#: src/pinke/panels.py:285 src/pinke/panels.py:590
 msgid "Short description"
 msgstr "Kurzbeschreibung"
 
-#: src/pinke/panels.py:252
+#: src/pinke/panels.py:286
 msgid "Subprojects"
 msgstr "Unterprojekte"
 
-#: src/pinke/panels.py:255
+#: src/pinke/panels.py:289 src/pinke/panels.py:294
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: src/pinke/panels.py:257
+#: src/pinke/panels.py:291
+msgid "Project phases"
+msgstr "Projektphasen"
+
+#: src/pinke/panels.py:296
 msgid "Project name"
 msgstr "Projektname"
 
-#: src/pinke/panels.py:260 src/pinke/panels.py:495 src/pinke/panels.py:859
+#: src/pinke/panels.py:299 src/pinke/panels.py:594 src/pinke/panels.py:958
 msgid "Close"
 msgstr "Schließen"
 
-#: src/pinke/panels.py:492
+#: src/pinke/panels.py:591
 msgid "Folder name"
 msgstr "Ordnername"
 
-#: src/pinke/panels.py:591 src/pinke/panels.py:685
+#: src/pinke/panels.py:690 src/pinke/panels.py:784
 msgid "Search CBS codes"
 msgstr "CBS-Codes suchen"
 
-#: src/pinke/panels.py:856
+#: src/pinke/panels.py:955
 msgid "Notes"
 msgstr "Notizen"
 
@@ -527,60 +567,64 @@ msgstr "Zeileneintrag „{label}“ wirklich löschen?"
 msgid "select a line item first"
 msgstr "Zuerst eine Position auswählen"
 
-#: src/pinke/storage.py:557
+#: src/pinke/storage.py:610
 msgid "built-in CBS template is missing"
 msgstr "Die integrierte CBS-Vorlage fehlt"
 
-#: src/pinke/storage.py:927
+#: src/pinke/storage.py:980
 msgid "folder cannot be its own parent"
 msgstr "Ein Ordner kann nicht sein eigener übergeordneter Ordner sein"
 
-#: src/pinke/storage.py:931
+#: src/pinke/storage.py:984
 msgid "folder parent reference would create a cycle"
 msgstr "Die Ordner-Elternreferenz würde einen Zyklus erzeugen"
 
-#: src/pinke/storage.py:940
+#: src/pinke/storage.py:993
 msgid "currency does not exist"
 msgstr "Die Währung existiert nicht"
 
-#: src/pinke/storage.py:977
+#: src/pinke/storage.py:1030
 #, python-brace-format
 msgid "currency code {code!r} already exists"
 msgstr "Der Währungscode {code!r} existiert bereits"
 
-#: src/pinke/storage.py:1025
+#: src/pinke/storage.py:1078
 msgid "currency is still in use and cannot be deleted"
 msgstr "Währung wird noch verwendet und kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:1212
+#: src/pinke/storage.py:1265
 msgid "invalid subproject order"
 msgstr "Ungültige Unterprojekt-Reihenfolge"
 
-#: src/pinke/storage.py:1342
+#: src/pinke/storage.py:1351
+msgid "invalid phase order"
+msgstr "Ungültige Phasenreihenfolge"
+
+#: src/pinke/storage.py:1481
 msgid "currency is the project's primary currency"
 msgstr "Währung ist die Standardwährung des Projekts"
 
-#: src/pinke/storage.py:1344
+#: src/pinke/storage.py:1483
 msgid "currency is not used by line items of this project"
 msgstr "Währung wird von keiner Position dieses Projekts verwendet"
 
-#: src/pinke/storage.py:1399
+#: src/pinke/storage.py:1538
 msgid "built-in CBS template cannot be deleted"
 msgstr "Die integrierte CBS-Vorlage kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:1415
+#: src/pinke/storage.py:1554
 msgid "template does not exist"
 msgstr "Die Vorlage existiert nicht"
 
-#: src/pinke/storage.py:1478
+#: src/pinke/storage.py:1617
 msgid "entry does not exist"
 msgstr "Der Eintrag existiert nicht"
 
-#: src/pinke/storage.py:1668
+#: src/pinke/storage.py:1807
 msgid "project has no CBS template"
 msgstr "Das Projekt hat keine CBS-Vorlage"
 
-#: src/pinke/storage.py:1671
+#: src/pinke/storage.py:1810
 msgid "project's CBS template does not exist"
 msgstr "Die CBS-Vorlage des Projekts existiert nicht"
 
