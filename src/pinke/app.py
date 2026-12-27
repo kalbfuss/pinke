@@ -461,6 +461,9 @@ def make_combo(width: int = 170) -> QComboBox:
 DESCRIPTION_HEIGHT_SETTING_KEY = "projectPanel/descriptionHeight"
 """QSettings key of the persisted description pane height (panel UI state)."""
 
+DEFAULT_DESCRIPTION_HEIGHT = 320
+"""Description field height when the user never adjusted it."""
+
 PANEL_WIDTH_SETTING_KEY = "projectPanel/width"
 """QSettings key of the persisted detail panel width (panel UI state)."""
 
@@ -481,9 +484,12 @@ class ProjectEditorPanel(QWidget):
     new one (``show_new``). The panel is pure presentation and user input;
     the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
     storage. The short description is a multi-line text field whose height
-    the user adjusts by dragging the splitter handle; an adjusted height is
-    persisted in QSettings and restored on the next start. All texts go
-    through ``tr()`` and follow the active language.
+    the user adjusts by dragging the splitter handle at the field's bottom
+    edge: the input form sits in a fixed area above the splitter and an
+    empty buffer pane below the field absorbs the leftover space, so
+    dragging works gradually in both directions and no pane can collapse.
+    An adjusted height is persisted in QSettings and restored on the next
+    start. All texts go through ``tr()`` and follow the active language.
     """
 
     shown = Signal()
@@ -499,7 +505,9 @@ class ProjectEditorPanel(QWidget):
         """True in create mode, False when editing an existing project."""
         self.project_id: int | None = None
         """The edited project's id in edit mode, None in create mode."""
-        self._pending_description_height = self._saved_description_height()
+        self._pending_description_height = (
+            self._saved_description_height() or DEFAULT_DESCRIPTION_HEIGHT
+        )
 
         # Created first so the default tab order (creation order) matches the
         # visual order: the close symbol sits topmost in the panel.
@@ -552,11 +560,18 @@ class ProjectEditorPanel(QWidget):
         description_layout.addWidget(self.description_label)
         description_layout.addWidget(self.description_edit)
 
+        # The form sits in a fixed area above the splitter: inside the
+        # splitter it would rest at its minimum height and block the handle,
+        # or collapse entirely when dragged past that minimum. The splitter
+        # holds the description field and an empty buffer pane below it, so
+        # the handle sits at the field's bottom edge and dragging resizes
+        # the field gradually in both directions.
         self.splitter = QSplitter(Qt.Orientation.Vertical)
-        self.splitter.addWidget(form_widget)
         self.splitter.addWidget(description_widget)
+        self.splitter.addWidget(QWidget())  # buffer absorbing leftover space
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
+        self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
         self._height_timer = QTimer(self)
@@ -565,6 +580,7 @@ class ProjectEditorPanel(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
         layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
         layout.addLayout(buttons)
@@ -662,7 +678,7 @@ class ProjectEditorPanel(QWidget):
 
     def _on_splitter_moved(self, pos: int, index: int) -> None:
         """Persist the description pane height when the user drags the handle."""
-        height = self.splitter.widget(1).height()
+        height = self.splitter.widget(0).height()
         if height > 0:
             self.settings.setValue(DESCRIPTION_HEIGHT_SETTING_KEY, height)
 
@@ -674,7 +690,7 @@ class ProjectEditorPanel(QWidget):
         self.shown.emit()
 
     def _apply_pending_description_height(self) -> None:
-        """Apply the saved description height once the layout has settled.
+        """Apply the pending (saved or default) description height once settled.
 
         Runs on a zero timer after the panel's show event: at show time the
         splitter may still carry stale geometry, and ``setSizes`` only scales
@@ -686,7 +702,7 @@ class ProjectEditorPanel(QWidget):
         height = self._pending_description_height
         self._pending_description_height = None
         total = self.splitter.height() - self.splitter.handleWidth()
-        self.splitter.setSizes([max(0, total - height), height])
+        self.splitter.setSizes([height, max(0, total - height)])
 
 
 class ProjectListScreen(QWidget):

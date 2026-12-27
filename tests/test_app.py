@@ -2,7 +2,8 @@
 import os
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -78,6 +79,33 @@ def make_project(win, name="Demo"):
     project = win.storage.create_project(name)
     win.overview.refresh()
     return project
+
+
+def drag_handle(qapp, handle, delta_y, steps=12):
+    """Drag a splitter handle vertically by delta_y pixels with real mouse events.
+
+    The events go directly to the handle widget (the offscreen platform does
+    not hit-test children), and the handle-local position is recomputed from
+    the global target on every step because the handle moves during the drag.
+    """
+    start_global = handle.mapToGlobal(QPoint(handle.width() // 2, handle.height() // 2))
+    QTest.mousePress(
+        handle,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        QPoint(handle.width() // 2, handle.height() // 2),
+    )
+    for i in range(1, steps + 1):
+        target = start_global + QPoint(0, delta_y * i // steps)
+        QTest.mouseMove(handle, handle.mapFromGlobal(target))
+        qapp.processEvents()
+    QTest.mouseRelease(
+        handle,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        handle.mapFromGlobal(start_global + QPoint(0, delta_y)),
+    )
+    qapp.processEvents()
 
 
 def open_project_tab(win, project):
@@ -505,10 +533,10 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
         qapp.processEvents()
     panel = win.overview.panel
     total = panel.splitter.height() - panel.splitter.handleWidth()
-    panel.splitter.setSizes([total - 260, 260])  # same effect as a user drag
+    panel.splitter.setSizes([260, total - 260])  # same effect as a user drag
     panel.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("projectPanel/descriptionHeight")))
-    assert abs(saved - panel.splitter.widget(1).height()) <= 2
+    assert abs(saved - panel.splitter.widget(0).height()) <= 2
     win.close()
 
     win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
@@ -517,8 +545,45 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    pane = win2.overview.panel.splitter.widget(1)
+    pane = win2.overview.panel.splitter.widget(0)
     assert abs(pane.height() - saved) <= 4
+
+
+def test_description_height_draggable_with_mouse(window, qapp):
+    """Dragging the handle at the field's bottom edge resizes it both ways.
+
+    Regression test: previously the form pane sat inside the splitter at its
+    minimum height, so the handle could not move gradually and dragging past
+    the minimum collapsed the whole form. Now the form is fixed above the
+    splitter and an empty buffer pane sits below the field.
+    """
+    make_project(window)
+    window.overview.table.selectRow(0)
+    window.resize(1400, 1000)  # room for the buffer pane in both directions
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = window.overview.panel
+    splitter = panel.splitter
+    field = splitter.widget(0)
+    handle = splitter.handle(1)
+
+    before = field.height()
+    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
+    grown = field.height()
+    assert grown > before + 30
+    assert panel.name_input.isVisible()  # the form is untouched by the drag
+
+    drag_handle(qapp, handle, -60)  # up: the field shrinks again
+    assert abs(field.height() - before) <= 20
+
+    drag_handle(qapp, handle, -2000)  # extreme up: stop at the minimum
+    assert 0 < field.height() < before
+    assert panel.name_input.isVisible()  # nothing collapses to 0
+
+    drag_handle(qapp, handle, 2000)  # extreme down: the buffer gives way
+    assert field.height() > before
+    assert panel.name_input.isVisible()
 
 
 def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
