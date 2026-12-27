@@ -52,11 +52,16 @@ prefilled with the item's current values.
 - **WHEN** the user activates Save with a quantity of zero or less or a CBS code outside the project's template or of a higher level
 - **THEN** the line item is not changed and an error message is shown in the panel
 ### Requirement: Remove a line item
-The system SHALL remove a line item from the project when the user deletes it.
+The system SHALL ask for confirmation before removing a line item; only on
+confirmation SHALL the line item be removed from the project.
 
 #### Scenario: Deleting a line item
-- **WHEN** the user deletes a line item
+- **WHEN** the user deletes a line item and confirms the confirmation dialog
 - **THEN** the line item is removed from the project and the project total is recomputed without it
+
+#### Scenario: Cancelling the deletion
+- **WHEN** the user deletes a line item and cancels the confirmation dialog
+- **THEN** the line item is kept, the selection and the detail panel stay unchanged
 
 ### Requirement: Compute the project total
 The system SHALL display the project total as the sum of quantity × unit price over all line items, formatted as a currency amount with two decimal places.

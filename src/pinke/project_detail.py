@@ -35,6 +35,7 @@ from pinke.ui_columns import (
 )
 from pinke.ui_helpers import (
     DEFAULT_PANEL_WIDTH,
+    confirm_yes_no,
     PANEL_MINIMUM_WIDTH,
     PanelWidthController,
     SPLITTER_HANDLE_WIDTH,
@@ -477,11 +478,13 @@ class ProjectDetailScreen(QWidget):
         self._show_panel_for(item.id)
 
     def _delete_panel_item(self) -> None:
-        """Delete the panel's line item (no confirmation, like the toolbar)."""
+        """Delete the panel's line item after confirmation, then close the panel."""
         if self.panel.creating or self.panel.item_id is None:
             return
         item = self._find_item(self.panel.item_id)
         if item is None:
+            return
+        if not self._confirm_delete_item(item):
             return
         self.storage.delete_line_item(item.id)
         self._set_selected(None)
@@ -489,10 +492,22 @@ class ProjectDetailScreen(QWidget):
         self._close_panel()
         self.refresh()
 
-    def delete_line_item(self, item: LineItem) -> None:
-        """Delete a line item and refresh the tree and total."""
+    def _confirm_delete_item(self, item: LineItem) -> bool:
+        """Ask whether the line item really should be deleted."""
+        label = item.description or item.cbs_code
+        return confirm_yes_no(
+            self,
+            tr("Delete line item"),
+            trf('Delete the line item "{label}"?', label=label),
+        )
+
+    def delete_line_item(self, item: LineItem) -> bool:
+        """Delete a line item after confirmation; return True when deleted."""
+        if not self._confirm_delete_item(item):
+            return False
         self.storage.delete_line_item(item.id)
         self.refresh()
+        return True
 
     def delete_selected_item(self) -> None:
         """Delete the line item of the currently selected table row."""
@@ -500,9 +515,9 @@ class ProjectDetailScreen(QWidget):
         if item is None:
             self.error_label.setText(tr("select a line item first"))
             return
-        self.delete_line_item(item)
-        self._set_selected(None)
-        self._close_panel()
+        if self.delete_line_item(item):
+            self._set_selected(None)
+            self._close_panel()
 
     def showEvent(self, event) -> None:
         """Retry the pending panel-width restore when the screen is shown."""

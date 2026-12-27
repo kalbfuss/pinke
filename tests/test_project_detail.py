@@ -1,7 +1,7 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QAbstractItemView, QToolButton, QTreeWidget
+from PySide6.QtWidgets import QAbstractItemView, QMessageBox, QToolButton, QTreeWidget
 from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
@@ -116,8 +116,16 @@ def test_detail_line_items_rendered_as_tree(window):
     assert item_row.text(6) == "100.00 CHF"  # converted total
 
 
-def test_detail_delete_acts_on_selected_row(window):
-    """Selecting a line-item row and pressing the toolbar Delete removes it."""
+def _confirm_deletion(monkeypatch, answer):
+    """Patch the delete-confirmation dialog to answer Yes or Cancel."""
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: answer)
+    )
+
+
+def test_detail_delete_acts_on_selected_row(window, monkeypatch):
+    """Selecting a line-item row and pressing the toolbar Delete removes it after confirmation."""
+    _confirm_deletion(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -135,6 +143,26 @@ def test_detail_delete_acts_on_selected_row(window):
     # Delete without a selection shows an error
     detail.delete_selected_item()
     assert "select" in detail.error_label.text()
+
+
+def test_detail_delete_cancel_keeps_item_selection_and_panel(window, monkeypatch):
+    """Cancelling the confirmation keeps the line item, the selection, and the open panel."""
+    _confirm_deletion(monkeypatch, QMessageBox.Cancel)
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+    select_item_row(detail, 0)
+    panel = detail.panel
+
+    trigger_action(window, "Delete")  # toolbar path, cancelled
+    assert len(window.storage.line_items_for_project(project.id)) == 1
+    assert detail._selected_item_id is not None
+
+    panel.delete_button.click()  # panel path, cancelled
+    assert len(window.storage.line_items_for_project(project.id)) == 1
+    assert not panel.isHidden()
+    assert detail.total_label.text() == "Total: 100.00 CHF"
 
 
 def test_table_column_alignment(window):
@@ -207,8 +235,9 @@ def test_item_panel_close_hides_and_click_reopens(window):
     assert not panel.isHidden()
 
 
-def test_detail_panel_delete_removes_item(window):
-    """Delete in the panel removes the line item and hides the panel."""
+def test_detail_panel_delete_removes_item(window, monkeypatch):
+    """Delete in the panel removes the line item after confirmation and hides the panel."""
+    _confirm_deletion(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -239,8 +268,9 @@ def test_detail_panel_allows_empty_details(window):
     assert panel.error_label.text() == ""
 
 
-def test_detail_tree_numbers_duplicate_codes(window):
+def test_detail_tree_numbers_duplicate_codes(window, monkeypatch):
     """Items sharing a code are numbered; selection/edit/delete follow rows."""
+    _confirm_deletion(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "ten", 10, 1.0, "011")
