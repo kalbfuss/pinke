@@ -188,8 +188,8 @@ def cost_tree(entries: list[CbsEntry], items: list[LineItem]) -> list[CostNode]:
     item plus all of its ancestors, nested per the template hierarchy in
     tree order. Each node aggregates the line totals of its whole
     subtree; direct line items carry display codes numbered
-    ``<code>.01``, ``<code>.02``, ... (two-digit, starting at 01) when the
-    entry has several items, and the plain code otherwise. Line items whose code matches no entry are
+    consecutively ``<code>.01``, ``<code>.02``, ... (starting at 1, shown
+    with two digits), also when the entry has only one item. Line items whose code matches no entry are
     attached to synthetic top-level nodes. Nodes of entries with
     children are flagged ``legacy``: their direct items predate the
     lowest-level code rule.
@@ -224,9 +224,8 @@ def cost_tree(entries: list[CbsEntry], items: list[LineItem]) -> list[CostNode]:
 
     def make_node(entry: CbsEntry | None, code: str) -> CostNode:
         own = items_by_code.get(code, [])
-        numbered = len(own) > 1
         display = [
-            (item, f"{code}.{index:02d}" if numbered else code)
+            (item, f"{code}.{index:02d}")  # consecutive from 1, two digits
             for index, item in enumerate(own, start=1)
         ]
         key = _key(entry) if entry is not None else -1

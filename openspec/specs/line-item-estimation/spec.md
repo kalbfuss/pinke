@@ -154,12 +154,13 @@ Description column (the Details column no longer exists).
 - **THEN** the row's Description column shows the line item's own text and there is no separate Details column
 
 ### Requirement: Number and mark line items in the CBS hierarchy
-When an entry has several line items, their displayed codes SHALL be
-numbered `<code>.01`, `<code>.02`, ... (two-digit, starting at 01) in
-storage order; a single line item SHALL show the plain code. Toolbar
-buttons SHALL expand or collapse all entry nodes, with the state kept for
-the session. A legacy line item whose CBS code belongs to an entry with
-children SHALL be shown at that entry's node and marked with a warning icon.
+Line items assigned to a CBS entry SHALL be numbered consecutively in
+storage order, starting at 1; the number SHALL be displayed with two
+digits, so the displayed codes are `<code>.01`, `<code>.02`, ... — also
+when the entry has only one line item. Toolbar buttons SHALL expand or
+collapse all entry nodes, with the state kept for the session. A legacy
+line item whose CBS code belongs to an entry with children SHALL be shown at
+that entry's node and marked with a warning icon.
 
 #### Scenario: Numbering duplicate codes
 - **WHEN** an entry has two line items assigned to its code
@@ -167,7 +168,7 @@ children SHALL be shown at that entry's node and marked with a warning icon.
 
 #### Scenario: Single item keeps the plain code
 - **WHEN** an entry has exactly one line item
-- **THEN** the line-item row displays the plain CBS code without a number
+- **THEN** the line-item row displays `<code>.01` — the numbering starts at 01 (two digits) also for a single item
 
 #### Scenario: Expand and collapse all
 - **WHEN** the user activates the Collapse all toolbar button

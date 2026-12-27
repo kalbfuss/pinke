@@ -99,7 +99,7 @@ def test_detail_line_items_rendered_as_tree(window):
     ]
     # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
     rows = tree_items(tree)
-    assert [row.text(0) for row in rows] == ["0", "01", "011", "011"]
+    assert [row.text(0) for row in rows] == ["0", "01", "011", "011.01"]
     entry_row = rows[2]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
     # entry rows aggregate exclusively in the default currency (column 6)
@@ -107,7 +107,7 @@ def test_detail_line_items_rendered_as_tree(window):
     assert entry_row.text(5) == ""
     assert entry_row.text(6) == "100.00 CHF"  # aggregated subtree total
     item_row = rows[3]
-    assert item_row.text(0) == "011"  # a single item keeps the plain code
+    assert item_row.text(0) == "011.01"  # a single item is numbered 01
     assert item_row.text(1) == "a"  # the item's text in the Description column
     assert item_row.text(2) == "2"
     assert item_row.text(3) == "50.00 CHF"
@@ -274,7 +274,7 @@ def test_detail_tree_numbers_duplicate_codes(window):
     ]
     assert remaining == ["two"]
     # one item left: the plain code returns
-    assert [row.text(0) for row in item_rows(detail)] == ["011"]
+    assert [row.text(0) for row in item_rows(detail)] == ["011.01"]
 
 
 def test_detail_tree_aggregates_higher_levels(window):

@@ -210,7 +210,7 @@ def test_cost_tree_aggregates_and_numbers():
     # two items on one code are numbered in storage order
     assert [display for _item, display in foundation.items] == ["211.01", "211.02"]
     assert [item.description for item, _display in foundation.items] == ["a", "b"]
-    assert [display for _item, display in frame.items] == ["212"]  # single: plain
+    assert [display for _item, display in frame.items] == ["212.01"]  # single: numbered 01
 
 
 def test_cost_tree_shows_only_costed_entries_and_ancestors():
@@ -234,7 +234,7 @@ def test_cost_tree_marks_legacy_and_unknown_codes():
     building = roots[0]
     shell = building.children[0]
     assert shell.legacy is True  # entry 21 has children
-    assert [display for _item, display in shell.items] == ["21"]
+    assert [display for _item, display in shell.items] == ["21.01"]
     synthetic = roots[1]
     assert synthetic.entry is None and synthetic.code == "ZZZ"
     assert synthetic.legacy is True
