@@ -21,7 +21,6 @@ from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
-    QInputDialog,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -40,6 +39,7 @@ from pinke.i18n import (
     resolve_language,
     set_language,
     tr,
+    trf,
 )
 from pinke.models import Project
 from pinke.storage import DatabaseState, Storage
@@ -91,9 +91,19 @@ REDO_GLYPH = "\u21b7"  # ↷ clockwise top semicircle arrow
 CUT_GLYPH = "\u2702"  # ✂ black scissors
 EXPAND_GLYPH = "\u229e"  # ⊞ squared plus
 COLLAPSE_GLYPH = "\u229f"  # ⊟ squared minus
-EXPAND_SELECTED_GLYPH = "\u25b8"  # ▸ black right-pointing small triangle
-COLLAPSE_SELECTED_GLYPH = "\u25be"  # ▾ black down-pointing small triangle
 EXPAND_TO_LEVEL_GLYPH = "\u21ca"  # ⇊ downwards double arrow
+
+
+class LevelMenuAction:
+    """Toolbar entry marker: the button opens a level-picker menu below itself.
+
+    ``widget`` is the tree screen (ProjectListScreen or ProjectDetailScreen);
+    the menu lists Level 1 to ``widget.max_tree_level()`` and choosing an entry
+    calls ``widget.expand_to_level(level)``.
+    """
+
+    def __init__(self, widget: ProjectListScreen | ProjectDetailScreen) -> None:
+        self.widget = widget
 
 
 class MainWindow(QMainWindow):
@@ -448,7 +458,14 @@ class MainWindow(QMainWindow):
             else:
                 action = self.toolbar.addAction(self.style().standardIcon(icon), label)
             action.setToolTip(label)
-            action.triggered.connect(lambda _checked=False, cb=handler: cb())
+            if isinstance(handler, LevelMenuAction):
+                action.setMenu(self._level_menu(handler.widget))
+                button = self.toolbar.widgetForAction(action)
+                if isinstance(button, QToolButton):
+                    # a click anywhere on the button opens the menu below it
+                    button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            else:
+                action.triggered.connect(lambda _checked=False, cb=handler: cb())
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.action_undo)
         self.toolbar.addAction(self.action_redo)
@@ -458,7 +475,9 @@ class MainWindow(QMainWindow):
 
         ``icon`` is either a QStyle standard icon enum or a ready QIcon
         (the drawn/glyph icons for Copy, Cut, Paste, Duplicate, and the
-        expand/collapse actions).
+        expand/collapse actions). ``handler`` is either a callable run on
+        trigger or a ``LevelMenuAction``, whose button opens a level-picker
+        menu instead of running a callback.
         """
         if widget is self.overview:
             return [
@@ -480,19 +499,9 @@ class MainWindow(QMainWindow):
                     self.overview.collapse_all,
                 ),
                 (
-                    tr("Expand"),
-                    make_glyph_icon(EXPAND_SELECTED_GLYPH),
-                    self.overview.expand_selected,
-                ),
-                (
-                    tr("Collapse"),
-                    make_glyph_icon(COLLAPSE_SELECTED_GLYPH),
-                    self.overview.collapse_selected,
-                ),
-                (
                     tr("Expand to level…"),
                     make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
-                    lambda: self._expand_to_level(self.overview),
+                    LevelMenuAction(self.overview),
                 ),
                 (tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
             ]
@@ -507,19 +516,9 @@ class MainWindow(QMainWindow):
                     widget.collapse_all,
                 ),
                 (
-                    tr("Expand"),
-                    make_glyph_icon(EXPAND_SELECTED_GLYPH),
-                    widget.expand_selected,
-                ),
-                (
-                    tr("Collapse"),
-                    make_glyph_icon(COLLAPSE_SELECTED_GLYPH),
-                    widget.collapse_selected,
-                ),
-                (
                     tr("Expand to level…"),
                     make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
-                    lambda: self._expand_to_level(widget),
+                    LevelMenuAction(widget),
                 ),
             ]
         if widget is self.cbs_overview:
@@ -541,24 +540,25 @@ class MainWindow(QMainWindow):
             ]
         return []
 
-    def _expand_to_level(
-        self, widget: ProjectListScreen | ProjectDetailScreen
-    ) -> None:
-        """Ask for a 1-based level and expand the given tree up to that level.
+    def _level_menu(self, widget: ProjectListScreen | ProjectDetailScreen) -> QMenu:
+        """Build the level-picker menu for the given tree screen.
 
-        The dialog's maximum is the tree's current maximum depth; cancelling
-        the dialog leaves the tree unchanged.
+        The menu is (re)populated every time it opens, listing Level 1 up to
+        the tree's current maximum depth; choosing an entry expands the tree to
+        exactly that 1-based level.
         """
-        level, ok = QInputDialog.getInt(
-            self,
-            tr("Expand to level"),
-            tr("Level"),
-            2,
-            1,
-            widget.max_tree_level(),
-        )
-        if ok:
-            widget.expand_to_level(level)
+        menu = QMenu(self)
+
+        def populate() -> None:
+            menu.clear()
+            for level in range(1, widget.max_tree_level() + 1):
+                entry = menu.addAction(trf("Level {level}", level=level))
+                entry.triggered.connect(
+                    lambda _checked=False, lv=level: widget.expand_to_level(lv)
+                )
+
+        menu.aboutToShow.connect(populate)
+        return menu
 
     def _restore_window_geometry(self) -> None:
         """Restore the saved window size or apply the larger default size."""

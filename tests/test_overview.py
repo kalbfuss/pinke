@@ -2,7 +2,13 @@
 import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QDragMoveEvent, QDropEvent
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QHeaderView, QTreeWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QHeaderView,
+    QToolButton,
+    QTreeWidget,
+)
 import pinke.app as app_module
 from pinke.app import MainWindow
 from pinke.cbs import INDENT
@@ -15,6 +21,9 @@ from ui_helpers import (
     TOTAL_COLUMN,
     action_texts,
     trigger_action,
+    toolbar_action,
+    open_toolbar_menu,
+    trigger_menu_entry,
     tree_items,
     tree_row,
     tree_headers,
@@ -595,12 +604,12 @@ def test_overview_toolbar_has_folder_actions(window):
         "Duplicate",
         "Expand all",
         "Collapse all",
-        "Expand",
-        "Collapse",
         "Expand to level…",
         "CBS templates",
     ):
         assert texts.count(label) == 1
+    assert "Expand" not in texts
+    assert "Collapse" not in texts
 
 
 @pytest.mark.slow
@@ -722,36 +731,6 @@ def test_collapse_and_expand_folder(window, qapp):
     assert len(tree_items(overview.tree)) == 1
 
 
-def test_overview_expand_collapse_selected_folder(window, qapp):
-    """Expand and Collapse act only on the selected folder."""
-    window.show()
-    for _ in range(3):
-        qapp.processEvents()
-    overview = window.overview
-    root = make_folder(window, "A")
-    child = make_folder(window, "B", parent_id=root.id)
-    window.storage.create_project("P", folder_id=child.id)
-    overview.refresh()
-    assert len(tree_items(overview.tree)) == 3  # A, B, P
-
-    select_tree_row(overview.tree, 0)  # folder "A"
-    overview.collapse_selected()
-    assert len(tree_items(overview.tree)) == 1  # only "A" remains visible
-    overview.refresh()  # the collapsed state survives a rebuild
-    assert len(tree_items(overview.tree)) == 1
-
-    select_tree_row(overview.tree, 0)
-    overview.expand_selected()
-    assert len(tree_items(overview.tree)) == 3  # B was still expanded
-
-    select_tree_row(overview.tree, 2)  # the project row has no children
-    overview.collapse_selected()
-    assert len(tree_items(overview.tree)) == 3
-    overview.tree.setCurrentItem(None)
-    overview.expand_selected()
-    assert len(tree_items(overview.tree)) == 3
-
-
 def test_overview_expand_to_level(window, qapp):
     """Expand to level shows exactly the rows up to the chosen level."""
     window.show()
@@ -776,8 +755,8 @@ def test_overview_expand_to_level(window, qapp):
     assert len(tree_items(overview.tree)) == 3
 
 
-def test_overview_expand_to_level_action_uses_level_picker(window, monkeypatch, qapp):
-    """The Expand to level action applies the level chosen in the dialog."""
+def test_overview_expand_to_level_action_opens_level_menu(window, qapp):
+    """Expand to level opens a menu below the tool listing the tree's levels."""
     window.show()
     for _ in range(3):
         qapp.processEvents()
@@ -786,15 +765,26 @@ def test_overview_expand_to_level_action_uses_level_picker(window, monkeypatch, 
     child = make_folder(window, "B", parent_id=root.id)
     window.storage.create_project("P", folder_id=child.id)
     overview.refresh()
+    assert overview.max_tree_level() == 3  # A, B, P
     assert len(tree_items(overview.tree)) == 3
 
-    monkeypatch.setattr("pinke.app.QInputDialog.getInt", lambda *args: (2, True))
-    trigger_action(window, "Expand to level…")
+    # the tool's button opens its menu directly (instant popup, no dialog)
+    button = window.toolbar.widgetForAction(toolbar_action(window, "Expand to level…"))
+    assert isinstance(button, QToolButton)
+    assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
+
+    # the menu lists exactly the levels present in the tree
+    menu = open_toolbar_menu(window, "Expand to level…")
+    assert [entry.text() for entry in menu.actions()] == ["Level 1", "Level 2", "Level 3"]
+
+    trigger_menu_entry(window, "Expand to level…", "Level 2")
     assert [tree_row(overview.tree, r)[0] for r in range(2)] == ["A", "B"]
 
-    monkeypatch.setattr("pinke.app.QInputDialog.getInt", lambda *args: (3, False))
-    trigger_action(window, "Expand to level…")  # cancel keeps the tree
-    assert len(tree_items(overview.tree)) == 2
+    trigger_menu_entry(window, "Expand to level…", "Level 1")
+    assert len(tree_items(overview.tree)) == 1  # only "A"
+
+    trigger_menu_entry(window, "Expand to level…", "Level 3")
+    assert len(tree_items(overview.tree)) == 3  # the deepest level expands all
 
 
 def test_copy_paste_project_into_folder(window, qapp):

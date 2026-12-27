@@ -258,18 +258,6 @@ class ProjectListScreen(QWidget):
             self._reindex_rows,
         )
 
-    def expand_selected(self) -> None:
-        """Expand only the selected folder, if it has children."""
-        item = self.tree.currentItem()
-        if item is not None and item.childCount() > 0:
-            item.setExpanded(True)
-
-    def collapse_selected(self) -> None:
-        """Collapse only the selected folder, if it has children."""
-        item = self.tree.currentItem()
-        if item is not None and item.childCount() > 0:
-            item.setExpanded(False)
-
     def expand_to_level(self, level: int) -> None:
         """Show exactly the rows up to the given 1-based level.
 

@@ -66,13 +66,34 @@ def action_texts(win):
     return [a.text() for a in toolbar_actions(win)]
 
 
-def trigger_action(win, label):
-    """Trigger the toolbar action with the given label."""
+def toolbar_action(win, label):
+    """The toolbar action with the given label."""
     for action in toolbar_actions(win):
         if action.text() == label:
-            action.trigger()
-            return
+            return action
     raise AssertionError(f"no toolbar action {label!r} in {action_texts(win)}")
+
+
+def trigger_action(win, label):
+    """Trigger the toolbar action with the given label."""
+    toolbar_action(win, label).trigger()
+
+
+def open_toolbar_menu(win, label):
+    """The toolbar action's menu, populated as when it opens below the button."""
+    menu = toolbar_action(win, label).menu()
+    assert menu is not None, f"toolbar action {label!r} has no menu"
+    menu.aboutToShow.emit()  # populate like a real open below the button
+    return menu
+
+
+def trigger_menu_entry(win, label, entry_text):
+    """Open the toolbar action's menu and trigger the entry with the given text."""
+    for entry in open_toolbar_menu(win, label).actions():
+        if entry.text() == entry_text:
+            entry.trigger()
+            return
+    raise AssertionError(f"no menu entry {entry_text!r} in toolbar menu {label!r}")
 
 
 def table_headers(table):

@@ -1,18 +1,20 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QAbstractItemView, QTreeWidget
+from PySide6.QtWidgets import QAbstractItemView, QToolButton, QTreeWidget
 from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
 from ui_helpers import (
     trigger_action,
+    toolbar_action,
+    open_toolbar_menu,
+    trigger_menu_entry,
     tree_items,
     tree_headers,
     tree_row,
     item_rows,
     select_item_row,
-    select_tree_row,
     make_project,
     open_project_tab,
     fake_dialog_exec,
@@ -330,33 +332,6 @@ def test_detail_tree_expand_collapse_toolbar(window):
     assert len(tree_items(tree)) == 4
 
 
-def test_detail_tree_expand_collapse_selected_entry(window):
-    """Expand and Collapse act only on the selected entry node."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    tree = detail.items_tree
-    assert len(tree_items(tree)) == 4  # 0, 01, 011, item row
-
-    select_tree_row(tree, 1)  # entry "01"
-    detail.collapse_selected()
-    assert [tree_row(tree, r)[0] for r in range(2)] == ["0", "01"]
-    detail.refresh()  # the collapsed state survives a rebuild
-    assert len(tree_items(tree)) == 2
-
-    select_tree_row(tree, 1)
-    detail.expand_selected()
-    assert len(tree_items(tree)) == 4  # 011 was still expanded
-
-    select_tree_row(tree, 3)  # the line-item row has no children
-    detail.collapse_selected()
-    assert len(tree_items(tree)) == 4
-    tree.setCurrentItem(None)
-    detail.expand_selected()
-    assert len(tree_items(tree)) == 4
-
-
 def test_detail_tree_expand_to_level(window):
     """Expand to level shows exactly the rows up to the chosen level."""
     project = make_project(window)
@@ -380,29 +355,38 @@ def test_detail_tree_expand_to_level(window):
     assert len(tree_items(tree)) == 4
 
 
-def test_detail_expand_to_level_action_uses_level_picker(window, monkeypatch):
-    """The Expand to level action applies the level chosen in the dialog."""
+def test_detail_expand_to_level_action_opens_level_menu(window):
+    """Expand to level opens a menu below the tool listing the tree's levels."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail.refresh()
     tree = detail.items_tree
+    assert detail.max_tree_level() == 4  # 0, 01, 011, item row
     assert len(tree_items(tree)) == 4
 
-    seen = {}
+    # the tool's button opens its menu directly (instant popup, no dialog)
+    button = window.toolbar.widgetForAction(toolbar_action(window, "Expand to level…"))
+    assert isinstance(button, QToolButton)
+    assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
 
-    def choose_level(*args):
-        seen["maximum"] = args[-1]
-        return (2, True)
+    # the menu lists exactly the levels present in the tree
+    menu = open_toolbar_menu(window, "Expand to level…")
+    assert [entry.text() for entry in menu.actions()] == [
+        "Level 1",
+        "Level 2",
+        "Level 3",
+        "Level 4",
+    ]
 
-    monkeypatch.setattr("pinke.app.QInputDialog.getInt", choose_level)
-    trigger_action(window, "Expand to level…")
-    assert seen["maximum"] == 4  # the dialog offers up to the tree's depth
+    trigger_menu_entry(window, "Expand to level…", "Level 2")
     assert [tree_row(tree, r)[0] for r in range(2)] == ["0", "01"]
 
-    monkeypatch.setattr("pinke.app.QInputDialog.getInt", lambda *args: (4, False))
-    trigger_action(window, "Expand to level…")  # cancel keeps the tree
-    assert len(tree_items(tree)) == 2
+    trigger_menu_entry(window, "Expand to level…", "Level 1")
+    assert len(tree_items(tree)) == 1  # only the top-level entry
+
+    trigger_menu_entry(window, "Expand to level…", "Level 4")
+    assert len(tree_items(tree)) == 4  # the deepest level expands all
 
 
 def test_detail_tree_marks_legacy_higher_level_codes(window):

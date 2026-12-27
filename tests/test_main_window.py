@@ -92,14 +92,16 @@ def test_toolbar_icon_actions_per_active_tab(window):
     for label in (
         "Add project",
         "Delete",
-        "Expand",
-        "Collapse",
+        "Expand all",
+        "Collapse all",
         "Expand to level…",
         "CBS templates",
         "Undo",
         "Redo",
     ):
         assert texts.count(label) == 1
+    assert "Expand" not in texts
+    assert "Collapse" not in texts
     assert "Back" not in texts
     for action in toolbar_actions(window):
         if action.isSeparator():
@@ -114,13 +116,15 @@ def test_toolbar_icon_actions_per_active_tab(window):
     for label in (
         "Add item",
         "Delete",
-        "Expand",
-        "Collapse",
+        "Expand all",
+        "Collapse all",
         "Expand to level…",
         "Undo",
         "Redo",
     ):
         assert texts.count(label) == 1
+    assert "Expand" not in texts
+    assert "Collapse" not in texts
     assert "Back" not in texts
 
     # CBS overview tab
@@ -340,8 +344,6 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Duplizieren",
         "Alle aufklappen",
         "Alle zuklappen",
-        "Aufklappen",
-        "Zuklappen",
         "Bis Ebene aufklappen…",
         "CBS-Vorlagen",
         "",
@@ -366,8 +368,6 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Löschen",
         "Alle aufklappen",
         "Alle zuklappen",
-        "Aufklappen",
-        "Zuklappen",
         "Bis Ebene aufklappen…",
         "",
         "Rückgängig",
@@ -413,8 +413,6 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
         "Duplizieren",
         "Alle aufklappen",
         "Alle zuklappen",
-        "Aufklappen",
-        "Zuklappen",
         "Bis Ebene aufklappen…",
         "CBS-Vorlagen",
         "",
