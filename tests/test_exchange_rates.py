@@ -247,6 +247,7 @@ def test_line_item_panel_has_currency_field_defaulting_to_project(window):
     panel.details_input.setText("foreign")
     panel.qty_input.setText("1")
     panel.price_input.setText("100")
+    panel._select_code("011")
     panel.save_button.click()
     item = window.storage.line_items_for_project(project.id)[0]
     assert item.currency_code == "EUR"

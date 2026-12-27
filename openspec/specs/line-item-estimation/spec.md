@@ -90,8 +90,7 @@ tree, oriented at the project detail panel: a CBS code picker whose dropdown
 opens with a search field at its top edge, fields Details, Qty, and Unit
 price, Save and Delete buttons, a close symbol in its top-right corner, and
 a user-adjustable persisted width. The panel SHALL support a create mode
-(Add item action) and an edit mode (row selection), and SHALL replace the
-former modal line-item dialog.
+(Add item action) and an edit mode (row selection).
 
 #### Scenario: Selecting a row opens the panel
 - **WHEN** the user selects a line-item row
@@ -286,10 +285,12 @@ whenever the project's exchange-rate table changes while the panel is open.
 
 ### Requirement: Drill down the CBS code picker level by level
 The line-item panel's CBS code picker SHALL offer only lowest-level entries
-of the project's CBS template as selectable codes. When the picker's
-dropdown is opened, only the first-level entries SHALL be listed; clicking
-an entry with children SHALL open the next level below that entry and keep
-the dropdown open; clicking a lowest-level entry SHALL select its code.
+of the project's CBS template as selectable codes. The picker field SHALL
+display the selected code independently of the shown level. When the
+picker's dropdown is opened, only the first-level entries SHALL be listed;
+clicking an entry with children SHALL open the next level below that entry
+and keep the dropdown open; clicking a lowest-level entry SHALL select its
+code.
 
 #### Scenario: Dropdown opens at the first level
 - **WHEN** the user opens the CBS code picker's dropdown
@@ -301,7 +302,7 @@ the dropdown open; clicking a lowest-level entry SHALL select its code.
 
 #### Scenario: Clicking a lowest-level entry selects its code
 - **WHEN** the user clicks a lowest-level entry in the CBS code picker's dropdown
-- **THEN** the entry's code is selected and the dropdown closes
+- **THEN** the entry's code is selected, the field shows it, and the dropdown closes
 
 ### Requirement: Search the CBS code picker
 The CBS code picker's dropdown SHALL have a search field at its top edge,
@@ -317,3 +318,21 @@ level view. The field SHALL be empty when the dropdown opens.
 #### Scenario: Search filters by code and description
 - **WHEN** the user types into the dropdown's search field
 - **THEN** only lowest-level entries whose code or description (or an ancestor's description) contains the text are listed
+
+### Requirement: Show the item's CBS code in the picker field
+When the line-item panel opens for an existing line item, the CBS code picker
+field SHALL display that item's CBS code (code and title), even when the code
+is not part of the currently shown dropdown level. The field SHALL be empty
+only for new entries.
+
+#### Scenario: Existing item's code is shown in the picker field
+- **WHEN** the panel opens for a line item whose CBS code is assigned
+- **THEN** the CBS code picker field displays that code (code and title)
+
+#### Scenario: New entry's picker field is empty
+- **WHEN** the user activates Add item
+- **THEN** the CBS code picker field is empty until a code is picked
+
+#### Scenario: Saving a new entry without a code fails
+- **WHEN** the user saves a new line item without picking a CBS code
+- **THEN** nothing is stored and an error message says the CBS code must not be empty

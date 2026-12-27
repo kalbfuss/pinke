@@ -19,7 +19,6 @@ from pinke.cbs import (
     CbsEntry,
     CbsTemplate,
     entry_depths,
-    leaf_entry_codes,
     localized_entry_label,
     localized_entry_title,
     sort_entries_tree,
@@ -435,12 +434,18 @@ class CbsCodeCombo(QComboBox):
     lowest-level entry selects its code. ``set_search_text()`` filters the
     candidate lowest-level entries by code and description (an entry also
     matches when one of its ancestors matches). The selected code
-    (``current_code()``) is tracked separately from the model rows, so
-    repopulating the level view never loses the selection.
+    (``current_code()``) is tracked separately from the model rows; the
+    field displays it via a read-only line edit (the combo is editable, so
+    the display text is independent of the shown level), and repopulating
+    the level view never blanks the field.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        # editable so the field text is independent of the model rows, but
+        # read-only: picking happens in the dropdown (drill-down or search)
+        self.setEditable(True)
+        self.lineEdit().setReadOnly(True)
         self._template: CbsTemplate | None = None
         self._entries: list[CbsEntry] = []
         self._by_id: dict[int, CbsEntry] = {}
@@ -493,9 +498,19 @@ class CbsCodeCombo(QComboBox):
         return self._current_code
 
     def set_current_code(self, code: str) -> None:
-        """Select a code; it stays selected even outside the shown level."""
+        """Select a code; the field displays it even outside the shown level."""
         self._current_code = code or None
         self.setCurrentIndex(self.findData(code) if code else -1)
+        self.lineEdit().setText(self._display_text())
+
+    def _display_text(self) -> str:
+        """The field text of the selected code (its label, or the raw code)."""
+        if not self._current_code:
+            return ""
+        entry = next(
+            (e for e in self._entries if e.code == self._current_code), None
+        )
+        return self._label(entry) if entry is not None else self._current_code
 
     def showPopup(self) -> None:
         """Open the dropdown: first level shown, search field on top, empty."""
@@ -548,7 +563,9 @@ class CbsCodeCombo(QComboBox):
             self._populate()
             super().showPopup()  # reopen at the new level
         else:
-            self._current_code = entry.code  # lowest-level entry: select its code
+            # lowest-level entry: select its code and show it in the field
+            self._current_code = entry.code
+            self.lineEdit().setText(self._label(entry))
 
     def _populate(self) -> None:
         """Rebuild the model for the current search text or level."""
@@ -572,6 +589,7 @@ class CbsCodeCombo(QComboBox):
             self.setCurrentIndex(self.findData(self._current_code))
         else:
             self.setCurrentIndex(-1)
+        self.lineEdit().setText(self._display_text())
 
     def _label(self, entry: CbsEntry) -> str:
         """The display text of an entry (code plus localized title)."""
@@ -708,20 +726,14 @@ class LineItemEditorPanel(EditorPanelBase):
         self.code_combo.set_current_code(code)
 
     def show_new(self, project: Project) -> None:
-        """Switch to create mode: empty fields, first CBS code, no Delete."""
+        """Switch to create mode: empty fields (incl. an empty CBS code), no Delete."""
         self.project = project
         self.creating = True
         self.item_id = None
         self.details_input.clear()
         self.qty_input.clear()
         self.price_input.clear()
-        entries = self._load_codes(project)
-        leaves = leaf_entry_codes(entries)
-        first_leaf = next(
-            (e.code for e in sort_entries_tree(entries) if e.code in leaves), None
-        )
-        if first_leaf is not None:
-            self._select_code(first_leaf)
+        self._load_codes(project)  # resets the picker: empty field in create mode
         fill_currency_combo(self.currency_combo, self.storage)
         code = project.currency_code or self.storage.default_currency_code()
         index = self.currency_combo.findData(code)

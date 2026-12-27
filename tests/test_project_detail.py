@@ -43,6 +43,7 @@ def test_detail_add_item_via_panel(window):
     panel.details_input.setText("a")
     panel.qty_input.setText("2")
     panel.price_input.setText("50")
+    panel._select_code("011")
     panel.save_button.click()
     assert detail.total_label.text() == "Total: 100.00 CHF"
     assert len(item_rows(detail)) == 1
@@ -53,6 +54,7 @@ def test_detail_add_item_via_panel(window):
     panel.details_input.setText("b")
     panel.qty_input.setText("3")
     panel.price_input.setText("10.5")
+    panel._select_code("011")
     panel.save_button.click()
     assert detail.total_label.text() == "Total: 131.50 CHF"
     assert len(item_rows(detail)) == 2
@@ -229,6 +231,7 @@ def test_detail_panel_allows_empty_details(window):
     panel = detail.panel
     panel.qty_input.setText("2")
     panel.price_input.setText("50")
+    panel._select_code("011")
     panel.save_button.click()
     items = window.storage.line_items_for_project(project.id)
     assert len(items) == 1
@@ -448,6 +451,52 @@ def _template_entries(window, project):
 
 def _combo_codes(combo):
     return [combo.itemData(index) for index in range(combo.count())]
+
+
+def test_detail_panel_code_field_shows_existing_items_code(window):
+    """Opening the panel for an existing item shows its CBS code in the field."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert panel.selected_code() == "011"
+    # the field displays the code although the model shows the first level
+    assert "011" in panel.code_combo.lineEdit().text()
+    assert "Land acquisition" in panel.code_combo.lineEdit().text()
+    assert panel.code_combo.currentIndex() == -1  # not part of the shown level
+    # opening and closing the dropdown keeps the field text
+    panel.code_combo.showPopup()
+    panel.code_combo.hidePopup()
+    assert "011" in panel.code_combo.lineEdit().text()
+    assert panel.selected_code() == "011"
+
+
+def test_detail_panel_code_field_empty_for_new_items(window):
+    """A new line item starts with an empty CBS code field; saving without a code fails."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    assert panel.selected_code() == ""
+    assert panel.code_combo.lineEdit().text() == ""
+    panel.details_input.setText("a")
+    panel.qty_input.setText("2")
+    panel.price_input.setText("50")
+    panel.save_button.click()  # no code picked
+    assert window.storage.line_items_for_project(project.id) == []
+    assert "must not be empty" in panel.error_label.text()
+    # picking a code (here via the popup search) makes saving succeed
+    panel.code_combo.showPopup()
+    panel.code_combo.popup_search().setText("011")
+    panel.code_combo.activated.emit(0)
+    panel.code_combo.hidePopup()
+    assert panel.selected_code() == "011"
+    assert "011" in panel.code_combo.lineEdit().text()
+    panel.save_button.click()
+    assert len(window.storage.line_items_for_project(project.id)) == 1
+    assert panel.error_label.text() == ""
 
 
 def test_detail_panel_code_picker_opens_at_first_level(window):
