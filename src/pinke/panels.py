@@ -365,12 +365,17 @@ class ProjectEditorPanel(EditorPanelBase):
             self._pending_order = None
 
     def _on_subprojects_reordered(self) -> None:
-        """Mark the dragged order as a pending (not yet stored) change."""
+        """Mark the dragged order as pending and renumber the visible rows.
+
+        The stored positions change only on Save, but the list's numbers
+        follow the dragged order immediately.
+        """
         tree = self.subprojects_tree
-        self._pending_order = [
-            tree.topLevelItem(index).data(0, Qt.ItemDataRole.UserRole)[1]
-            for index in range(tree.topLevelItemCount())
-        ]
+        self._pending_order = []
+        for index in range(tree.topLevelItemCount()):
+            item = tree.topLevelItem(index)
+            item.setText(0, f"{index + 1:02d}")
+            self._pending_order.append(item.data(0, Qt.ItemDataRole.UserRole)[1])
 
     def pending_subproject_order(self) -> list[int] | None:
         """The dragged subproject order, or None when nothing was moved."""

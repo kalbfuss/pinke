@@ -209,6 +209,7 @@ reordering and restarts.
 - **THEN** the rows sort by that column's values and the sort indicator shows on the moved column
 
 
+
 ### Requirement: Create and list subprojects in the project detail view
 A project SHALL have subprojects (non-empty name, optional description, one
 owning project, persisted position). The overview's detail view SHALL list
@@ -235,7 +236,7 @@ drag'n'drop reordering; Save SHALL store pending subproject changes first.
 
 #### Scenario: Reorder by drag'n'drop and save
 - **WHEN** the user reorders the subprojects by drag'n'drop in the list and then presses the panel's Save
-- **THEN** the new order is stored (positions updated) before the project data is saved, and the list keeps the new order
+- **THEN** the position numbers in the list already follow the dragged order immediately after the drag ("01", "02", … in the new sequence), the new order is stored (positions updated) only now — before the project data is saved — and the list keeps the new order
 
 #### Scenario: Dropping a row onto another row moves it without losing a row
 - **WHEN** the user drags a subproject row onto another row, between two rows, or onto the empty area of the list

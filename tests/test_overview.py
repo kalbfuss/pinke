@@ -1888,6 +1888,8 @@ def test_subprojects_tree_drop_onto_row_never_loses_a_row(window, monkeypatch, q
     # both rows still there, now swapped; the panel marked the order pending
     assert tree.topLevelItemCount() == 2
     assert [r.text(1) for r in tree_items(tree)] == ["Part B", "Part A"]
+    # the displayed numbers follow the new list order immediately
+    assert [r.text(0) for r in tree_items(tree)] == ["01", "02"]
     assert [r.data(0, Qt.ItemDataRole.UserRole) for r in tree_items(tree)] == [
         ids_before[1], ids_before[0]
     ]  # the subproject ids travel with their rows
@@ -1911,8 +1913,8 @@ def test_overview_subproject_drag_reorder_saved_first_on_save(window):
 
     _drag_reorder(panel, 0, 2)  # move "Part A" to the end
     assert [r.text(1) for r in tree_items(tree)] == ["Part B", "Part C", "Part A"]
-    # the numbers travel with their rows; they renumber only after Save
-    assert [r.text(0) for r in tree_items(tree)] == ["02", "03", "01"]
+    # the numbers follow the new list order immediately; storage stays pending
+    assert [r.text(0) for r in tree_items(tree)] == ["01", "02", "03"]
     assert panel.pending_subproject_order() is not None
     # not stored yet
     assert [s.name for s in window.storage.list_subprojects(project.id)] == [
