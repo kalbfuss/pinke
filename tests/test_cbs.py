@@ -208,7 +208,7 @@ def test_cost_tree_aggregates_and_numbers():
     assert foundation.code == "211"
     assert foundation.total == 110.0
     # two items on one code are numbered in storage order
-    assert [display for _item, display in foundation.items] == ["211.1", "211.2"]
+    assert [display for _item, display in foundation.items] == ["211.01", "211.02"]
     assert [item.description for item, _display in foundation.items] == ["a", "b"]
     assert [display for _item, display in frame.items] == ["212"]  # single: plain
 

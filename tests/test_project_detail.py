@@ -249,7 +249,7 @@ def test_detail_tree_numbers_duplicate_codes(window):
 
     # both items sit under entry 011, numbered in storage order
     rows = item_rows(detail)
-    assert [row.text(0) for row in rows] == ["011.1", "011.2"]
+    assert [row.text(0) for row in rows] == ["011.01", "011.02"]
     assert [row.text(1) for row in rows] == ["ten", "two"]
 
     items = window.storage.line_items_for_project(project.id)  # insertion order
@@ -319,7 +319,7 @@ def test_detail_tree_aggregates_higher_levels(window):
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "item"
         and row.text(0).startswith("012")
     ]
-    assert [row.text(0) for row in item_rows_012] == ["012.1", "012.2"]
+    assert [row.text(0) for row in item_rows_012] == ["012.01", "012.02"]
 
 
 def test_detail_tree_expand_collapse_toolbar(window):
