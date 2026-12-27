@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from pinke.i18n import bkp_tr
-from pinke.models import LineItem, line_total
+from pinke.models import LineItem, converted_total
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
@@ -214,7 +214,7 @@ def cost_tree(entries: list[CbsEntry], items: list[LineItem]) -> list[CostNode]:
     for entry in reversed(ordered):
         key = _key(entry)
         own = items_by_code.get(entry.code, [])
-        total = sum(line_total(item) for item in own)
+        total = sum(converted_total(item) for item in own)
         count = len(own)
         for child in children.get(key, []):
             total += totals[_key(child)]
@@ -234,7 +234,7 @@ def cost_tree(entries: list[CbsEntry], items: list[LineItem]) -> list[CostNode]:
             entry=entry,
             code=code,
             total=totals.get(key, 0.0) if entry is not None else sum(
-                line_total(item) for item in own
+                converted_total(item) for item in own
             ),
             items=display,
             legacy=bool(own) and (entry is None or bool(children.get(key))),

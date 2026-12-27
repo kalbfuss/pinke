@@ -8,6 +8,7 @@ HISTORY_TABLES = [
     "transaction",
     "projects_version",
     "line_items_version",
+    "exchange_rates_version",
     "cbs_templates_version",
     "cbs_entries_version",
     "folders_version",

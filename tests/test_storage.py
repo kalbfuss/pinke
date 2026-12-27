@@ -135,8 +135,10 @@ def test_add_line_item_validation(storage):
         storage.add_line_item(p.id, "x", 0, 1.0, "011")
     with pytest.raises(ValidationError):
         storage.add_line_item(p.id, "x", -1, 1.0, "011")
-    with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", 1, -1.0, "011")
+    # a negative unit price is a credit (Gutschrift) and is allowed
+    credit = storage.add_line_item(p.id, "x", 1, -1.0, "011")
+    assert credit.unit_price == -1.0
+    storage.delete_line_item(credit.id)
     with pytest.raises(ValidationError):
         storage.add_line_item(9999, "x", 1, 1.0, "011")
     assert storage.line_items_for_project(p.id) == []
@@ -586,6 +588,7 @@ def test_snapshot_captures_all_data_tables(storage):
     assert set(state) == {
         "projects",
         "line_items",
+        "exchange_rates",
         "cbs_templates",
         "cbs_entries",
         "folders",
@@ -1128,3 +1131,171 @@ def test_snapshot_restore_roundtrip_with_currencies(storage):
     assert [c.code for c in storage.list_currencies()] == ["CHF", "EUR", "USD"]
     assert storage.get_currency("EUR").symbol == "€"
     assert storage.get_currency("EUR").symbol_position == "suffix"
+
+
+# -- line-item currencies and exchange rates ------------------------------
+
+
+def test_line_item_currency_defaults_to_project_currency(storage):
+    """A line item without an explicit currency gets the project's currency."""
+    p = storage.create_project("Demo")  # default CHF
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
+    assert item.currency_code == "CHF"
+    assert item.total_default == 100.0
+    assert storage.exchange_rates_for_project(p.id) == []
+    # explicit currency equal to the project currency needs no rate row either
+    item2 = storage.add_line_item(p.id, "b", 1, 10.0, "012", currency_code="CHF")
+    assert item2.currency_code == "CHF"
+    assert item2.total_default == 10.0
+    assert storage.exchange_rates_for_project(p.id) == []
+
+
+def test_foreign_currency_creates_rate_row_and_converts(storage):
+    """A foreign-currency item creates a 1.0/1.0 rate row; costs use the buy price."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 100.0, "011", currency_code="EUR")
+    assert item.currency_code == "EUR"
+    assert item.total_default == 100.0  # rate 1.0 initially
+    rates = storage.exchange_rates_for_project(p.id)
+    assert [(r.currency_code, r.buy_price, r.sell_price) for r in rates] == [("EUR", 1.0, 1.0)]
+
+    storage.set_exchange_rate(p.id, "EUR", 1.10, 1.05)
+    item = storage.line_items_for_project(p.id)[0]
+    assert item.total_default == pytest.approx(110.0)  # cost: amount x buy price
+    assert storage.project_total(p.id) == pytest.approx(110.0)
+
+
+def test_credit_uses_sell_price(storage):
+    """A negative line total (Gutschrift) converts with the sell price."""
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "cost", 1, 100.0, "011", currency_code="EUR")
+    credit = storage.add_line_item(p.id, "credit", 1, -100.0, "012", currency_code="EUR")
+    storage.set_exchange_rate(p.id, "EUR", 1.10, 1.05)
+    items = {i.description: i for i in storage.line_items_for_project(p.id)}
+    assert items["cost"].total_default == pytest.approx(110.0)  # buy price
+    assert items["credit"].total_default == pytest.approx(-105.0)  # sell price
+    assert storage.project_total(p.id) == pytest.approx(5.0)
+
+
+def test_set_exchange_rate_validation(storage):
+    """Rate edits reject unknown/primary/unused currencies and non-positive prices."""
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "a", 1, 10.0, "011", currency_code="EUR")
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(9999, "EUR", 1.1, 1.1)
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(p.id, "XXX", 1.1, 1.1)  # not configured
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(p.id, "CHF", 1.1, 1.1)  # the primary currency
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(p.id, "USD", 1.1, 1.1)  # not used by items
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(p.id, "EUR", 0, 1.0)
+    with pytest.raises(ValidationError):
+        storage.set_exchange_rate(p.id, "EUR", 1.0, -1.0)
+    # unchanged after all rejections
+    assert storage.exchange_rates_for_project(p.id)[0].buy_price == 1.0
+
+
+def test_rate_row_pruned_when_currency_no_longer_used(storage):
+    """The table holds only currencies the project's line items use."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011", currency_code="EUR")
+    assert [r.currency_code for r in storage.exchange_rates_for_project(p.id)] == ["EUR"]
+    # switching the item back to the primary currency removes the row
+    storage.update_line_item(item.id, "a", 1, 10.0, "011", currency_code="CHF")
+    assert storage.exchange_rates_for_project(p.id) == []
+    # deleting the last foreign item removes the row as well
+    item2 = storage.add_line_item(p.id, "b", 1, 5.0, "012", currency_code="USD")
+    assert [r.currency_code for r in storage.exchange_rates_for_project(p.id)] == ["USD"]
+    storage.delete_line_item(item2.id)
+    assert storage.exchange_rates_for_project(p.id) == []
+
+
+def test_default_currency_change_converts_rates_and_totals(storage):
+    """Changing the primary currency converts the table and all totals."""
+    p = storage.create_project("Demo")  # CHF
+    chf_item = storage.add_line_item(p.id, "chf", 1, 100.0, "011")  # CHF
+    eur_item = storage.add_line_item(p.id, "eur", 1, 100.0, "012", currency_code="EUR")
+    storage.set_exchange_rate(p.id, "EUR", 1.10, 1.05)
+    assert storage.project_total(p.id) == pytest.approx(210.0)  # 100 CHF + 100 EUR x 1.10
+
+    storage.update_project(p.id, "Demo", p.cbs_template_id, currency_code="EUR")
+    project = storage.get_project(p.id)
+    assert project.currency_code == "EUR"
+    rates = {r.currency_code: r for r in storage.exchange_rates_for_project(p.id)}
+    # the EUR row is gone (now the primary currency); CHF gained 1/1.10 and 1/1.05
+    assert set(rates) == {"CHF"}
+    assert rates["CHF"].buy_price == pytest.approx(1.0 / 1.10)
+    assert rates["CHF"].sell_price == pytest.approx(1.0 / 1.05)
+    items = {i.description: i for i in storage.line_items_for_project(p.id)}
+    assert items["eur"].total_default == 100.0  # now in the primary currency
+    assert items["chf"].total_default == pytest.approx(100.0 / 1.10)
+    assert storage.project_total(p.id) == pytest.approx(100.0 + 100.0 / 1.10)
+
+
+def test_delete_currency_rejects_line_item_and_rate_usage(storage):
+    """A currency used by a line item or a rate row cannot be deleted."""
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "a", 1, 10.0, "011", currency_code="EUR")
+    with pytest.raises(ValidationError, match="cannot be deleted"):
+        storage.delete_currency("EUR")
+    assert storage.get_currency("EUR") is not None
+
+
+def test_copy_project_copies_item_currencies_and_rates(storage):
+    """A duplicated project carries the line-item currencies and the rate table."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 100.0, "011", currency_code="EUR")
+    storage.set_exchange_rate(p.id, "EUR", 1.10, 1.05)
+    clone = storage.copy_project(p.id, None)
+    assert clone is not None
+    cloned_item = storage.line_items_for_project(clone.id)[0]
+    assert cloned_item.currency_code == "EUR"
+    assert cloned_item.total_default == pytest.approx(110.0)
+    assert [
+        (r.currency_code, r.buy_price, r.sell_price)
+        for r in storage.exchange_rates_for_project(clone.id)
+    ] == [("EUR", 1.10, 1.05)]
+
+
+def test_migration_from_pre_line_item_currency_database(tmp_path):
+    """Old line_items gain currency_code/total_default; the rate table is created."""
+    import sqlite3
+
+    db = tmp_path / "old_items.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE currencies (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " code TEXT NOT NULL UNIQUE, symbol TEXT NOT NULL DEFAULT '',"
+        " symbol_position TEXT NOT NULL DEFAULT 'suffix');"
+        "INSERT INTO currencies (code) VALUES ('CHF'), ('EUR'), ('USD');"
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+        " cbs_template_id INTEGER, sponsor TEXT NOT NULL DEFAULT '',"
+        " project_manager TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '',"
+        " description TEXT NOT NULL DEFAULT '', folder_id INTEGER,"
+        " position INTEGER, currency_code TEXT);"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL, description TEXT NOT NULL,"
+        " quantity REAL NOT NULL, unit_price REAL NOT NULL,"
+        " cbs_code TEXT NOT NULL DEFAULT '');"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+        "INSERT INTO projects (name, cbs_template_id, currency_code) VALUES ('Old', 1, 'CHF');"
+        "INSERT INTO line_items (project_id, description, quantity, unit_price, cbs_code)"
+        " VALUES (1, 'a', 2, 50.0, '011');"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        item = s.line_items_for_project(1)[0]
+        assert item.currency_code == "CHF"  # backfilled with the project currency
+        assert item.total_default == 100.0  # backfilled with the raw total
+        assert s.exchange_rates_for_project(1) == []
+        assert s.project_total(1) == 100.0
+    finally:
+        s.close()

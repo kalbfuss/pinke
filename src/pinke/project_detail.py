@@ -14,7 +14,14 @@ from PySide6.QtWidgets import (
 )
 from pinke.cbs import CostNode, cost_tree, localized_entry_title
 from pinke.i18n import tr, trf
-from pinke.models import Currency, LineItem, Project, format_amount, line_total
+from pinke.models import (
+    Currency,
+    LineItem,
+    Project,
+    converted_total,
+    format_amount,
+    line_total,
+)
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError, parse_number
 from typing import TYPE_CHECKING
@@ -91,6 +98,7 @@ class ProjectDetailScreen(QWidget):
                 ITEM_COLUMN_INDEX["qty"],
                 ITEM_COLUMN_INDEX["price"],
                 ITEM_COLUMN_INDEX["total"],
+                ITEM_COLUMN_INDEX["total_default"],
             ),
         )
         self.column_config = ColumnConfig(
@@ -189,6 +197,7 @@ class ProjectDetailScreen(QWidget):
         if self.project is None:
             return
         currency = self._currency()
+        currencies = {c.code: c for c in self.storage.list_currencies()}
         template = self.storage.get_template(self.project.cbs_template_id)
         entries = (
             self.storage.entries_for_template(template.id) if template else []
@@ -214,7 +223,8 @@ class ProjectDetailScreen(QWidget):
                 set_tree_cells(
                     self.items_tree,
                     entry_row,
-                    (node.code, titles.get(node.code, ""), "", "", "", node.total),
+                    # entry rows aggregate exclusively in the default currency
+                    (node.code, titles.get(node.code, ""), "", "", "", "", "", node.total),
                     currency,
                 )
                 entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
@@ -226,6 +236,9 @@ class ProjectDetailScreen(QWidget):
                 self._rows.append(("entry", node.code))
                 for line_item, display_code in node.items:
                     item_row = QTreeWidgetItem()
+                    item_currency = (
+                        currencies.get(line_item.currency_code) if line_item.currency_code else None
+                    ) or currency
                     set_tree_cells(
                         self.items_tree,
                         item_row,
@@ -234,8 +247,10 @@ class ProjectDetailScreen(QWidget):
                             "",
                             line_item.description,
                             f"{line_item.quantity:g}",
-                            line_item.unit_price,
-                            line_total(line_item),
+                            (line_item.unit_price, item_currency),
+                            (line_total(line_item), item_currency),
+                            line_item.currency_code or "",
+                            (converted_total(line_item), currency),
                         ),
                         currency,
                     )
@@ -428,6 +443,7 @@ class ProjectDetailScreen(QWidget):
         try:
             quantity = parse_number(str(values["quantity"]), "quantity")
             price = parse_number(str(values["unit_price"]), "unit price")
+            currency_code = values.get("currency_code") or None
             if self.panel.creating:
                 item = self.storage.add_line_item(
                     self.project.id,
@@ -435,6 +451,7 @@ class ProjectDetailScreen(QWidget):
                     quantity,
                     price,
                     str(values["cbs_code"]),
+                    currency_code=currency_code,
                 )
             else:
                 item = self.storage.update_line_item(
@@ -443,6 +460,7 @@ class ProjectDetailScreen(QWidget):
                     quantity,
                     price,
                     str(values["cbs_code"]),
+                    currency_code=currency_code,
                 )
         except ValidationError as exc:
             self.panel.set_error(str(exc))

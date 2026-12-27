@@ -55,6 +55,26 @@ class LineItem:
     unit_price: float
     cbs_code: str = ""
     id: int | None = None
+    currency_code: str | None = None
+    """Code of the line item's currency (None = the project's primary currency)."""
+    total_default: float | None = None
+    """The line total converted into the project's primary currency (stored)."""
+
+
+@dataclass
+class ExchangeRate:
+    """One row of a project's exchange-rate table.
+
+    ``buy_price`` is the price of 1 unit of ``currency_code`` in the
+    project's primary currency when buying (used for costs), ``sell_price``
+    the price when selling (used for credits).
+    """
+
+    project_id: int
+    currency_code: str
+    buy_price: float
+    sell_price: float
+    id: int | None = None
 
 
 PREFIX = "prefix"
@@ -81,13 +101,36 @@ class Currency:
 
 
 def line_total(item: LineItem) -> float:
-    """Extended price of a single line item."""
+    """Extended price of a single line item in the item's own currency."""
     return item.quantity * item.unit_price
 
 
+def convert_to_default(amount: float, buy_price: float, sell_price: float) -> float:
+    """Convert an amount in a foreign currency into the primary currency.
+
+    Positive amounts (costs) are converted with the buy price — the price of
+    buying 1 unit of the foreign currency; negative amounts (credits) with
+    the sell price — what 1 unit yields when selling it.
+    """
+    return amount * (buy_price if amount >= 0 else sell_price)
+
+
+def converted_total(item: LineItem) -> float:
+    """The line item's total in the project's primary currency.
+
+    Uses the stored ``total_default`` when present (the storage recomputes
+    it on every relevant change) and falls back to the raw line total, so
+    items in the primary currency and pure-model callers without the field
+    behave identically.
+    """
+    if item.total_default is not None:
+        return item.total_default
+    return line_total(item)
+
+
 def project_total(items: list[LineItem]) -> float:
-    """Project total: sum of quantity x unit price over all line items."""
-    return sum(line_total(item) for item in items)
+    """Project total in the primary currency: sum of the converted totals."""
+    return sum(converted_total(item) for item in items)
 
 
 def manual_order_key(obj) -> tuple:

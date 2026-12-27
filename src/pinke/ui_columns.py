@@ -60,6 +60,8 @@ ITEM_COLUMNS: list[tuple[str, str, bool]] = [
     ("qty", "Qty", False),
     ("price", "Unit price", False),
     ("total", "Total", False),
+    ("currency", "Currency", False),
+    ("total_default", "Total in default currency", False),
 ]
 """Line-item table columns as (key, header msgid, locked) in display order.
 
@@ -67,9 +69,21 @@ The table always has all columns with stable indices; visibility is pure
 header state. The locked CBS-code column is always visible and first (the
 analog of the overview's Name). ``description`` is the CBS entry's title
 from the project's template; ``details`` is the line item's own text.
+``currency`` is the line item's currency code; ``total`` is the line total
+in the item's own currency, ``total_default`` the converted total in the
+project's primary currency (the only column entry rows aggregate).
 """
 
-DEFAULT_ITEM_COLUMNS = ("code", "description", "details", "qty", "price", "total")
+DEFAULT_ITEM_COLUMNS = (
+    "code",
+    "description",
+    "details",
+    "qty",
+    "price",
+    "total",
+    "currency",
+    "total_default",
+)
 """Column keys visible when no configuration is stored."""
 
 ITEM_COLUMN_INDEX = {

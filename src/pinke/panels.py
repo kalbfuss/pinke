@@ -50,6 +50,22 @@ def _folder_picker_entries(folders: list[Folder]) -> list[tuple[Folder, int]]:
     return entries
 
 
+def fill_currency_combo(combo: QComboBox, storage: Storage) -> None:
+    """Fill a currency picker with the configured currencies as "CODE (symbol)"."""
+    combo.clear()
+    for currency in storage.list_currencies():
+        label = currency.code
+        if currency.symbol:
+            label = f"{currency.code} ({currency.symbol})"
+        combo.addItem(label, userData=currency.code)
+
+
+def selected_currency_code(combo: QComboBox) -> str | None:
+    """The code of the picked currency, or None when the picker is empty."""
+    data = combo.currentData()
+    return str(data) if data is not None else None
+
+
 class EditorPanelBase(QWidget):
     """Shared scaffolding of the editor panels.
 
@@ -214,17 +230,11 @@ class ProjectEditorPanel(EditorPanelBase):
 
     def _load_currencies(self) -> None:
         """Fill the currency picker from the configured currencies."""
-        self.currency_combo.clear()
-        for currency in self.storage.list_currencies():
-            label = currency.code
-            if currency.symbol:
-                label = f"{currency.code} ({currency.symbol})"
-            self.currency_combo.addItem(label, userData=currency.code)
+        fill_currency_combo(self.currency_combo, self.storage)
 
     def selected_currency_code(self) -> str | None:
         """The code of the picked currency, or None when the picker is empty."""
-        data = self.currency_combo.currentData()
-        return str(data) if data is not None else None
+        return selected_currency_code(self.currency_combo)
 
     def _load_folders(self) -> None:
         """Fill the folder picker: top level first, then folders by hierarchy."""
@@ -403,7 +413,7 @@ class FolderEditorPanel(EditorPanelBase):
 
 
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, details, quantity, price.
+    """Editable detail panel for a line item: CBS code, details, quantity, price, currency.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
@@ -417,7 +427,7 @@ class LineItemEditorPanel(EditorPanelBase):
         super().__init__(parent)
         self.storage = storage
         self.project: Project | None = None
-        """The bound project; combo entries retranslate while it is set."""
+        """The bound project; the currency picker defaults to its currency."""
         self.item_id: int | None = None
         """The edited line item's id in edit mode, None in create mode."""
 
@@ -425,17 +435,20 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_label = QLabel()
         self.qty_label = QLabel()
         self.price_label = QLabel()
+        self.currency_label = QLabel()
         for label in (
             self.code_label,
             self.details_label,
             self.qty_label,
             self.price_label,
+            self.currency_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = QComboBox()
         self.details_input = QLineEdit()
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
+        self.currency_combo = QComboBox()
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -443,6 +456,7 @@ class LineItemEditorPanel(EditorPanelBase):
         form.addRow(self.details_label, self.details_input)
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
+        form.addRow(self.currency_label, self.currency_combo)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -459,6 +473,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_label.setText(tr("Details"))
         self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
+        self.currency_label.setText(tr("Currency"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
@@ -527,6 +542,11 @@ class LineItemEditorPanel(EditorPanelBase):
         self.qty_input.clear()
         self.price_input.clear()
         self._load_codes(project)
+        fill_currency_combo(self.currency_combo, self.storage)
+        code = project.currency_code or self.storage.default_currency_code()
+        index = self.currency_combo.findData(code)
+        if index >= 0:
+            self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(False)
         self.set_error("")
 
@@ -545,6 +565,11 @@ class LineItemEditorPanel(EditorPanelBase):
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
         self._select_code(item.cbs_code)
+        fill_currency_combo(self.currency_combo, self.storage)
+        code = item.currency_code or project.currency_code
+        index = self.currency_combo.findData(code)
+        if index >= 0:
+            self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(True)
         self.set_error("")
 
@@ -559,4 +584,5 @@ class LineItemEditorPanel(EditorPanelBase):
             "quantity": self.qty_input.text(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),
+            "currency_code": selected_currency_code(self.currency_combo),
         }

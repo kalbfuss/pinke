@@ -8,7 +8,8 @@ from pinke.validation import (
     require_entry_code,
     require_entry_parent,
     require_non_empty,
-    require_non_negative_price,
+    require_positive_rate,
+    require_price,
     require_positive_quantity,
     require_template_name,
 )
@@ -32,11 +33,18 @@ def test_require_positive_quantity():
     assert require_positive_quantity(0.5) == 0.5
 
 
-def test_require_non_negative_price():
+def test_require_price_allows_negative_credits():
+    assert require_price(-0.01) == -0.01
+    assert require_price(0) == 0
+    assert require_price(12.5) == 12.5
+
+
+def test_require_positive_rate():
     with pytest.raises(ValidationError):
-        require_non_negative_price(-0.01)
-    assert require_non_negative_price(0) == 0
-    assert require_non_negative_price(12.5) == 12.5
+        require_positive_rate(0, "buy price")
+    with pytest.raises(ValidationError):
+        require_positive_rate(-1, "sell price")
+    assert require_positive_rate(1.1, "buy price") == 1.1
 
 
 def test_parse_number():
@@ -140,8 +148,6 @@ def test_german_validation_messages():
             require_non_empty("", "project name")
         with pytest.raises(ValidationError, match="Die Menge muss größer als null sein"):
             require_positive_quantity(0)
-        with pytest.raises(ValidationError, match="Der Einzelpreis darf nicht negativ sein"):
-            require_non_negative_price(-1)
         with pytest.raises(ValidationError, match="Menge muss eine Zahl sein"):
             parse_number("abc", "quantity")
         with pytest.raises(ValidationError, match="Der Vorlagenname darf nicht leer sein"):

@@ -67,3 +67,32 @@ def test_format_amount_without_currency_stays_plain():
     """Without a currency the amount keeps its plain format."""
     assert format_amount(100) == "100.00"
     assert format_amount(100, None) == "100.00"
+
+
+def test_convert_to_default_uses_buy_for_costs_and_sell_for_credits():
+    import pytest
+
+    from pinke.models import convert_to_default
+
+    assert convert_to_default(100.0, 1.10, 1.05) == pytest.approx(110.0)  # cost: buy price
+    assert convert_to_default(-100.0, 1.10, 1.05) == pytest.approx(-105.0)  # credit: sell price
+    assert convert_to_default(0.0, 1.10, 1.05) == 0.0
+
+
+def test_converted_total_prefers_the_stored_field():
+    from pinke.models import LineItem, converted_total, line_total
+
+    item = LineItem(project_id=1, description="a", quantity=2, unit_price=50.0)
+    assert converted_total(item) == line_total(item) == 100.0  # fallback
+    item.total_default = 110.0
+    assert converted_total(item) == 110.0
+
+
+def test_project_total_aggregates_converted_totals_only():
+    from pinke.models import LineItem, project_total
+
+    items = [
+        LineItem(project_id=1, description="a", quantity=1, unit_price=100.0, total_default=110.0),
+        LineItem(project_id=1, description="b", quantity=1, unit_price=50.0),  # fallback: raw
+    ]
+    assert project_total(items) == 160.0

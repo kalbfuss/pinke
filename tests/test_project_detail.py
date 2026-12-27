@@ -93,19 +93,26 @@ def test_detail_line_items_rendered_as_tree(window):
         "Qty",
         "Unit price",
         "Total",
+        "Currency",
+        "Total in default currency",
     ]
     # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
     rows = tree_items(tree)
     assert [row.text(0) for row in rows] == ["0", "01", "011", "011"]
     entry_row = rows[2]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
-    assert entry_row.text(5) == "100.00 CHF"  # aggregated subtree total
+    # entry rows aggregate exclusively in the default currency (column 7)
+    assert entry_row.text(5) == ""
+    assert entry_row.text(6) == ""
+    assert entry_row.text(7) == "100.00 CHF"  # aggregated subtree total
     item_row = rows[3]
     assert item_row.text(0) == "011"  # a single item keeps the plain code
     assert item_row.text(2) == "a"
     assert item_row.text(3) == "2"
     assert item_row.text(4) == "50.00 CHF"
-    assert item_row.text(5) == "100.00 CHF"
+    assert item_row.text(5) == "100.00 CHF"  # total in the item's currency
+    assert item_row.text(6) == "CHF"  # the item's currency
+    assert item_row.text(7) == "100.00 CHF"  # converted total
 
 
 def test_detail_delete_acts_on_selected_row(window):
@@ -282,14 +289,17 @@ def test_detail_tree_aggregates_higher_levels(window):
         kind, key = row.data(0, Qt.ItemDataRole.UserRole)
         by_code.setdefault(key, row)
     # both leaves sit under 01, whose parent 0 aggregates everything
-    assert by_code["01"].text(5) == "110.00 CHF"  # 100.00 + 10.00
-    assert by_code["0"].text(5) == "110.00 CHF"
-    assert by_code["011"].text(5) == "100.00 CHF"
-    assert by_code["012"].text(5) == "10.00 CHF"
-    # entry rows carry no Details/Qty/Unit price
+    # (entry rows aggregate in the default-currency column 7 only)
+    assert by_code["01"].text(7) == "110.00 CHF"  # 100.00 + 10.00
+    assert by_code["0"].text(7) == "110.00 CHF"
+    assert by_code["011"].text(7) == "100.00 CHF"
+    assert by_code["012"].text(7) == "10.00 CHF"
+    # entry rows carry no Details/Qty/Unit price/item-currency Total
     assert by_code["01"].text(2) == ""
     assert by_code["01"].text(3) == ""
     assert by_code["01"].text(4) == ""
+    assert by_code["01"].text(5) == ""
+    assert by_code["01"].text(6) == ""
 
     window.storage.add_line_item(project.id, "c", 1, 1.0, "012")
     detail.refresh()
@@ -299,8 +309,8 @@ def test_detail_tree_aggregates_higher_levels(window):
         for row in rows
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "entry"
     }
-    assert by_code["01"].text(5) == "111.00 CHF"  # aggregation updated
-    assert by_code["012"].text(5) == "11.00 CHF"
+    assert by_code["01"].text(7) == "111.00 CHF"  # aggregation updated
+    assert by_code["012"].text(7) == "11.00 CHF"
     # the two items on 012 are numbered
     item_rows_012 = [
         row
@@ -543,7 +553,7 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
     assert header.isSectionHidden(2)  # Details hidden
     assert not header.isSectionHidden(1)  # Description shown
     assert settings.value("columns/project-itemsVisible") == (
-        "code,description,qty,price,total"
+        "code,description,qty,price,total,currency,total_default"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
@@ -567,7 +577,7 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # CBS code still first
     assert win.settings.value("columns/project-itemsOrder") == (
-        "code,total,description,details,qty,price"
+        "code,total,description,details,qty,price,currency,total_default"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])

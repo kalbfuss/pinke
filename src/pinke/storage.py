@@ -28,11 +28,13 @@ from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries
 from pinke.i18n import tr, trf
 from pinke.models import (
     Currency,
+    ExchangeRate,
     Folder,
     LineItem,
     Project,
     PREFIX,
     SUFFIX,
+    convert_to_default,
     manual_order_key,
 )
 from pinke.models import project_total as compute_total
@@ -43,8 +45,9 @@ from pinke.validation import (
     require_entry_code,
     require_entry_parent,
     require_non_empty,
-    require_non_negative_price,
     require_positive_quantity,
+    require_positive_rate,
+    require_price,
     require_symbol_position,
     require_template_name,
 )
@@ -96,6 +99,9 @@ class ProjectRow(Base):
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
+    exchange_rates = relationship(
+        "ExchangeRateRow", cascade="all, delete-orphan", back_populates="project"
+    )
     template = relationship("CbsTemplateRow")
 
 
@@ -132,7 +138,12 @@ class CurrencyRow(Base):
 
 
 class LineItemRow(Base):
-    """ORM row for the line_items table."""
+    """ORM row for the line_items table.
+
+    ``currency_code`` is the line item's currency (NULL = the project's
+    primary currency, backfilled on migration); ``total_default`` is the
+    stored line total converted into the project's primary currency.
+    """
 
     __versioned__ = {}
     __tablename__ = "line_items"
@@ -144,7 +155,30 @@ class LineItemRow(Base):
     quantity = Column(Float, nullable=False)
     unit_price = Column(Float, nullable=False)
     cbs_code = Column(String, nullable=False, server_default="", default="")
+    currency_code = Column(String(3), nullable=True)
+    total_default = Column(Float, nullable=True)
     project = relationship("ProjectRow", back_populates="line_items")
+
+
+class ExchangeRateRow(Base):
+    """ORM row for the exchange_rates table: one used foreign currency per project.
+
+    ``buy_price`` / ``sell_price`` are the price of 1 unit of
+    ``currency_code`` in the project's primary currency when buying (applied to
+    costs) / selling (applied to credits). Unique per (project, currency).
+    """
+
+    __versioned__ = {}
+    __tablename__ = "exchange_rates"
+    __table_args__ = (UniqueConstraint("project_id", "currency_code"),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    currency_code = Column(String(3), nullable=False)
+    buy_price = Column(Float, nullable=False)
+    sell_price = Column(Float, nullable=False)
+    project = relationship("ProjectRow", back_populates="exchange_rates")
 
 
 class CbsTemplateRow(Base):
@@ -184,6 +218,7 @@ class CbsEntryRow(Base):
 DATA_ROW_CLASSES = (
     ProjectRow,
     LineItemRow,
+    ExchangeRateRow,
     CbsTemplateRow,
     CbsEntryRow,
     FolderRow,
@@ -191,13 +226,13 @@ DATA_ROW_CLASSES = (
 )
 """All versioned data row classes, in snapshot order (read order is irrelevant)."""
 
-DELETE_ORDER = (LineItemRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+DELETE_ORDER = (LineItemRow, ExchangeRateRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
 """Restore deletion order: children before parents so foreign keys hold."""
 
-INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, LineItemRow)
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow)
 """Restore insertion order: parents before children so foreign keys hold."""
 
-UPDATE_ORDER = (CurrencyRow, ProjectRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow)
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
@@ -221,6 +256,7 @@ class Storage:
         self._backfill_item_positions()
         self._seed_currencies()
         self._backfill_project_currencies()
+        self._backfill_item_currencies()
 
     def _seed_currencies(self) -> None:
         """Fill an empty currencies table with the built-in seed currencies."""
@@ -262,6 +298,26 @@ class Storage:
         for row in rows:
             row.currency_code = default
             changed = True
+        if changed:
+            self._session.commit()
+
+    def _backfill_item_currencies(self) -> None:
+        """Give existing line items the project's currency and the raw total.
+
+        Rows from before the currency columns existed get ``currency_code`` =
+        the project's primary currency and ``total_default`` =
+        quantity x unit_price (the implicit rate 1 of the primary currency).
+        """
+        changed = False
+        rows = self._session.execute(select(LineItemRow)).scalars()
+        for row in rows:
+            if row.currency_code is None:
+                project = self._session.get(ProjectRow, row.project_id)
+                row.currency_code = project.currency_code if project else None
+                changed = True
+            if row.total_default is None:
+                row.total_default = row.quantity * row.unit_price
+                changed = True
         if changed:
             self._session.commit()
 
@@ -532,9 +588,59 @@ class Storage:
         row.location = location
         row.description = description
         if currency_code is not None:
-            row.currency_code = self._require_currency(currency_code)
+            currency_code = self._require_currency(currency_code)
+            if currency_code != row.currency_code:
+                self._change_project_currency(row, currency_code)
         self._session.commit()
         return self._to_project(row)
+
+    def _change_project_currency(self, project_row: ProjectRow, new_code: str) -> None:
+        """Switch the project's primary currency, converting its rate table.
+
+        Every stored rate (the price of 1 unit of a currency in the old
+        primary currency) is divided by the old rate of the new primary
+        currency — its stored buy/sell price, or 1.0 when it was the old
+        primary or has no stored rate. The new primary's row is removed; the
+        old primary gains a row of 1 / factor when line items still use it.
+        All line items' converted totals are recomputed afterwards.
+        """
+        old_code = project_row.currency_code
+        rates = {
+            row.currency_code: row
+            for row in self._session.execute(
+                select(ExchangeRateRow).where(
+                    ExchangeRateRow.project_id == project_row.id
+                )
+            ).scalars()
+        }
+
+        def old_rate(code: str, attr: str) -> float:
+            if code == old_code:
+                return 1.0
+            rate_row = rates.get(code)
+            return float(getattr(rate_row, attr)) if rate_row is not None else 1.0
+
+        factor_buy = old_rate(new_code, "buy_price")
+        factor_sell = old_rate(new_code, "sell_price")
+        for code, rate_row in rates.items():
+            if code == new_code:
+                self._session.delete(rate_row)
+            else:
+                rate_row.buy_price = rate_row.buy_price / factor_buy
+                rate_row.sell_price = rate_row.sell_price / factor_sell
+        project_row.currency_code = new_code
+        project = self._to_project(project_row)
+        if old_code and old_code not in rates and old_code in self.used_foreign_currencies(project.id):
+            self._session.add(
+                ExchangeRateRow(
+                    project_id=project.id,
+                    currency_code=old_code,
+                    buy_price=1.0 / factor_buy,
+                    sell_price=1.0 / factor_sell,
+                )
+            )
+        self._recompute_all_item_totals(project)
+        self._prune_rate_rows(project)
 
     def list_projects(self) -> list[Project]:
         self._require_open()
@@ -727,6 +833,17 @@ class Storage:
                     quantity=item.quantity,
                     unit_price=item.unit_price,
                     cbs_code=item.cbs_code,
+                    currency_code=item.currency_code,
+                    total_default=item.total_default,
+                )
+            )
+        for rate in row.exchange_rates:
+            self._session.add(
+                ExchangeRateRow(
+                    project_id=clone.id,
+                    currency_code=rate.currency_code,
+                    buy_price=rate.buy_price,
+                    sell_price=rate.sell_price,
                 )
             )
         return clone
@@ -841,8 +958,16 @@ class Storage:
         in_use = self._session.execute(
             select(func.count(ProjectRow.id)).where(ProjectRow.currency_code == code)
         ).scalar_one()
-        if in_use:
-            raise ValidationError(tr("currency is used by projects and cannot be deleted"))
+        item_use = self._session.execute(
+            select(func.count(LineItemRow.id)).where(LineItemRow.currency_code == code)
+        ).scalar_one()
+        rate_use = self._session.execute(
+            select(func.count(ExchangeRateRow.id)).where(
+                ExchangeRateRow.currency_code == code
+            )
+        ).scalar_one()
+        if in_use or item_use or rate_use:
+            raise ValidationError(tr("currency is still in use and cannot be deleted"))
         self._session.delete(row)
         self._session.commit()
 
@@ -855,23 +980,35 @@ class Storage:
         quantity: float,
         unit_price: float,
         cbs_code: str = "",
+        currency_code: str | None = None,
     ) -> LineItem:
+        """Add a line item; ``currency_code`` None defaults to the project's primary currency."""
         self._require_open()
         project = self.get_project(project_id)
         if project is None:
             raise ValidationError(tr("project does not exist"))
         description = (description or "").strip()
         quantity = require_positive_quantity(float(quantity))
-        unit_price = require_non_negative_price(float(unit_price))
+        unit_price = require_price(float(unit_price))
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
+        if currency_code is None:
+            currency_code = project.currency_code
+        else:
+            currency_code = self._require_currency(currency_code)
         row = LineItemRow(
             project_id=project_id,
             description=description,
             quantity=quantity,
             unit_price=unit_price,
             cbs_code=cbs_code,
+            currency_code=currency_code,
         )
         self._session.add(row)
+        self._session.flush()
+        if currency_code and currency_code != project.currency_code:
+            self._ensure_rate_row(project.id, currency_code)
+        self._recompute_item_total(row, project)
+        self._prune_rate_rows(project)
         self._session.commit()
         return self._to_line_item(row)
 
@@ -882,20 +1019,31 @@ class Storage:
         quantity: float,
         unit_price: float,
         cbs_code: str = "",
+        currency_code: str | None = None,
     ) -> LineItem | None:
+        """Update a line item; ``currency_code`` None keeps the item's currency."""
         self._require_open()
         row = self._session.get(LineItemRow, item_id)
         if row is None:
             return None
         description = (description or "").strip()
         quantity = require_positive_quantity(float(quantity))
-        unit_price = require_non_negative_price(float(unit_price))
+        unit_price = require_price(float(unit_price))
         project = self.get_project(row.project_id)
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
+        if currency_code is None:
+            currency_code = row.currency_code or project.currency_code
+        else:
+            currency_code = self._require_currency(currency_code)
         row.description = description
         row.quantity = quantity
         row.unit_price = unit_price
         row.cbs_code = cbs_code
+        row.currency_code = currency_code
+        if currency_code and currency_code != project.currency_code:
+            self._ensure_rate_row(project.id, currency_code)
+        self._recompute_item_total(row, project)
+        self._prune_rate_rows(project)
         self._session.commit()
         return self._to_line_item(row)
 
@@ -903,7 +1051,11 @@ class Storage:
         self._require_open()
         row = self._session.get(LineItemRow, item_id)
         if row is not None:
+            project = self.get_project(row.project_id)
             self._session.delete(row)
+            self._session.flush()
+            if project is not None:
+                self._prune_rate_rows(project)
             self._session.commit()
 
     def line_items_for_project(self, project_id: int) -> list[LineItem]:
@@ -916,8 +1068,120 @@ class Storage:
         return [self._to_line_item(row) for row in rows]
 
     def project_total(self, project_id: int) -> float:
+        """Project total in the primary currency (sum of converted totals)."""
         self._require_open()
         return compute_total(self.line_items_for_project(project_id))
+
+    # -- exchange rates --------------------------------------------------
+
+    def _to_exchange_rate(self, row: ExchangeRateRow) -> ExchangeRate:
+        return ExchangeRate(
+            id=row.id,
+            project_id=row.project_id,
+            currency_code=row.currency_code,
+            buy_price=row.buy_price,
+            sell_price=row.sell_price,
+        )
+
+    def exchange_rates_for_project(self, project_id: int) -> list[ExchangeRate]:
+        """The project's exchange-rate rows, ordered by currency code."""
+        self._require_open()
+        rows = self._session.execute(
+            select(ExchangeRateRow)
+            .where(ExchangeRateRow.project_id == project_id)
+            .order_by(ExchangeRateRow.currency_code)
+        ).scalars()
+        return [self._to_exchange_rate(row) for row in rows]
+
+    def used_foreign_currencies(self, project_id: int) -> set[str]:
+        """Currencies of the project's line items except the primary currency."""
+        self._require_open()
+        project = self.get_project(project_id)
+        default = project.currency_code if project is not None else None
+        codes = self._session.execute(
+            select(LineItemRow.currency_code).where(LineItemRow.project_id == project_id)
+        ).scalars()
+        return {code for code in codes if code and code != default}
+
+    def _rate_row(self, project_id: int, currency_code: str) -> ExchangeRateRow | None:
+        return self._session.execute(
+            select(ExchangeRateRow).where(
+                ExchangeRateRow.project_id == project_id,
+                ExchangeRateRow.currency_code == currency_code,
+            )
+        ).scalars().first()
+
+    def _ensure_rate_row(self, project_id: int, currency_code: str) -> None:
+        """Create the rate row (buy = sell = 1.0) when a foreign currency is used."""
+        if self._rate_row(project_id, currency_code) is None:
+            self._session.add(
+                ExchangeRateRow(
+                    project_id=project_id,
+                    currency_code=currency_code,
+                    buy_price=1.0,
+                    sell_price=1.0,
+                )
+            )
+
+    def _prune_rate_rows(self, project: Project) -> None:
+        """Remove rate rows whose currency no line item of the project uses."""
+        used = self.used_foreign_currencies(project.id)
+        for rate in self.exchange_rates_for_project(project.id):
+            if rate.currency_code not in used:
+                row = self._session.get(ExchangeRateRow, rate.id)
+                if row is not None:
+                    self._session.delete(row)
+
+    def _recompute_item_total(self, row: LineItemRow, project: Project) -> None:
+        """Recompute a line item's stored converted total in the primary currency."""
+        amount = row.quantity * row.unit_price
+        currency = row.currency_code or project.currency_code
+        if currency is None or currency == project.currency_code:
+            row.total_default = amount
+            return
+        rate = self._rate_row(project.id, currency)
+        buy = rate.buy_price if rate is not None else 1.0
+        sell = rate.sell_price if rate is not None else 1.0
+        row.total_default = convert_to_default(amount, buy, sell)
+
+    def _recompute_all_item_totals(self, project: Project) -> None:
+        """Recompute every line item's converted total of the project."""
+        rows = self._session.execute(
+            select(LineItemRow).where(LineItemRow.project_id == project.id)
+        ).scalars()
+        for row in rows:
+            self._recompute_item_total(row, project)
+
+    def set_exchange_rate(
+        self, project_id: int, currency_code: str, buy_price: float, sell_price: float
+    ) -> ExchangeRate:
+        """Set a used foreign currency's buy/sell price and recompute the totals.
+
+        Rejects unknown projects or currencies, the project's primary
+        currency, currencies no line item uses, and non-positive prices.
+        """
+        self._require_open()
+        project = self.get_project(project_id)
+        if project is None:
+            raise ValidationError(tr("project does not exist"))
+        currency_code = self._require_currency(currency_code)
+        if currency_code == project.currency_code:
+            raise ValidationError(tr("currency is the project's primary currency"))
+        if currency_code not in self.used_foreign_currencies(project_id):
+            raise ValidationError(tr("currency is not used by line items of this project"))
+        buy_price = require_positive_rate(float(buy_price), "buy price")
+        sell_price = require_positive_rate(float(sell_price), "sell price")
+        row = self._rate_row(project_id, currency_code)
+        if row is None:
+            row = ExchangeRateRow(
+                project_id=project_id, currency_code=currency_code
+            )
+            self._session.add(row)
+        row.buy_price = buy_price
+        row.sell_price = sell_price
+        self._recompute_all_item_totals(project)
+        self._session.commit()
+        return self._to_exchange_rate(row)
 
     # -- CBS templates and entries --------------------------------------
 
@@ -1221,6 +1485,8 @@ class Storage:
             quantity=row.quantity,
             unit_price=row.unit_price,
             cbs_code=row.cbs_code,
+            currency_code=row.currency_code,
+            total_default=row.total_default,
         )
 
     def _template_of_project(self, project: Project | None) -> CbsTemplate:

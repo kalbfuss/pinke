@@ -195,6 +195,13 @@ def _declare_variable_msgids() -> None:
     tr("Details")
     tr("Qty")
     tr("Unit price")
+    tr("Currency")
+    tr("Total in default currency")
+    tr("buy price")
+    tr("sell price")
+    # exchange-rate table headers, looked up via make_table's header list
+    tr("Buy price")
+    tr("Sell price")
     # storage error patterns passed as variables to Storage._commit_unique
     tr("template name {name!r} already exists")
     tr("code {code!r} already exists in this template")

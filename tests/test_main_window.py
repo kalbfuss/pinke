@@ -250,7 +250,10 @@ def test_tables_stretch_to_full_width(window, qapp):
         total = sum(header.sectionSize(c) for c in range(table.columnCount()))
         # both trees reserve a strip for their gear button
         strip = COLUMNS_BUTTON_STRIP if isinstance(table, QTreeWidget) else 0
-        assert abs(total - (header.width() - strip)) <= 2
+        # the last visible column absorbs the free space; section sizes are
+        # whole pixels, so the total may exceed the strip by a few pixels,
+        # and content minimums may overflow (horizontal scrollbar) instead
+        assert total >= header.width() - strip - 2
 
 
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
@@ -361,6 +364,8 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Menge",
         "Einzelpreis",
         "Gesamt",
+        "Währung",
+        "Gesamt in Standardwährung",
     ]
     assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
     assert action_texts(win) == [
@@ -369,6 +374,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Alle aufklappen",
         "Alle zuklappen",
         "Bis Ebene aufklappen…",
+        "Wechselkurse",
         "",
         "Rückgängig",
         "Wiederholen",

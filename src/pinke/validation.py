@@ -31,10 +31,17 @@ def require_positive_quantity(quantity: float) -> float:
     return quantity
 
 
-def require_non_negative_price(price: float) -> float:
-    if price < 0:
-        raise ValidationError(tr("unit price must not be negative"))
-    return price
+def require_price(price: float) -> float:
+    """A unit price may have any sign: negative prices are credits (Gutschriften)."""
+    return float(price)
+
+
+def require_positive_rate(rate: float, field_name: str) -> float:
+    """An exchange rate (buy/sell price) must be greater than zero."""
+    rate = float(rate)
+    if rate <= 0:
+        raise ValidationError(trf("{field} must be greater than zero", field=tr(field_name)))
+    return rate
 
 
 def parse_number(text: str, field_name: str) -> float:

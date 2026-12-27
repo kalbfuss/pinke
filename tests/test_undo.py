@@ -222,3 +222,33 @@ def test_project_currency_change_is_recorded(facade, storage):
     target = stack.undo(wrapped.snapshot())
     storage.restore(target)
     assert storage.get_project(project.id).currency_code == "CHF"
+
+
+def test_set_exchange_rate_is_recorded_and_undoable(facade, storage):
+    """Editing a rate is undoable and restores the converted totals."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    wrapped.add_line_item(project.id, "a", 1, 100.0, "011", currency_code="EUR")
+    wrapped.set_exchange_rate(project.id, "EUR", 1.10, 1.05)
+    assert storage.line_items_for_project(project.id)[0].total_default == pytest.approx(110.0)
+    target = stack.undo(wrapped.snapshot())
+    storage.restore(target)
+    rate = storage.exchange_rates_for_project(project.id)[0]
+    assert rate.buy_price == 1.0 and rate.sell_price == 1.0
+    assert storage.line_items_for_project(project.id)[0].total_default == 100.0
+
+
+def test_primary_currency_change_undo_restores_rates_and_totals(facade, storage):
+    """Undoing a primary-currency change restores the rate table and totals."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    wrapped.add_line_item(project.id, "a", 1, 100.0, "011", currency_code="EUR")
+    wrapped.set_exchange_rate(project.id, "EUR", 1.10, 1.05)
+    wrapped.update_project(project.id, "Demo", project.cbs_template_id, currency_code="EUR")
+    assert storage.get_project(project.id).currency_code == "EUR"
+    target = stack.undo(wrapped.snapshot())
+    storage.restore(target)
+    assert storage.get_project(project.id).currency_code == "CHF"
+    rate = storage.exchange_rates_for_project(project.id)[0]
+    assert rate.currency_code == "EUR" and rate.buy_price == 1.10
+    assert storage.line_items_for_project(project.id)[0].total_default == pytest.approx(110.0)

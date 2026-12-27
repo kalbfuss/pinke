@@ -42,9 +42,15 @@ def set_tree_cells(
     Float cells are money amounts rendered with ``format_amount`` (with the
     given currency when provided); all other values are shown as their
     string form — the same rendering as ``set_table_rows`` for table cells.
+    A cell may also be a ``(value, cell_currency)`` tuple to render one cell
+    with its own currency (e.g. a line-item total in the item's currency next
+    to the converted total in the project currency).
     """
     for column, value in enumerate(cells):
-        text = format_amount(value, currency) if isinstance(value, float) else str(value)
+        cell_currency = currency
+        if isinstance(value, tuple):
+            value, cell_currency = value
+        text = format_amount(value, cell_currency) if isinstance(value, float) else str(value)
         item.setText(column, text)
         item.setTextAlignment(column, column_alignment(tree, column))
 
