@@ -191,9 +191,9 @@ class SubprojectRow(Base):
     """ORM row for the subprojects table: a subproject of a project.
 
     ``project_id`` references the owning project (deleted with it via the
-    cascade); ``name`` is required, ``description`` optional free text.
-    The sequential number within the project is derived from the row order
-    (by id), not stored.
+    cascade); ``name`` is required, ``description`` optional free text;
+    ``position`` is the manual order within the project (dense 0-based,
+    auto-assigned, backfilled on migration).
     """
 
     __versioned__ = {}
@@ -204,6 +204,7 @@ class SubprojectRow(Base):
     )
     name = Column(String, nullable=False)
     description = Column(String, nullable=False, server_default="", default="")
+    position = Column(Integer, nullable=True)
     project = relationship("ProjectRow", back_populates="subprojects")
 
 
@@ -281,9 +282,36 @@ class Storage:
         self._backfill_project_templates()
         self._backfill_positions()
         self._backfill_item_positions()
+        self._backfill_subproject_positions()
         self._seed_currencies()
         self._backfill_project_currencies()
         self._backfill_item_currencies()
+
+    def _backfill_subproject_positions(self) -> None:
+        """Assign dense positions to subprojects that have none, in creation order.
+
+        Runs on every startup but only touches rows with a NULL position, so
+        a user-reordered list keeps its order.
+        """
+        changed = False
+        rows = self._session.execute(select(SubprojectRow)).scalars()
+        groups: dict[int, list] = {}
+        for row in rows:
+            groups.setdefault(row.project_id, []).append(row)
+        for group in groups.values():
+            if all(row.position is not None for row in group):
+                continue
+            next_pos = max(
+                (row.position for row in group if row.position is not None),
+                default=-1,
+            ) + 1
+            for row in sorted(group, key=lambda r: r.id):  # creation order
+                if row.position is None:
+                    row.position = next_pos
+                    next_pos += 1
+                    changed = True
+        if changed:
+            self._session.commit()
 
     def _seed_currencies(self) -> None:
         """Fill an empty currencies table with the built-in seed currencies."""
@@ -1118,20 +1146,57 @@ class Storage:
             project_id=project_id,
             name=require_non_empty(name, "subproject name"),
             description=(description or "").strip(),
+            position=self._append_position(
+                SubprojectRow, SubprojectRow.project_id, project_id
+            ),
         )
         self._session.add(row)
         self._session.commit()
         return self._to_subproject(row)
 
     def list_subprojects(self, project_id: int) -> list[Subproject]:
-        """The project's subprojects in creation order (by id)."""
+        """The project's subprojects in manual order (position, name, id)."""
         self._require_open()
         rows = self._session.execute(
-            select(SubprojectRow)
-            .where(SubprojectRow.project_id == project_id)
-            .order_by(SubprojectRow.id)
+            select(SubprojectRow).where(SubprojectRow.project_id == project_id)
         ).scalars()
-        return [self._to_subproject(row) for row in rows]
+        return [
+            self._to_subproject(row)
+            for row in sorted(rows, key=manual_order_key)
+        ]
+
+    def delete_subproject(self, subproject_id: int) -> bool:
+        """Delete a subproject and renumber the remaining positions densely."""
+        self._require_open()
+        row = self._session.get(SubprojectRow, subproject_id)
+        if row is None:
+            return False
+        project_id = row.project_id
+        self._session.delete(row)
+        self._session.flush()
+        self._renumber_group(SubprojectRow, SubprojectRow.project_id, project_id)
+        self._session.commit()
+        return True
+
+    def reorder_subprojects(self, project_id: int, ordered_ids: list[int]) -> None:
+        """Persist a drag'n'drop order: dense positions in the given id order.
+
+        ``ordered_ids`` must be exactly the project's subproject ids.
+        """
+        self._require_open()
+        if self._session.get(ProjectRow, project_id) is None:
+            raise ValidationError(tr("project does not exist"))
+        rows = {
+            row.id: row
+            for row in self._session.execute(
+                select(SubprojectRow).where(SubprojectRow.project_id == project_id)
+            ).scalars()
+        }
+        if set(ordered_ids) != set(rows) or len(ordered_ids) != len(rows):
+            raise ValidationError(tr("invalid subproject order"))
+        for position, subproject_id in enumerate(ordered_ids):
+            rows[subproject_id].position = position
+        self._session.commit()
 
     def _to_subproject(self, row: SubprojectRow) -> Subproject:
         """Convert a subproject row to the domain model."""
@@ -1140,6 +1205,7 @@ class Storage:
             project_id=row.project_id,
             name=row.name,
             description=row.description or "",
+            position=row.position,
         )
 
     # -- exchange rates --------------------------------------------------

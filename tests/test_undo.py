@@ -224,17 +224,35 @@ def test_project_currency_change_is_recorded(facade, storage):
     assert storage.get_project(project.id).currency_code == "CHF"
 
 
-def test_create_subproject_is_recorded_and_undoable(facade, storage):
-    """Creating a subproject is undoable and redoable."""
+def test_subproject_operations_are_recorded_and_undoable(facade, storage):
+    """Create, reorder, and delete of subprojects are undoable and redoable."""
     wrapped, stack = facade
     project = wrapped.create_project("Demo")
-    wrapped.create_subproject(project.id, "Part A", "desc")
-    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part A"]
+    a = wrapped.create_subproject(project.id, "Part A", "desc")
+    b = wrapped.create_subproject(project.id, "Part B")
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part A", "Part B"]
+    # reorder is recorded
+    wrapped.reorder_subprojects(project.id, [b.id, a.id])
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part B", "Part A"]
     storage.restore(stack.undo(wrapped.snapshot()))
-    assert storage.list_subprojects(project.id) == []
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part A", "Part B"]
     storage.restore(stack.redo(wrapped.snapshot()))
+    assert [s.name for s in storage.list_subprojects(project.id)] == ["Part B", "Part A"]
+    # delete is recorded and renumbers
+    wrapped.delete_subproject(b.id)
     subs = storage.list_subprojects(project.id)
-    assert [(s.name, s.description) for s in subs] == [("Part A", "desc")]
+    assert [(s.name, s.position) for s in subs] == [("Part A", 0)]
+    storage.restore(stack.undo(wrapped.snapshot()))
+    subs = storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part B", 0), ("Part A", 1)]
+    # undo once more restores the pre-reorder order (A, B)
+    storage.restore(stack.undo(wrapped.snapshot()))
+    subs = storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part A", 0), ("Part B", 1)]
+    # and once more removes the second create (Part B)
+    storage.restore(stack.undo(wrapped.snapshot()))
+    subs = storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part A", 0)]
 
 
 def test_set_exchange_rate_is_recorded_and_undoable(facade, storage):

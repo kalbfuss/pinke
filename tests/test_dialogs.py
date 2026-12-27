@@ -235,3 +235,35 @@ def test_preferences_dialog_has_general_and_currencies_tabs(tmp_path, storage, q
     titles = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
     assert titles == ["General", "Currencies"]
     assert dialog.currencies_tab.table.rowCount() == 3
+
+
+def test_subproject_dialog_creates_subproject_on_accept(storage, qapp):
+    """SubprojectDialog saves name + description and appends the position."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = storage.create_project("Demo")
+    dialog = SubprojectDialog(storage, project.id)
+    qapp.processEvents()
+    assert dialog.windowTitle() == "Add subproject"
+    dialog.name_input.setText("Part A")
+    dialog.description_edit.setPlainText("first part")
+    dialog.accept()
+    assert dialog.result() == 1  # accepted
+    subs = storage.list_subprojects(project.id)
+    assert [(s.name, s.description, s.position) for s in subs] == [("Part A", "first part", 0)]
+    assert dialog.saved_subproject is not None and dialog.saved_subproject.id == subs[0].id
+    dialog.deleteLater()
+
+
+def test_subproject_dialog_rejects_empty_name(storage, qapp):
+    """An empty name keeps the dialog open with an error and creates nothing."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = storage.create_project("Demo")
+    dialog = SubprojectDialog(storage, project.id)
+    dialog.name_input.setText("   ")
+    dialog.accept()
+    assert dialog.result() == 0  # not accepted
+    assert "must not be empty" in dialog.error_label.text()
+    assert storage.list_subprojects(project.id) == []
+    dialog.deleteLater()

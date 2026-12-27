@@ -186,15 +186,27 @@ def test_existing_database_gains_history_tables(tmp_path):
 
 
 def test_subproject_changes_are_versioned(storage, tmp_path):
-    """Creating a subproject writes a history row; deleting the project versions it."""
+    """Create/reorder/delete of subprojects write history rows."""
     project = storage.create_project("Demo")
     sub = storage.create_subproject(project.id, "Part A", "desc")
+    other = storage.create_subproject(project.id, "Part B")
     rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {sub.id}")
     assert [row.operation_type for row in rows] == [INSERT]
     assert rows[0].name == "Part A" and rows[0].description == "desc"
-    storage.delete_project(project.id)
+    # reorder updates the versioned rows
+    storage.reorder_subprojects(project.id, [other.id, sub.id])
     rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {sub.id}")
-    assert [row.operation_type for row in rows] == [INSERT, DELETE]
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE]
+    assert rows[-1].position == 1
+    # deleting a single subproject is versioned
+    storage.delete_subproject(sub.id)
+    rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {sub.id}")
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
+    # deleting the project versions the remaining subproject
+    # (INSERT + UPDATE from the reorder + DELETE from the project deletion)
+    storage.delete_project(project.id)
+    rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {other.id}")
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
 
 
 def test_folder_changes_are_versioned(storage, tmp_path):

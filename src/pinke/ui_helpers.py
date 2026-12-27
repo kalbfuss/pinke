@@ -158,12 +158,6 @@ ITEM_NOTES_HEIGHT_SETTING_KEY = "itemPanel/notesHeight"
 DEFAULT_ITEM_NOTES_HEIGHT = 160
 """Line-item notes field height when the user never adjusted it."""
 
-SUBPROJECT_DESCRIPTION_HEIGHT_SETTING_KEY = "subprojectPanel/descriptionHeight"
-"""QSettings key of the persisted subproject description field height."""
-
-DEFAULT_SUBPROJECT_DESCRIPTION_HEIGHT = 240
-"""Subproject description field height when the user never adjusted it."""
-
 
 class PanelWidthController(QObject):
     """Persisted width of a detail panel beside a view in a horizontal splitter.

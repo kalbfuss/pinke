@@ -172,11 +172,11 @@ existing databases with empty values for all previously stored line items.
 
 ### Requirement: Persist subprojects
 The system SHALL store each subproject in a `subprojects` table (id,
-project_id referencing the owning project, name, description; empty string
-default), creating the table on existing databases automatically. Deleting
-a project SHALL delete its subprojects. Subprojects SHALL be included in
-undo/redo snapshots and SHALL be versioned like the other data tables
-(`subprojects_version` history table, created automatically on startup).
+project_id, name, description, position), creating the table on existing
+databases and backfilling the position in creation order. Deleting a
+project SHALL delete its subprojects; subprojects SHALL be snapshot-versioned
+and undoable like the other data tables. New subprojects SHALL be appended
+at the end; deleting or reordering SHALL renumber positions densely.
 
 #### Scenario: Old database gains the subprojects table
 - **WHEN** an existing database without the `subprojects` table is opened
@@ -184,7 +184,7 @@ undo/redo snapshots and SHALL be versioned like the other data tables
 
 #### Scenario: Subprojects roundtrip
 - **WHEN** a subproject is created for a project and the projects are listed again
-- **THEN** the subproject is returned with its project, name, and description in creation order
+- **THEN** the subproject is returned with its project, name, description, and position in list order
 
 #### Scenario: Deleting a project deletes its subprojects
 - **WHEN** a project with subprojects is deleted
@@ -193,3 +193,7 @@ undo/redo snapshots and SHALL be versioned like the other data tables
 #### Scenario: Subproject creation is undoable and versioned
 - **WHEN** a subproject is created and then undone
 - **THEN** the subproject is removed again, and the `subprojects_version` history table records the insert and the delete
+
+#### Scenario: Reordering and deleting subprojects renumbers positions
+- **WHEN** subprojects are reordered or one is deleted
+- **THEN** the remaining subprojects have dense consecutive positions in the new order, and the changes are versioned and undoable

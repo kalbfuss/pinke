@@ -171,7 +171,7 @@ def test_line_item_notes_roundtrip(storage):
 
 
 def test_create_and_list_subprojects(storage):
-    """Subprojects belong to a project and are listed in creation order."""
+    """Subprojects belong to a project and are listed in position order."""
     p = storage.create_project("Demo")
     other = storage.create_project("Other")
     a = storage.create_subproject(p.id, "Part A", "first part")
@@ -179,10 +179,64 @@ def test_create_and_list_subprojects(storage):
     assert a.project_id == p.id
     assert a.name == "Part A" and a.description == "first part"
     assert b.name == "Part B" and b.description == ""  # name stripped, default desc
+    # position is auto-assigned, appended at the end (dense, 0-based)
+    assert (a.position, b.position) == (0, 1)
     subs = storage.list_subprojects(p.id)
     assert [s.id for s in subs] == [a.id, b.id]
     assert [s.name for s in subs] == ["Part A", "Part B"]
     assert storage.list_subprojects(other.id) == []
+
+
+def test_reorder_subprojects(storage):
+    """reorder_subprojects persists a new order with dense positions."""
+    p = storage.create_project("Demo")
+    a = storage.create_subproject(p.id, "A")
+    b = storage.create_subproject(p.id, "B")
+    c = storage.create_subproject(p.id, "C")
+    storage.reorder_subprojects(p.id, [c.id, a.id, b.id])
+    subs = storage.list_subprojects(p.id)
+    assert [s.name for s in subs] == ["C", "A", "B"]
+    assert [s.position for s in subs] == [0, 1, 2]
+    with pytest.raises(ValidationError):
+        storage.reorder_subprojects(p.id, [a.id, b.id])  # incomplete set
+    with pytest.raises(ValidationError):
+        storage.reorder_subprojects(p.id, [a.id, b.id, c.id, 9999])  # foreign id
+    with pytest.raises(ValidationError):
+        storage.reorder_subprojects(9999, [])  # unknown project
+    # the failed reorders changed nothing
+    assert [s.name for s in storage.list_subprojects(p.id)] == ["C", "A", "B"]
+
+
+def test_delete_subproject_renumbers(storage):
+    """Deleting a subproject removes it and renumbers the rest densely."""
+    p = storage.create_project("Demo")
+    a = storage.create_subproject(p.id, "A")
+    b = storage.create_subproject(p.id, "B")
+    c = storage.create_subproject(p.id, "C")
+    assert storage.delete_subproject(b.id) is True
+    subs = storage.list_subprojects(p.id)
+    assert [(s.name, s.position) for s in subs] == [("A", 0), ("C", 1)]
+    assert storage.delete_subproject(9999) is False  # unknown id
+
+
+def test_subproject_positions_backfilled_on_reopen(storage):
+    """Rows without a position get dense positions in creation order on startup."""
+    import sqlalchemy as sa
+
+    p = storage.create_project("Demo")
+    a = storage.create_subproject(p.id, "A")
+    b = storage.create_subproject(p.id, "B")
+    engine = sa.create_engine(f"sqlite:///{storage.path}")
+    with engine.begin() as conn:
+        conn.execute(sa.text("UPDATE subprojects SET position = NULL"))
+    engine.dispose()
+    storage.close()
+    reopened = Storage(storage.path)
+    try:
+        subs = reopened.list_subprojects(p.id)
+        assert [(s.name, s.position) for s in subs] == [("A", 0), ("B", 1)]
+    finally:
+        reopened.close()
 
 
 def test_create_subproject_validation(storage):

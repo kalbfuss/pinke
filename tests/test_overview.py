@@ -1729,110 +1729,183 @@ def test_columns_dialog_keeps_name_first(window, monkeypatch):
 
 
 
-def test_overview_add_subproject_via_panel(window):
-    """Add subproject (with a project selected) opens the create panel; Save lists it numbered."""
-    project = make_project(window)
-    select_tree_row(window.overview.tree, 0)  # selects the project, opens its panel
-    overview = window.overview
-    panel = overview.panel
-    assert not panel.isHidden()
-    assert not overview.subprojects_pane.isHidden()
-    assert tree_headers(overview.subprojects_tree) == ["No.", "Name", "Description"]
-    assert overview.subprojects_label.text() == "Subprojects"
-    assert tree_items(overview.subprojects_tree) == []
-
-    trigger_action(window, "Add subproject")
-    sub_panel = window.overview.subproject_panel
-    assert not sub_panel.isHidden() and not window.overview.panel_container.isHidden()
-    assert panel.isHidden() and window.overview.folder_panel.isHidden()
-    assert sub_panel.project_id == project.id
-    sub_panel.name_input.setText("Part A")
-    sub_panel.description_edit.setPlainText("first part")
-    sub_panel.save_button.click()
-    subs = window.storage.list_subprojects(project.id)
-    assert [(s.name, s.description) for s in subs] == [("Part A", "first part")]
-    # after saving, the project panel reopens with the subprojects tree filled
-    assert not panel.isHidden() and sub_panel.isHidden()
-    assert not overview.subprojects_pane.isHidden()
-    rows = tree_items(overview.subprojects_tree)
-    assert len(rows) == 1
-    assert rows[0].text(0) == "01"
-    assert rows[0].text(1) == "Part A"
-    assert rows[0].text(2) == "first part"
-    assert rows[0].data(0, Qt.ItemDataRole.UserRole) == ("subproject", subs[0].id)
-
-    # a second subproject gets the next number
-    trigger_action(window, "Add subproject")
-    window.overview.subproject_panel.name_input.setText("Part B")
-    window.overview.subproject_panel.save_button.click()
-    rows = tree_items(overview.subprojects_tree)
-    assert [r.text(0) for r in rows] == ["01", "02"]
-    assert [r.text(1) for r in rows] == ["Part A", "Part B"]
+def _confirm_subproject_deletion(monkeypatch, answer):
+    """Patch the delete confirmation to always answer `answer`."""
+    monkeypatch.setattr(
+        "PySide6.QtWidgets.QMessageBox.question",
+        staticmethod(lambda *a, **k: answer),
+    )
 
 
-def test_overview_add_subproject_requires_a_selected_project(window):
-    """Add subproject without a selected project shows an error and opens nothing."""
-    make_project(window)
-    assert window.overview._selected is None
-    trigger_action(window, "Add subproject")
-    assert window.overview.error_label.text() == "select a project first"
-    assert window.overview.subproject_panel.isHidden()
-    assert window.overview.panel_container.isHidden()
+def test_overview_add_subproject_via_dialog(window, monkeypatch):
+    """The subprojects section's Add button opens a dialog; accept creates the subproject."""
+    from pinke.dialogs import SubprojectDialog
 
-
-def test_overview_add_subproject_empty_name_shows_error(window):
-    """Saving the subproject panel with an empty name creates nothing."""
     project = make_project(window)
     select_tree_row(window.overview.tree, 0)
-    window.overview.add_subproject()
-    panel = window.overview.subproject_panel
-    panel.name_input.setText("   ")
-    panel.save_button.click()
+    panel = window.overview.panel
+    assert not panel.isHidden()
+    # the section sits above the Save/Delete buttons and shows No. + Name only
+    assert tree_headers(panel.subprojects_tree) == ["No.", "Name"]
+    assert panel.subprojects_label.text() == "Subprojects"
+    assert panel.add_subproject_button.text() == "Add"
+    assert panel.delete_subproject_button.text() == "Delete"
+    assert tree_items(panel.subprojects_tree) == []
+
+    def fill(dialog):
+        assert dialog.windowTitle() == "Add subproject"
+        dialog.name_input.setText("Part A")
+        dialog.description_edit.setPlainText("first part")
+
+    fake_dialog_exec(monkeypatch, SubprojectDialog, fill)
+    panel.add_subproject_button.click()
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.description, s.position) for s in subs] == [("Part A", "first part", 0)]
+    rows = tree_items(panel.subprojects_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part A")]
+    assert rows[0].data(0, Qt.ItemDataRole.UserRole) == ("subproject", subs[0].id)
+
+    # a second subproject via the dialog gets "02"
+    def fill2(dialog):
+        dialog.name_input.setText("Part B")
+
+    fake_dialog_exec(monkeypatch, SubprojectDialog, fill2)
+    panel.add_subproject_button.click()
+    rows = tree_items(panel.subprojects_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part A"), ("02", "Part B")]
+
+
+def test_overview_subproject_dialog_rejects_empty_name(window, monkeypatch):
+    """Accepting the dialog with an empty name creates nothing, shows an error."""
+    from pinke.dialogs import SubprojectDialog
+
+    project = make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+
+    def fill(dialog):
+        dialog.name_input.setText("   ")
+
+    fake_dialog_exec(monkeypatch, SubprojectDialog, fill)  # accept() fails validation
+    panel.add_subproject_button.click()
     assert window.storage.list_subprojects(project.id) == []
-    assert "must not be empty" in panel.error_label.text()
-    assert not panel.isHidden()  # the panel stays open on invalid input
+    assert tree_items(panel.subprojects_tree) == []
+
+
+def test_overview_delete_subproject_button(window, monkeypatch):
+    """The Delete button removes the selected subproject after confirmation; list renumbers."""
+    from PySide6.QtWidgets import QMessageBox
+
+    _confirm_subproject_deletion(monkeypatch, QMessageBox.Yes)
+    project = make_project(window)
+    a = window.storage.create_subproject(project.id, "Part A")
+    window.storage.create_subproject(project.id, "Part B")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    assert [r.text(1) for r in tree_items(panel.subprojects_tree)] == ["Part A", "Part B"]
+
+    # no selection -> error, nothing happens
+    panel.subprojects_tree.setCurrentItem(None)
+    panel.delete_subproject_button.click()
+    assert window.overview.error_label.text() == "select a subproject first"
+    assert len(window.storage.list_subprojects(project.id)) == 2
+
+    # select "Part A" and delete it
+    panel.subprojects_tree.setCurrentItem(tree_items(panel.subprojects_tree)[0])
+    panel.delete_subproject_button.click()
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part B", 0)]
+    rows = tree_items(panel.subprojects_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part B")]
+    assert a.id not in [s.id for s in subs]
+
+    # cancelling the confirmation keeps the subproject
+    _confirm_subproject_deletion(monkeypatch, QMessageBox.Cancel)
+    panel.subprojects_tree.setCurrentItem(tree_items(panel.subprojects_tree)[0])
+    panel.delete_subproject_button.click()
+    assert len(window.storage.list_subprojects(project.id)) == 1
+
+
+def _drag_reorder(panel, from_index, to_index):
+    """Simulate a drag'n'drop move of a top-level row in the subprojects tree."""
+    tree = panel.subprojects_tree
+    item = tree.takeTopLevelItem(from_index)
+    tree.insertTopLevelItem(to_index, item)
+    # the model reports the move; the panel marks the new order as pending
+    tree.model().rowsMoved.emit(
+        __import__("PySide6.QtCore", fromlist=["QModelIndex"]).QModelIndex(), 0, 0,
+        __import__("PySide6.QtCore", fromlist=["QModelIndex"]).QModelIndex(), 0,
+    )
+
+
+def test_overview_subproject_drag_reorder_saved_first_on_save(window):
+    """Drag'n'drop reorder is pending until the panel's Save stores it first."""
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A")
+    window.storage.create_subproject(project.id, "Part B")
+    window.storage.create_subproject(project.id, "Part C")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    tree = panel.subprojects_tree
+    assert [r.text(1) for r in tree_items(tree)] == ["Part A", "Part B", "Part C"]
+
+    _drag_reorder(panel, 0, 2)  # move "Part A" to the end
+    assert [r.text(1) for r in tree_items(tree)] == ["Part B", "Part C", "Part A"]
+    # the numbers travel with their rows; they renumber only after Save
+    assert [r.text(0) for r in tree_items(tree)] == ["02", "03", "01"]
+    assert panel.pending_subproject_order() is not None
+    # not stored yet
+    assert [s.name for s in window.storage.list_subprojects(project.id)] == [
+        "Part A", "Part B", "Part C",
+    ]
+
+    panel.name_input.setText("Demo renamed")
+    panel.save_button.click()  # Save stores the subproject order first, then the project
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part B", 0), ("Part C", 1), ("Part A", 2)]
+    assert window.storage.get_project(project.id).name == "Demo renamed"
+    assert panel.pending_subproject_order() is None
+    # the reopened panel shows the new order with renumbered rows
+    assert [r.text(1) for r in tree_items(panel.subprojects_tree)] == ["Part B", "Part C", "Part A"]
+    assert [r.text(0) for r in tree_items(panel.subprojects_tree)] == ["01", "02", "03"]
 
 
 def test_overview_project_panel_lists_existing_subprojects(window):
-    """Selecting a project lists its subprojects numbered in the detail panel."""
+    """Selecting a project lists its subprojects (position + name) in the detail panel."""
     project = make_project(window)
     window.storage.create_subproject(project.id, "Part A", "d1")
     window.storage.create_subproject(project.id, "Part B")
     select_tree_row(window.overview.tree, 0)
-    rows = tree_items(window.overview.subprojects_tree)
-    assert [(r.text(0), r.text(1), r.text(2)) for r in rows] == [
-        ("01", "Part A", "d1"),
-        ("02", "Part B", ""),
-    ]
+    rows = tree_items(window.overview.panel.subprojects_tree)
+    assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part A"), ("02", "Part B")]
 
 
-def test_overview_subproject_tree_hidden_in_create_mode(window):
-    """The project panel in create mode (Add project) shows no subprojects tree."""
+def test_overview_subprojects_hidden_in_create_mode(window):
+    """The project panel in create mode (Add project) shows no subprojects section."""
     make_project(window)
     trigger_action(window, "Add project")
-    assert window.overview.panel.creating
-    assert window.overview.subprojects_pane.isHidden()  # no project -> no list
+    panel = window.overview.panel
+    assert panel.creating
+    assert panel.subprojects_tree.isHidden()
+    assert panel.subprojects_label.isHidden()
+    assert panel.add_subproject_button.isHidden()
+    assert panel.delete_subproject_button.isHidden()
 
 
 def test_subproject_ui_labels_follow_the_active_language(window):
-    """The subprojects tree and the create panel are translated to German."""
+    """The subprojects section is translated to German."""
     set_language(GERMAN)
     try:
-        window.apply_language()  # retranslate the existing window, incl. toolbar
+        window.apply_language()  # retranslate the existing window
         project = make_project(window)
         select_tree_row(window.overview.tree, 0)
-        overview = window.overview
-        assert overview.subprojects_label.text() == "Unterprojekte"
-        assert tree_headers(overview.subprojects_tree) == ["Nr.", "Name", "Beschreibung"]
-        toolbar_action(window, "Unterprojekt hinzufügen")  # raises when missing
-        window.overview.add_subproject()
-        sub_panel = window.overview.subproject_panel
-        assert sub_panel.name_label.text() == "Name"
-        assert sub_panel.description_label.text() == "Beschreibung"
-        assert sub_panel.save_button.text() == "Speichern"
-        # no project selected -> German error
-        window.overview._selected = None
-        window.overview.add_subproject()
-        assert window.overview.error_label.text() == "Zuerst ein Projekt auswählen"
+        panel = window.overview.panel
+        assert panel.subprojects_label.text() == "Unterprojekte"
+        assert tree_headers(panel.subprojects_tree) == ["Nr.", "Name"]
+        assert panel.add_subproject_button.text() == "Hinzufügen"
+        assert panel.delete_subproject_button.text() == "Löschen"
+        # no selection -> German error
+        panel.delete_subproject_button.click()
+        assert window.overview.error_label.text() == "Zuerst ein Unterprojekt auswählen"
     finally:
         set_language("en")

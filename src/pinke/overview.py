@@ -10,12 +10,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from pinke.dialogs import SubprojectDialog
 from pinke.i18n import tr, trf
 from pinke.models import Folder, Project, manual_order_key
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError
 from typing import TYPE_CHECKING
-from pinke.panels import FolderEditorPanel, ProjectEditorPanel, SubprojectEditorPanel
+from pinke.panels import FolderEditorPanel, ProjectEditorPanel
 from pinke.ui_columns import (
     ColumnConfig,
     DEFAULT_OVERVIEW_COLUMNS,
@@ -32,7 +33,6 @@ from pinke.ui_helpers import (
 )
 from pinke.ui_trees import (
     CollapseTracker,
-    ConfiguredTree,
     OverviewTree,
     TreeSort,
     kind_icon,
@@ -59,10 +59,9 @@ class ProjectListScreen(QWidget):
     splitter lets the user drag the panel's left edge to adjust its width;
     an adjusted width is persisted and restored. Copy/Cut/Paste/Duplicate
     work on a session clipboard; folder contents expand and collapse. The
-    detail view of a selected project additionally shows its subprojects
-    (numbered "01", "02", … in creation order) in a read-only tree below
-    the project panel; the toolbar's "Add subproject" action opens a create
-    panel for the selected project.
+    project detail panel lists the project's subprojects above its Save/Delete
+    buttons (position + name, Add/Delete buttons, drag'n'drop reordering);
+    Add opens a dialog, and Save stores subproject changes first.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
@@ -107,44 +106,23 @@ class ProjectListScreen(QWidget):
 
         self.panel = ProjectEditorPanel(self.storage, window.settings, self)
         self.folder_panel = FolderEditorPanel(self.storage, window.settings, self)
-        self.subproject_panel = SubprojectEditorPanel(self.storage, window.settings, self)
-        self.subprojects_label = QLabel()
-        self.subprojects_label.setWordWrap(True)
-        self.subprojects_tree = ConfiguredTree(
-            ["No.", "Name", "Description"], numeric_columns=(0,)
-        )
-        self.subprojects_tree.setRootIsDecorated(False)
-        self.subprojects_tree.setMinimumHeight(100)
-        self.subprojects_pane = QWidget()
-        # capped height: the editor panel above keeps the room its resizable
-        # description field needs (buffer pane below the drag handle)
-        self.subprojects_pane.setMaximumHeight(130)
-        subprojects_layout = QVBoxLayout(self.subprojects_pane)
-        subprojects_layout.setContentsMargins(0, 0, 0, 0)
-        subprojects_layout.addWidget(self.subprojects_label)
-        subprojects_layout.addWidget(self.subprojects_tree, 1)
-
         self.panel_container = QWidget()
         container_layout = QVBoxLayout(self.panel_container)
         container_layout.setContentsMargins(0, 0, 0, 0)
-        container_layout.addWidget(self.panel, 1)
+        container_layout.addWidget(self.panel)
         container_layout.addWidget(self.folder_panel)
-        container_layout.addWidget(self.subproject_panel)
-        container_layout.addWidget(self.subprojects_pane)
         self.panel.hide()
         self.folder_panel.hide()
-        self.subproject_panel.hide()
-        self.subprojects_pane.hide()
         self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
         self.panel_container.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
         self.panel.close_button.clicked.connect(self._close_panels)
+        self.panel.add_subproject_button.clicked.connect(self._add_subproject)
+        self.panel.delete_subproject_button.clicked.connect(self._delete_subproject)
         self.folder_panel.save_button.clicked.connect(self._save_folder_panel)
         self.folder_panel.delete_button.clicked.connect(self._delete_panel_folder)
         self.folder_panel.close_button.clicked.connect(self._close_panels)
-        self.subproject_panel.save_button.clicked.connect(self._save_subproject_panel)
-        self.subproject_panel.close_button.clicked.connect(self._close_panels)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.addWidget(self.tree)
@@ -164,7 +142,6 @@ class ProjectListScreen(QWidget):
         )
         self.panel_width.watch_panel(self.panel)
         self.panel_width.watch_panel(self.folder_panel)
-        self.panel_width.watch_panel(self.subproject_panel)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
@@ -180,11 +157,8 @@ class ProjectListScreen(QWidget):
         self.empty_label.setText(tr("No projects yet"))
         retranslate_tree(self.tree)
         self.column_config.retranslate()
-        self.subprojects_label.setText(tr("Subprojects"))
-        retranslate_tree(self.subprojects_tree)
         self.panel.retranslate()
         self.folder_panel.retranslate()
-        self.subproject_panel.retranslate()
         self.refresh()
 
     def refresh(self) -> None:
@@ -359,12 +333,10 @@ class ProjectListScreen(QWidget):
 
     def _show_panel_for(self, kind: str, row_id: int) -> None:
         """Open the matching detail panel in edit mode for the given entry."""
-        self.subproject_panel.hide()
         if kind == "folder":
             folder = self.storage.get_folder(row_id)
             if folder is not None:
                 self.panel.hide()
-                self.subprojects_pane.hide()
                 self.folder_panel.show_folder(folder)
                 self.folder_panel.show()
                 self.panel_container.show()
@@ -374,16 +346,12 @@ class ProjectListScreen(QWidget):
                 self.folder_panel.hide()
                 self.panel.show_project(project)
                 self.panel.show()
-                self._refresh_subprojects()
-                self.subprojects_pane.show()
                 self.panel_container.show()
 
     def _close_panels(self) -> None:
-        """Hide all detail panels, the subprojects pane, and the container."""
+        """Hide both detail panels and their container."""
         self.panel.hide()
         self.folder_panel.hide()
-        self.subproject_panel.hide()
-        self.subprojects_pane.hide()
         self.panel_container.hide()
 
     def _select_entry(self, kind: str, row_id: int) -> None:
@@ -438,8 +406,6 @@ class ProjectListScreen(QWidget):
         self.tree.setCurrentItem(None)
         self.error_label.setText("")
         self.folder_panel.hide()
-        self.subproject_panel.hide()
-        self.subprojects_pane.hide()
         self.panel.show_new(target)
         self.panel.show()
         self.panel_container.show()
@@ -452,71 +418,47 @@ class ProjectListScreen(QWidget):
         self.tree.setCurrentItem(None)
         self.error_label.setText("")
         self.panel.hide()
-        self.subproject_panel.hide()
-        self.subprojects_pane.hide()
         self.folder_panel.show_new(target)
         self.folder_panel.show()
         self.panel_container.show()
         self.folder_panel.name_input.setFocus()
 
-    def _refresh_subprojects(self) -> None:
-        """Rebuild the subprojects tree from storage, numbered in order."""
-        self.subprojects_tree.clear()
-        project_id = self.panel.project_id
-        if project_id is None:
-            return
-        for index, subproject in enumerate(
-            self.storage.list_subprojects(project_id), start=1
-        ):
-            row = QTreeWidgetItem()
-            row.setText(0, f"{index:02d}")
-            row.setText(1, subproject.name)
-            row.setText(2, subproject.description)
-            row.setData(0, Qt.ItemDataRole.UserRole, ("subproject", subproject.id))
-            self.subprojects_tree.addTopLevelItem(row)
-
-    def add_subproject(self) -> None:
-        """Open the subproject panel in create mode for the selected project."""
-        if self._selected is None or self._selected[0] != "project":
+    def _add_subproject(self) -> None:
+        """Open the subproject dialog for the shown project; create on accept."""
+        if self.panel.project_id is None:
             self.error_label.setText(tr("select a project first"))
             return
-        project = self.storage.get_project(self._selected[1])
-        if project is None:
-            self.error_label.setText(tr("project does not exist"))
-            return
         self.error_label.setText("")
-        self.panel.hide()
-        self.folder_panel.hide()
-        self.subprojects_pane.hide()
-        self.subproject_panel.show_new(project.id)
-        self.subproject_panel.show()
-        self.panel_container.show()
-        self.subproject_panel.name_input.setFocus()
+        dialog = SubprojectDialog(self.storage, self.panel.project_id, self)
+        if dialog.exec():
+            self.panel.refresh_subprojects()
 
-    def _save_subproject_panel(self) -> None:
-        """Create the subproject from the panel's fields, then show the project.
-
-        Validation errors show in the panel's error label and keep it open.
-        On success the overview refreshes and reopens the project panel, whose
-        subprojects tree now lists the new subproject.
-        """
-        project_id = self.subproject_panel.project_id
-        if project_id is None:
+    def _delete_subproject(self) -> None:
+        """Delete the selected subproject after confirmation; renumber the list."""
+        subproject_id = self.panel.selected_subproject_id()
+        if subproject_id is None or self.panel.project_id is None:
+            self.error_label.setText(tr("select a subproject first"))
             return
-        values = self.subproject_panel.field_values()
-        try:
-            self.storage.create_subproject(
-                project_id,
-                str(values["name"]),
-                str(values["description"]),
-            )
-        except ValidationError as exc:
-            self.subproject_panel.set_error(str(exc))
+        subproject = next(
+            (
+                sub
+                for sub in self.storage.list_subprojects(self.panel.project_id)
+                if sub.id == subproject_id
+            ),
+            None,
+        )
+        if subproject is None:
+            self.error_label.setText(tr("select a subproject first"))
             return
-        self.subproject_panel.set_error("")
+        if not confirm_yes_no(
+            self,
+            tr("Delete subproject"),
+            trf('Delete the subproject "{label}"?', label=subproject.name),
+        ):
+            return
+        self.storage.delete_subproject(subproject.id)
         self.error_label.setText("")
-        self.refresh()
-        self._select_entry("project", project_id)
+        self.panel.refresh_subprojects()
 
     def _save_panel(self) -> None:
         """Create or update the project from the panel's fields.
@@ -526,6 +468,16 @@ class ProjectListScreen(QWidget):
         (via ``move_project``, appended at the end) when the picked folder
         differs from its current one.
         """
+        # subproject changes (the drag'n'drop order) are stored first,
+        # before the project data itself
+        pending_order = self.panel.pending_subproject_order()
+        if pending_order and self.panel.project_id is not None:
+            try:
+                self.storage.reorder_subprojects(self.panel.project_id, pending_order)
+            except ValidationError as exc:
+                self.panel.set_error(str(exc))
+                return
+            self.panel.clear_pending_subproject_order()
         values = self.panel.field_values()
         folder_id = self.panel.selected_folder_id()
         moved = False

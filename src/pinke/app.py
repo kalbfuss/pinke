@@ -503,7 +503,6 @@ class MainWindow(QMainWindow):
             return [
                 (tr("Add project"), QStyle.SP_FileIcon, self.overview.add_project),
                 (tr("New folder"), QStyle.SP_FileDialogNewFolder, self.overview.add_folder),
-                (tr("Add subproject"), QStyle.SP_FileIcon, self.overview.add_subproject),
                 (tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected),
                 (tr("Copy"), make_pages_icon(), self.overview.copy_selected),
                 (tr("Cut"), make_glyph_icon(CUT_GLYPH), self.overview.cut_selected),

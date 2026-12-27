@@ -92,7 +92,6 @@ def test_toolbar_icon_actions_per_active_tab(window):
     for label in (
         "Add project",
         "New folder",
-        "Add subproject",
         "Delete",
         "Expand all",
         "Collapse all",
@@ -342,7 +341,6 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert action_texts(win) == [
         "Projekt hinzufügen",
         "Neuer Ordner",
-        "Unterprojekt hinzufügen",
         "Löschen",
         "Kopieren",
         "Ausschneiden",
@@ -414,7 +412,6 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
     assert action_texts(window) == [
         "Projekt hinzufügen",
         "Neuer Ordner",
-        "Unterprojekt hinzufügen",
         "Löschen",
         "Kopieren",
         "Ausschneiden",

@@ -4,6 +4,7 @@ presentation and user input next to their tables or trees.
 from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QToolButton,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -24,20 +26,19 @@ from pinke.cbs import (
     sort_entries_tree,
 )
 from pinke.i18n import tr
-from pinke.models import Folder, LineItem, Project, Subproject, format_amount
+from pinke.models import Folder, LineItem, Project, format_amount
 from pinke.validation import ValidationError, parse_number
 from pinke.uistyle import make_error_label
 from pinke.storage import Storage
+from pinke.ui_trees import ConfiguredTree, retranslate_tree
 from pinke.ui_helpers import (
     DEFAULT_DESCRIPTION_HEIGHT,
     DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
     DEFAULT_ITEM_NOTES_HEIGHT,
-    DEFAULT_SUBPROJECT_DESCRIPTION_HEIGHT,
     DESCRIPTION_HEIGHT_SETTING_KEY,
     DescriptionField,
     FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
     ITEM_NOTES_HEIGHT_SETTING_KEY,
-    SUBPROJECT_DESCRIPTION_HEIGHT_SETTING_KEY,
     TOP_LEVEL_LABEL,
 )
 
@@ -137,8 +138,12 @@ class ProjectEditorPanel(EditorPanelBase):
     screen reads ``selected_folder_id()`` on Save. The short description is a
     ``DescriptionField`` whose height
     the user drags at the field's bottom edge; an adjusted height is
-    persisted in QSettings and restored on the next start. All texts go
-    through ``tr()`` and follow the active language.
+    persisted in QSettings and restored on the next start. Above the
+    Save/Delete buttons a "Subprojects" section lists the project's
+    subprojects (position + name only), with Add/Delete buttons and
+    drag'n'drop reordering; the reordered list is kept as a pending change
+    and stored when the owning screen saves the panel. All texts go through
+    ``tr()`` and follow the active language.
     """
 
     def __init__(
@@ -148,6 +153,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.storage = storage
         self.settings = settings
         self.project_id: int | None = None
+        self._pending_order: list[int] | None = None
+        """Subproject ids in the drag'n'drop order, not yet stored."""
         """The edited project's id in edit mode, None in create mode."""
         self.folder_id: int | None = None
         """The target folder in create mode (None = top level)."""
@@ -195,10 +202,36 @@ class ProjectEditorPanel(EditorPanelBase):
         self.description_edit = self.description.edit
         self.splitter = self.description.splitter
 
+        self.subprojects_label = QLabel()
+        self.subprojects_label.setWordWrap(True)
+        self.subprojects_tree = ConfiguredTree(["No.", "Name"], numeric_columns=(0,))
+        self.subprojects_tree.setRootIsDecorated(False)
+        # fixed-height, scrollable list with drag'n'drop reordering; capped
+        # so the description field above keeps stretch 1 and its drag buffer
+        self.subprojects_tree.setMinimumHeight(60)
+        self.subprojects_tree.setMaximumHeight(90)
+        self.subprojects_tree.setDragDropMode(
+            QAbstractItemView.DragDropMode.InternalMove
+        )
+        self.subprojects_tree.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.subprojects_tree.setDragEnabled(True)
+        self.subprojects_tree.setAcceptDrops(True)
+        self.subprojects_tree.setDropIndicatorShown(True)
+        self.subprojects_tree.model().rowsMoved.connect(self._on_subprojects_moved)
+        self.add_subproject_button = QPushButton()
+        self.delete_subproject_button = QPushButton()
+        subproject_buttons = QHBoxLayout()
+        subproject_buttons.addWidget(self.add_subproject_button)
+        subproject_buttons.addWidget(self.delete_subproject_button)
+        subproject_buttons.addStretch(1)
+
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
         layout.addWidget(self.description, 1)
+        layout.addWidget(self.subprojects_label)
+        layout.addWidget(self.subprojects_tree)
+        layout.addLayout(subproject_buttons)
         layout.addWidget(self.error_label)
         self.add_action_buttons(layout)
 
@@ -217,6 +250,10 @@ class ProjectEditorPanel(EditorPanelBase):
         self.manager_label.setText(tr("Project manager"))
         self.location_label.setText(tr("Location"))
         self.description_label.setText(tr("Short description"))
+        self.subprojects_label.setText(tr("Subprojects"))
+        retranslate_tree(self.subprojects_tree)
+        self.add_subproject_button.setText(tr("Add"))
+        self.delete_subproject_button.setText(tr("Delete"))
         self.name_input.setPlaceholderText(tr("Project name"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
@@ -298,6 +335,7 @@ class ProjectEditorPanel(EditorPanelBase):
         if index >= 0:
             self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(False)
+        self._set_subprojects_visible(False)
         self.set_error("")
 
     def show_project(self, project: Project) -> None:
@@ -321,7 +359,60 @@ class ProjectEditorPanel(EditorPanelBase):
         self._load_folders()
         self._select_folder(project.folder_id)
         self.delete_button.setVisible(True)
+        self._set_subprojects_visible(True)
+        self.refresh_subprojects()
         self.set_error("")
+
+    def _set_subprojects_visible(self, visible: bool) -> None:
+        """Show or hide the whole subprojects section (label, tree, buttons)."""
+        self.subprojects_label.setVisible(visible)
+        self.subprojects_tree.setVisible(visible)
+        self.add_subproject_button.setVisible(visible)
+        self.delete_subproject_button.setVisible(visible)
+        if not visible:
+            self.subprojects_tree.clear()
+            self._pending_order = None
+
+    def _on_subprojects_moved(self, *args) -> None:
+        """Mark the dragged order as a pending (not yet stored) change."""
+        tree = self.subprojects_tree
+        self._pending_order = [
+            tree.topLevelItem(index).data(0, Qt.ItemDataRole.UserRole)[1]
+            for index in range(tree.topLevelItemCount())
+        ]
+
+    def pending_subproject_order(self) -> list[int] | None:
+        """The dragged subproject order, or None when nothing was moved."""
+        return self._pending_order
+
+    def clear_pending_subproject_order(self) -> None:
+        """Drop the pending order after it was stored."""
+        self._pending_order = None
+
+    def selected_subproject_id(self) -> int | None:
+        """The id of the selected subproject row, or None."""
+        item = self.subprojects_tree.currentItem()
+        if item is None:
+            return None
+        return item.data(0, Qt.ItemDataRole.UserRole)[1]
+
+    def refresh_subprojects(self) -> None:
+        """Rebuild the subprojects tree from storage (numbered by position)."""
+        self.subprojects_tree.clear()
+        self._pending_order = None
+        if self.project_id is None:
+            return
+        for subproject in self.storage.list_subprojects(self.project_id):
+            row = QTreeWidgetItem()
+            number = (
+                f"{subproject.position + 1:02d}"
+                if subproject.position is not None
+                else ""
+            )
+            row.setText(0, number)
+            row.setText(1, subproject.name)
+            row.setData(0, Qt.ItemDataRole.UserRole, ("subproject", subproject.id))
+            self.subprojects_tree.addTopLevelItem(row)
 
     def field_values(self) -> dict[str, object]:
         """The current field values, matching the storage method signatures."""
@@ -419,85 +510,6 @@ class FolderEditorPanel(EditorPanelBase):
 
     def field_values(self) -> dict[str, object]:
         """The current field values, matching the storage method signatures."""
-        return {
-            "name": self.name_input.text(),
-            "description": self.description_edit.toPlainText(),
-        }
-
-
-class SubprojectEditorPanel(EditorPanelBase):
-    """Create panel for a subproject of a project: name, description, Save.
-
-    Analogous to ``FolderEditorPanel``: pure presentation and user input;
-    the owning ``ProjectDetailScreen`` reads ``field_values()`` and calls
-    the storage. Only a create mode exists (``show_new``): name and
-    description fields, a Save button, and no Delete button (editing and
-    deleting subprojects are out of scope). The description is a
-    ``DescriptionField`` whose height the user drags at the field's bottom
-    edge; an adjusted height is persisted under
-    ``subprojectPanel/descriptionHeight``. All texts go through ``tr()``
-    and follow the active language.
-    """
-
-    def __init__(
-        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
-    ) -> None:
-        super().__init__(parent)
-        self.storage = storage
-        self.settings = settings
-        self.project_id: int | None = None
-        """The target project in create mode."""
-
-        self.name_label = QLabel()
-        self.name_label.setWordWrap(True)  # longer translations wrap, not clip
-        self.name_input = QLineEdit()
-
-        form_widget = QWidget()
-        form = QFormLayout(form_widget)
-        form.addRow(self.name_label, self.name_input)
-
-        self.description = DescriptionField(
-            settings,
-            SUBPROJECT_DESCRIPTION_HEIGHT_SETTING_KEY,
-            DEFAULT_SUBPROJECT_DESCRIPTION_HEIGHT,
-            self,
-        )
-        # aliases kept for call sites and tests
-        self.description_label = self.description.label
-        self.description_edit = self.description.edit
-        self.splitter = self.description.splitter
-
-        layout = QVBoxLayout(self)
-        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
-        layout.addWidget(form_widget)
-        layout.addWidget(self.description, 1)
-        layout.addWidget(self.error_label)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.save_button)
-        buttons.addStretch(1)
-        layout.addLayout(buttons)
-        self.delete_button.hide()  # subprojects are only created, not deleted
-
-        self.retranslate()
-
-    def retranslate(self) -> None:
-        """Re-apply the active language to all texts of the panel."""
-        self.name_label.setText(tr("Name"))
-        self.description_label.setText(tr("Description"))
-        self.name_input.setPlaceholderText(tr("Subproject name"))
-        self.save_button.setText(tr("Save"))
-        self.close_button.setToolTip(tr("Close"))
-
-    def show_new(self, project_id: int) -> None:
-        """Switch to create mode for the given project: empty fields, no error."""
-        self.creating = True
-        self.project_id = project_id
-        self.name_input.clear()
-        self.description_edit.clear()
-        self.set_error("")
-
-    def field_values(self) -> dict[str, object]:
-        """The current field values, matching the storage method signature."""
         return {
             "name": self.name_input.text(),
             "description": self.description_edit.toPlainText(),

@@ -1,8 +1,9 @@
-"""Modal dialogs for pinke: currencies, columns, and preferences.
+"""Modal dialogs for pinke: currencies, columns, preferences, subprojects.
 
 Projects and line items are created and edited in the detail panels next to
 the overview table and the line-item table (``ProjectEditorPanel`` and
-``LineItemEditorPanel`` in ``pinke.panels``), not in modal dialogs. The
+``LineItemEditorPanel`` in ``pinke.panels``), not in modal dialogs; subprojects
+are created through ``SubprojectDialog``. The
 dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
 input, and expose their accept logic as plain methods (``save_currency``)
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -31,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
-from pinke.models import Currency, PREFIX, Project, SUFFIX
+from pinke.models import Currency, PREFIX, Project, Subproject, SUFFIX
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.ui_helpers import confirm_yes_no, make_line_edit
@@ -238,6 +240,65 @@ class CurrencyDialog(QDialog):
     def accept(self) -> None:
         """Save the currency, then close; stay open on validation errors."""
         if self.save_currency() is not None:
+            super().accept()
+
+
+class SubprojectDialog(QDialog):
+    """Modal dialog for adding a subproject to a project: name + description.
+
+    Accept validates through the storage and keeps the dialog open with an
+    error message on invalid input; exposes the logic as ``save_subproject``
+    so tests can drive it without a modal event loop (like ``CurrencyDialog``).
+    """
+
+    def __init__(
+        self, storage: Storage, project_id: int, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.project_id = project_id
+        self.saved_subproject: Subproject | None = None
+        self.setWindowTitle(tr("Add subproject"))
+
+        self.name_input = make_line_edit(tr("Subproject name"))
+        self.description_label = QLabel(tr("Description"))
+        self.description_edit = QPlainTextEdit()
+        self.error_label = make_error_label()
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        form = QFormLayout()
+        form.addRow(tr("Name"), self.name_input)
+        form.addRow(self.description_label, self.description_edit)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addWidget(self.buttons)
+
+    def save_subproject(self) -> Subproject | None:
+        """Validate the fields and create the subproject in storage.
+
+        Returns the saved subproject, or None when validation failed (the
+        error message is shown in the dialog's error label).
+        """
+        try:
+            saved = self.storage.create_subproject(
+                self.project_id,
+                self.name_input.text(),
+                self.description_edit.toPlainText(),
+            )
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return None
+        self.saved_subproject = saved
+        self.error_label.setText("")
+        return saved
+
+    def accept(self) -> None:
+        """Save the subproject, then close; stay open on validation errors."""
+        if self.save_subproject() is not None:
             super().accept()
 
 
