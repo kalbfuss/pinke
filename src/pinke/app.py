@@ -461,6 +461,18 @@ def make_combo(width: int = 170) -> QComboBox:
 DESCRIPTION_HEIGHT_SETTING_KEY = "projectPanel/descriptionHeight"
 """QSettings key of the persisted description pane height (panel UI state)."""
 
+PANEL_WIDTH_SETTING_KEY = "projectPanel/width"
+"""QSettings key of the persisted detail panel width (panel UI state)."""
+
+DEFAULT_PANEL_WIDTH = 320
+"""Detail panel width when the user never adjusted it."""
+
+PANEL_MINIMUM_WIDTH = 240
+"""Minimum detail panel width (the qt-ui-design skill's minimum layout width)."""
+
+SPLITTER_HANDLE_WIDTH = 6
+"""Explicit splitter handle width so the drag targets are easy to hit."""
+
 
 class ProjectEditorPanel(QWidget):
     """Editable detail panel right of the project table: all data + actions.
@@ -473,6 +485,9 @@ class ProjectEditorPanel(QWidget):
     persisted in QSettings and restored on the next start. All texts go
     through ``tr()`` and follow the active language.
     """
+
+    shown = Signal()
+    """Emitted from showEvent; the screen uses it to restore the panel width."""
 
     def __init__(
         self, storage: Storage, settings: QSettings, parent: QWidget | None = None
@@ -542,6 +557,7 @@ class ProjectEditorPanel(QWidget):
         self.splitter.addWidget(description_widget)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
         self._height_timer = QTimer(self)
         self._height_timer.setSingleShot(True)
@@ -655,6 +671,7 @@ class ProjectEditorPanel(QWidget):
         super().showEvent(event)
         if self._pending_description_height is not None:
             self._height_timer.start(0)
+        self.shown.emit()
 
     def _apply_pending_description_height(self) -> None:
         """Apply the saved description height once the layout has settled.
@@ -677,7 +694,9 @@ class ProjectListScreen(QWidget):
 
     Clicking a row shows the editable detail panel right of the table; the
     toolbar actions (Add project, Delete) act on the selected row, and Add
-    project opens the panel in create mode.
+    project opens the panel in create mode. A horizontal splitter lets the
+    user drag the panel's left edge to adjust its width; an adjusted width
+    is persisted and restored.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
@@ -699,19 +718,30 @@ class ProjectListScreen(QWidget):
         self.sort = TableSort(self.table, on_change=self.refresh)
         self.error_label = make_error_label()
         self.panel = ProjectEditorPanel(self.storage, window.settings, self)
-        self.panel.setFixedWidth(320)
+        self.panel.setMinimumWidth(PANEL_MINIMUM_WIDTH)
         self.panel.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
         self.panel.close_button.clicked.connect(self.panel.hide)
 
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.table)
+        self.splitter.addWidget(self.panel)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+        self.splitter.splitterMoved.connect(self._on_panel_width_moved)
+        self._panel_width_timer = QTimer(self)
+        self._panel_width_timer.setSingleShot(True)
+        self._panel_width_timer.timeout.connect(self._apply_pending_panel_width)
+        self.panel.shown.connect(lambda: self._panel_width_timer.start(0))
+        self._pending_panel_width = self._saved_panel_width() or DEFAULT_PANEL_WIDTH
+
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
         layout.addWidget(self.empty_label)
-        row = QHBoxLayout()
-        row.addWidget(self.table, 1)
-        row.addWidget(self.panel)
-        layout.addLayout(row)
+        layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
 
         self.retranslate()
@@ -751,6 +781,46 @@ class ProjectListScreen(QWidget):
             self._syncing = False
         if not self.panel.creating and self.panel.project_id not in self._project_ids:
             self.panel.hide()  # the panel's project no longer exists
+
+    def showEvent(self, event) -> None:
+        """Retry the pending panel-width restore when the screen is shown."""
+        super().showEvent(event)
+        if self._pending_panel_width is not None:
+            self._panel_width_timer.start(0)
+
+    def _saved_panel_width(self) -> int | None:
+        """The persisted panel width, or None when absent or invalid."""
+        raw = self.window.settings.value(PANEL_WIDTH_SETTING_KEY)
+        if raw is None:
+            return None
+        try:
+            width = int(str(raw))
+        except ValueError:
+            return None
+        return width if width >= PANEL_MINIMUM_WIDTH else None
+
+    def _on_panel_width_moved(self, pos: int, index: int) -> None:
+        """Persist the panel width when the user drags its left edge."""
+        width = self.panel.width()
+        if width > 0:
+            self.window.settings.setValue(PANEL_WIDTH_SETTING_KEY, width)
+
+    def _apply_pending_panel_width(self) -> None:
+        """Apply the saved/default panel width once the layout has settled.
+
+        Runs on a zero timer after the panel's show event: at show time the
+        splitter may still carry stale geometry, and ``setSizes`` only scales
+        proportionally before it has its real size. Does nothing while the
+        panel is not visible; a later show event retries. The splitter
+        remembers the width across hide/show cycles, so the pending width
+        clears after the first successful apply.
+        """
+        if self._pending_panel_width is None or not self.panel.isVisible():
+            return
+        width = self._pending_panel_width
+        self._pending_panel_width = None
+        total = self.splitter.width() - self.splitter.handleWidth()
+        self.splitter.setSizes([max(0, total - width), width])
 
     def _on_selection(self) -> None:
         if self._syncing:

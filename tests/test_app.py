@@ -537,6 +537,58 @@ def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
     assert geometry.top() <= 20
 
 
+def test_panel_opens_at_default_width(window, qapp):
+    """The panel opens at the 320 px default when never adjusted."""
+    make_project(window)
+    window.overview.table.selectRow(0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    assert abs(window.overview.panel.width() - 320) <= 8
+
+
+def test_panel_width_minimum_is_kept(window, qapp):
+    """Dragging the left edge far left stops at the 240 px minimum."""
+    make_project(window)
+    window.overview.table.selectRow(0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    screen = window.overview
+    total = screen.splitter.width() - screen.splitter.handleWidth()
+    screen.splitter.setSizes([total - 100, 100])
+    for _ in range(2):
+        qapp.processEvents()
+    assert screen.panel.width() >= 240
+
+
+def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted panel width is saved and restored on restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    make_project(win)
+    win.overview.table.selectRow(0)
+    win.show()
+    for _ in range(3):
+        qapp.processEvents()
+    screen = win.overview
+    total = screen.splitter.width() - screen.splitter.handleWidth()
+    screen.splitter.setSizes([total - 420, 420])  # same effect as a user drag
+    screen.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("projectPanel/width")))
+    assert abs(saved - screen.panel.width()) <= 2
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    win2.overview.table.selectRow(0)
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    assert abs(win2.overview.panel.width() - saved) <= 8
+
+
 def test_detail_has_no_input_row(window):
     project = make_project(window)
     detail = open_project_tab(window, project)
