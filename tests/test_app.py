@@ -25,6 +25,7 @@ from pinke.app import (
     MainWindow,
     PinkeApp,
     ProjectDetailScreen,
+    kind_icon,
 )
 from pinke.dialogs import LineItemDialog, PreferencesDialog
 from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
@@ -2460,3 +2461,52 @@ def test_indicator_position_edge_zones(window, qapp):
     assert middle == QAbstractItemView.DropIndicatorPosition.OnItem
     assert bottom == QAbstractItemView.DropIndicatorPosition.BelowItem
     assert empty == QAbstractItemView.DropIndicatorPosition.OnViewport
+
+
+def icon_image(icon, size=16):
+    """The rendered image of an icon at a fixed size, for content comparison."""
+    return icon.pixmap(size, size).toImage()
+
+
+def test_kind_icon_distinguishes_entry_kinds(qapp):
+    """The folder and project standard icons are non-null and differ."""
+    folder_icon = kind_icon("folder")
+    project_icon = kind_icon("project")
+    assert not folder_icon.isNull()
+    assert not project_icon.isNull()
+    assert icon_image(folder_icon) != icon_image(project_icon)
+
+
+def test_overview_rows_show_kind_icons(window, qapp):
+    """Folder rows carry the folder icon, project rows the project icon."""
+    folder = make_folder(window, "F")
+    project = make_project(window, "P")
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+
+    folder_item = tree_item(window, "folder", folder.id)
+    project_item = tree_item(window, "project", project.id)
+    assert not folder_item.icon(0).isNull()
+    assert not project_item.icon(0).isNull()
+    assert icon_image(folder_item.icon(0)) == icon_image(kind_icon("folder"))
+    assert icon_image(project_item.icon(0)) == icon_image(kind_icon("project"))
+    assert icon_image(folder_item.icon(0)) != icon_image(project_item.icon(0))
+
+
+def test_overview_row_icons_survive_refresh(window, qapp):
+    """Rebuilding the tree sets the kind icons again on every row."""
+    folder = make_folder(window, "F")
+    project = make_project(window, "P")
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+
+    window.overview.refresh()
+    for _ in range(3):
+        qapp.processEvents()
+
+    folder_item = tree_item(window, "folder", folder.id)
+    project_item = tree_item(window, "project", project.id)
+    assert icon_image(folder_item.icon(0)) == icon_image(kind_icon("folder"))
+    assert icon_image(project_item.icon(0)) == icon_image(kind_icon("project"))

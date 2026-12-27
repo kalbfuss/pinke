@@ -149,6 +149,20 @@ def column_alignment(table: QTableWidget, column: int) -> Qt.AlignmentFlag:
     return Qt.AlignLeft | Qt.AlignVCenter
 
 
+def kind_icon(kind: str) -> QIcon:
+    """The standard icon for an overview entry kind ("folder" or "project").
+
+    Native style icons keep the platform look and feel on every OS, adapt to
+    light and dark themes automatically, and need no bundled assets. Requires
+    a running QApplication (for ``QApplication.style()``), which always
+    exists when the UI builds the overview tree.
+    """
+    style = QApplication.style()
+    if kind == "folder":
+        return style.standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+    return style.standardIcon(QStyle.StandardPixmap.SP_FileIcon)
+
+
 def retranslate_table(table: QTableWidget) -> None:
     """Re-apply the active language to a table's header labels and alignment."""
     table.setHorizontalHeaderLabels([tr(header) for header in table.header_keys])
@@ -1316,6 +1330,7 @@ class ProjectListScreen(QWidget):
             ]
             for kind, _name, cells, obj in self.sort.ordered(entries):
                 item = QTreeWidgetItem()
+                item.setIcon(0, kind_icon(kind))
                 for column, value in enumerate(cells):
                     item.setText(column, str(value))
                     item.setTextAlignment(column, column_alignment(self.tree, column))
