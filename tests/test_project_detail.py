@@ -499,6 +499,53 @@ def test_detail_panel_code_field_empty_for_new_items(window):
     assert panel.error_label.text() == ""
 
 
+def test_detail_panel_code_picker_popup_height_fits_content_and_window(window, qapp):
+    """The dropdown's height follows its entries but stays inside the app window."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.resize(1000, 800)  # roomy window so small contents are not capped
+    window.show()
+    qapp.processEvents()
+    detail.add_item()
+    combo = detail.panel.code_combo
+    combo.showPopup()
+    qapp.processEvents()
+    container = combo.view().parentWidget()
+    search = combo.popup_search()
+    win_top = window.mapToGlobal(window.rect().topLeft()).y()
+    win_bottom = win_top + window.height()
+    row_h = combo.view().sizeHintForRow(0)
+
+    def popup_rect_within_window():
+        popup_top = container.mapToGlobal(container.rect().topLeft()).y()
+        assert win_top <= popup_top
+        assert popup_top + container.height() <= win_bottom + 1
+        assert container.height() <= window.height()
+
+    # content-sized: search field + all listed rows, popup inside the window
+    roots = combo.count()
+    assert container.height() >= search.height() + roots * row_h
+    popup_rect_within_window()
+
+    # fewer rows -> shorter popup
+    search.setText("011")
+    qapp.processEvents()
+    assert combo.count() == 1
+    height_one = container.height()
+    assert height_one >= search.height() + row_h
+    search.setText("")  # back to the first level
+    qapp.processEvents()
+    height_roots = container.height()
+    assert height_one < height_roots
+
+    # many rows -> capped at the window bounds
+    search.setText("0")  # matches many codes
+    qapp.processEvents()
+    assert combo.count() > roots
+    popup_rect_within_window()
+    combo.hidePopup()
+
+
 def test_detail_panel_code_picker_opens_at_first_level(window):
     """The picker's model shows only the template's first-level entries."""
     project = make_project(window)

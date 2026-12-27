@@ -336,3 +336,16 @@ only for new entries.
 #### Scenario: Saving a new entry without a code fails
 - **WHEN** the user saves a new line item without picking a CBS code
 - **THEN** nothing is stored and an error message says the CBS code must not be empty
+
+### Requirement: Size the CBS code picker dropdown to its content
+The CBS code picker's dropdown height SHALL adapt to the listed entries
+(all of them when they fit, including the search field) and SHALL NOT exceed
+the application window's bounds.
+
+#### Scenario: Dropdown height follows its content
+- **WHEN** the dropdown lists few entries
+- **THEN** its height fits the listed entries and the search field, without reserving space for hidden rows
+
+#### Scenario: Dropdown stays inside the application window
+- **WHEN** the dropdown lists many entries (e.g. a broad search result) that would extend past the window's bottom edge
+- **THEN** the dropdown's height is capped so it does not exceed the application window's bounds

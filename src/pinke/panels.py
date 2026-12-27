@@ -437,7 +437,9 @@ class CbsCodeCombo(QComboBox):
     (``current_code()``) is tracked separately from the model rows; the
     field displays it via a read-only line edit (the combo is editable, so
     the display text is independent of the shown level), and repopulating
-    the level view never blanks the field.
+    the level view never blanks the field. The dropdown's height follows the
+    listed entries but is capped at the application window's bounds
+    (``_fit_popup_to_window()``).
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -517,8 +519,43 @@ class CbsCodeCombo(QComboBox):
         self._level = None
         self._search = ""
         self._populate()
+        self._open_popup()
+
+    def _open_popup(self) -> None:
+        """Show the popup, install the search field, and cap it at the window."""
         super().showPopup()
         self._install_popup_search()
+        self._fit_popup_to_window()
+
+    def _fit_popup_to_window(self) -> None:
+        """Size the dropdown to its content, capped at the main window's bounds.
+
+        The desired height is the search field plus one row per listed
+        entry plus the popup's margins and frame; the popup is nudged back
+        inside the window when it opened past the top edge, and its height
+        is capped at the space left up to the window's bottom edge.
+        """
+        container = self.view().parentWidget()
+        if container is None or not container.isVisible():
+            return
+        win = self.window()
+        win_top = win.mapToGlobal(win.rect().topLeft()).y()
+        win_bottom = win_top + win.height()
+        popup_top = container.mapToGlobal(container.rect().topLeft()).y()
+        if popup_top < win_top:
+            container.move(container.x(), win_top)
+            popup_top = win_top
+        available = max(win_bottom - popup_top, 1)
+        layout = container.layout()
+        margins = layout.contentsMargins() if layout is not None else None
+        extra = container.frameWidth() * 2
+        if margins is not None:
+            extra += margins.top() + margins.bottom()
+        if self._popup_search is not None and layout is not None:
+            extra += self._popup_search.height() + layout.spacing()
+        row_height = self.view().sizeHintForRow(0) if self.count() else 0
+        desired = extra + row_height * self.count()
+        container.resize(container.width(), min(desired, available))
 
     def hidePopup(self) -> None:
         """Close the dropdown; the next open starts at the first level again."""
@@ -561,7 +598,7 @@ class CbsCodeCombo(QComboBox):
             # has children: open the next level; a parent is not a selectable code
             self._level = entry.id
             self._populate()
-            super().showPopup()  # reopen at the new level
+            self._open_popup()  # reopen at the new level, capped at the window
         else:
             # lowest-level entry: select its code and show it in the field
             self._current_code = entry.code
@@ -579,6 +616,7 @@ class CbsCodeCombo(QComboBox):
             ]
         else:
             shown = self._children.get(self._level, [])
+        self.setMaxVisibleItems(max(1, len(shown)))  # height follows the content
         for entry in shown:
             self.addItem(
                 INDENT * self._depths.get(entry.id, 0) + self._label(entry),
@@ -590,6 +628,9 @@ class CbsCodeCombo(QComboBox):
         else:
             self.setCurrentIndex(-1)
         self.lineEdit().setText(self._display_text())
+        container = self.view().parentWidget()
+        if container is not None and container.isVisible():
+            self._fit_popup_to_window()  # rows changed while open: re-cap
 
     def _label(self, entry: CbsEntry) -> str:
         """The display text of an entry (code plus localized title)."""
