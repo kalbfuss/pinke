@@ -26,7 +26,7 @@ def _make_project_with_items(window, name="Demo"):
 
 def _item_rows_by_details(detail):
     return {
-        row.text(2): row
+        row.text(1): row
         for row in tree_items(detail.items_tree)
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "item"
     }
@@ -86,9 +86,9 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     # the open project view was refreshed: the Total column shows converted values
     assert detail.total_label.text() == "Total: 260.00 CHF"
     rows = _item_rows_by_details(detail)
-    assert rows["eur item"].text(7) == "110.00 CHF"  # "Total" (project currency)
-    assert rows["eur item"].text(5) == "100.00 €"  # "Total in local currency"
-    assert rows["eur item"].text(6) == "EUR"
+    assert rows["eur item"].text(6) == "110.00 CHF"  # "Total" (project currency)
+    assert rows["eur item"].text(4) == "100.00 €"  # "Total in local currency"
+    assert rows["eur item"].text(5) == "EUR"
 
 
 def test_exchange_rates_dialog_has_save_and_cancel_buttons(window):
@@ -261,7 +261,7 @@ def test_items_columns_default_visibility(window):
     detail = open_project_tab(window, project)
     header = detail.items_tree.header()
     assert not header.isSectionHidden(0)  # CBS code (locked)
-    assert header.isSectionHidden(3)  # Qty
-    assert header.isSectionHidden(4)  # Unit price
-    assert header.isSectionHidden(5)  # Total in local currency
-    assert not header.isSectionHidden(7)  # Total (project currency)
+    assert header.isSectionHidden(2)  # Qty
+    assert header.isSectionHidden(3)  # Unit price
+    assert header.isSectionHidden(4)  # Total in local currency
+    assert not header.isSectionHidden(6)  # Total (project currency)

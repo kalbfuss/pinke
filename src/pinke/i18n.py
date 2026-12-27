@@ -192,7 +192,6 @@ def _declare_variable_msgids() -> None:
     # line-item table headers, looked up via the ITEM_COLUMNS registry
     tr("CBS code")
     tr("Description")
-    tr("Details")
     tr("Qty")
     tr("Unit price")
     tr("Currency")

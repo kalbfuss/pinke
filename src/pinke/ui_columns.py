@@ -56,7 +56,6 @@ COLUMNS_BUTTON_STRIP = 26
 ITEM_COLUMNS: list[tuple[str, str, bool]] = [
     ("code", "CBS code", True),
     ("description", "Description", False),
-    ("details", "Details", False),
     ("qty", "Qty", False),
     ("price", "Unit price", False),
     ("total", "Total in local currency", False),
@@ -67,9 +66,10 @@ ITEM_COLUMNS: list[tuple[str, str, bool]] = [
 
 The table always has all columns with stable indices; visibility is pure
 header state. The locked CBS-code column is always visible and first (the
-analog of the overview's Name). ``description`` is the CBS entry's title
-from the project's template; ``details`` is the line item's own text.
-``currency`` is the line item's currency code; ``total`` is the line total
+analog of the overview's Name). ``description`` carries the CBS entry's
+title from the project's template on entry rows and the line item's own
+text on item rows. ``currency`` is the line item's currency code; ``total``
+is the line total
 in the item's own currency ("Total in local currency"), ``total_default``
 the converted total in the project's primary currency, shown as "Total"
 (the only column entry rows aggregate).
@@ -78,7 +78,6 @@ the converted total in the project's primary currency, shown as "Total"
 DEFAULT_ITEM_COLUMNS = (
     "code",
     "description",
-    "details",
     "currency",
     "total_default",
 )

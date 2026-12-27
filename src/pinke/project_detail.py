@@ -224,7 +224,7 @@ class ProjectDetailScreen(QWidget):
                     self.items_tree,
                     entry_row,
                     # entry rows aggregate exclusively in the default currency
-                    (node.code, titles.get(node.code, ""), "", "", "", "", "", node.total),
+                    (node.code, titles.get(node.code, ""), "", "", "", "", node.total),
                     currency,
                 )
                 entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
@@ -244,7 +244,6 @@ class ProjectDetailScreen(QWidget):
                         item_row,
                         (
                             display_code,
-                            "",
                             line_item.description,
                             f"{line_item.quantity:g}",
                             (line_item.unit_price, item_currency),

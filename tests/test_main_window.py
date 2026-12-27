@@ -360,7 +360,6 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert tree_headers(detail.items_tree) == [
         "CBS-Code",
         "Beschreibung",
-        "Details",
         "Menge",
         "Einzelpreis",
         "Gesamt in lokaler Währung",

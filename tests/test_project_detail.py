@@ -46,7 +46,7 @@ def test_detail_add_item_via_panel(window):
     panel.save_button.click()
     assert detail.total_label.text() == "Total: 100.00 CHF"
     assert len(item_rows(detail)) == 1
-    assert item_rows(detail)[0].text(2) == "a"
+    assert item_rows(detail)[0].text(1) == "a"  # text in the Description column
     assert not panel.creating  # switches to edit mode after saving
 
     trigger_action(window, "Add item")
@@ -89,7 +89,6 @@ def test_detail_line_items_rendered_as_tree(window):
     assert tree_headers(tree) == [
         "CBS code",
         "Description",
-        "Details",
         "Qty",
         "Unit price",
         "Total in local currency",
@@ -101,18 +100,18 @@ def test_detail_line_items_rendered_as_tree(window):
     assert [row.text(0) for row in rows] == ["0", "01", "011", "011"]
     entry_row = rows[2]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
-    # entry rows aggregate exclusively in the default currency (column 7)
+    # entry rows aggregate exclusively in the default currency (column 6)
+    assert entry_row.text(4) == ""
     assert entry_row.text(5) == ""
-    assert entry_row.text(6) == ""
-    assert entry_row.text(7) == "100.00 CHF"  # aggregated subtree total
+    assert entry_row.text(6) == "100.00 CHF"  # aggregated subtree total
     item_row = rows[3]
     assert item_row.text(0) == "011"  # a single item keeps the plain code
-    assert item_row.text(2) == "a"
-    assert item_row.text(3) == "2"
-    assert item_row.text(4) == "50.00 CHF"
-    assert item_row.text(5) == "100.00 CHF"  # total in the item's currency
-    assert item_row.text(6) == "CHF"  # the item's currency
-    assert item_row.text(7) == "100.00 CHF"  # converted total
+    assert item_row.text(1) == "a"  # the item's text in the Description column
+    assert item_row.text(2) == "2"
+    assert item_row.text(3) == "50.00 CHF"
+    assert item_row.text(4) == "100.00 CHF"  # total in the item's currency
+    assert item_row.text(5) == "CHF"  # the item's currency
+    assert item_row.text(6) == "100.00 CHF"  # converted total
 
 
 def test_detail_delete_acts_on_selected_row(window):
@@ -155,7 +154,7 @@ def test_table_column_alignment(window):
 
     tree = detail.items_tree
     for column, expected in enumerate(
-        ["left", "left", "left", "right", "right", "right"]
+        ["left", "left", "right", "right", "right", "left", "right"]
     ):
         assert align_of(tree.headerItem().textAlignment(column)) == expected
         assert align_of(tree_items(tree)[-1].textAlignment(column)) == expected
@@ -187,7 +186,7 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert items[0].quantity == 1
     assert items[0].unit_price == 99.0
     assert detail.total_label.text() == "Total: 99.00 CHF"
-    assert item_rows(detail)[0].text(2) == "edited"
+    assert item_rows(detail)[0].text(1) == "edited"
 
 
 def test_item_panel_close_hides_and_click_reopens(window):
@@ -248,7 +247,7 @@ def test_detail_tree_numbers_duplicate_codes(window):
     # both items sit under entry 011, numbered in storage order
     rows = item_rows(detail)
     assert [row.text(0) for row in rows] == ["011.1", "011.2"]
-    assert [row.text(2) for row in rows] == ["ten", "two"]
+    assert [row.text(1) for row in rows] == ["ten", "two"]
 
     items = window.storage.line_items_for_project(project.id)  # insertion order
     select_item_row(detail, 0)
@@ -289,17 +288,16 @@ def test_detail_tree_aggregates_higher_levels(window):
         kind, key = row.data(0, Qt.ItemDataRole.UserRole)
         by_code.setdefault(key, row)
     # both leaves sit under 01, whose parent 0 aggregates everything
-    # (entry rows aggregate in the default-currency column 7 only)
-    assert by_code["01"].text(7) == "110.00 CHF"  # 100.00 + 10.00
-    assert by_code["0"].text(7) == "110.00 CHF"
-    assert by_code["011"].text(7) == "100.00 CHF"
-    assert by_code["012"].text(7) == "10.00 CHF"
-    # entry rows carry no Details/Qty/Unit price/item-currency Total
+    # (entry rows aggregate in the default-currency column 6 only)
+    assert by_code["01"].text(6) == "110.00 CHF"  # 100.00 + 10.00
+    assert by_code["0"].text(6) == "110.00 CHF"
+    assert by_code["011"].text(6) == "100.00 CHF"
+    assert by_code["012"].text(6) == "10.00 CHF"
+    # entry rows carry no Qty/Unit price/item-currency Total
     assert by_code["01"].text(2) == ""
     assert by_code["01"].text(3) == ""
     assert by_code["01"].text(4) == ""
     assert by_code["01"].text(5) == ""
-    assert by_code["01"].text(6) == ""
 
     window.storage.add_line_item(project.id, "c", 1, 1.0, "012")
     detail.refresh()
@@ -309,8 +307,8 @@ def test_detail_tree_aggregates_higher_levels(window):
         for row in rows
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "entry"
     }
-    assert by_code["01"].text(7) == "111.00 CHF"  # aggregation updated
-    assert by_code["012"].text(7) == "11.00 CHF"
+    assert by_code["01"].text(6) == "111.00 CHF"  # aggregation updated
+    assert by_code["012"].text(6) == "11.00 CHF"
     # the two items on 012 are numbered
     item_rows_012 = [
         row
@@ -497,8 +495,8 @@ def test_detail_screen_amounts_use_the_projects_currency(window):
 
     assert detail.total_label.text() == "Total: $100.00"
     item_row = item_rows(detail)[0]
-    assert item_row.text(4) == "$50.00"
-    assert item_row.text(5) == "$100.00"
+    assert item_row.text(3) == "$50.00"
+    assert item_row.text(4) == "$100.00"
 
 
 def test_detail_screen_amounts_follow_a_currency_change(window):
@@ -522,8 +520,8 @@ def test_items_default_columns_hide_numeric_except_total(window):
     detail = open_project_tab(window, project)
     header = items_header(detail)
     hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
-    assert hidden == [3, 4, 5]  # Qty, Unit price, Total in local currency
-    assert not header.isSectionHidden(7)  # Total (project currency) visible
+    assert hidden == [2, 3, 4]  # Qty, Unit price, Total in local currency
+    assert not header.isSectionHidden(6)  # Total (project currency) visible
     assert header.visualIndex(0) == 0  # CBS code first
 
 
@@ -545,21 +543,21 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
         assert code_item.checkState() == Qt.Checked
         code_item.setCheckState(Qt.Unchecked)
         assert code_item.checkState() == Qt.Checked  # the locked column stays checked
-        items["Details"].setCheckState(Qt.Unchecked)
+        items["Currency"].setCheckState(Qt.Unchecked)
 
     fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
     detail.column_config.button.click()
 
     header = items_header(detail)
-    assert header.isSectionHidden(2)  # Details hidden
+    assert header.isSectionHidden(5)  # Currency hidden
     assert not header.isSectionHidden(1)  # Description shown
     assert settings.value("columns/project-itemsVisible") == (
-        "code,description,currency,total_default"
+        "code,description,total_default"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
-    assert header2.isSectionHidden(2)
+    assert header2.isSectionHidden(5)
     assert not header2.isSectionHidden(1)
 
 
@@ -574,16 +572,16 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     win.show()
     qapp.processEvents()
     header = items_header(detail)
-    header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
+    header.moveSection(header.visualIndex(4), 1)  # Total in local currency to visual position 1
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # CBS code still first
     assert win.settings.value("columns/project-itemsOrder") == (
-        "code,total,description,details,qty,price,currency,total_default"
+        "code,total,description,qty,price,currency,total_default"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
-    assert header2.visualIndex(5) == 1  # Total still second
+    assert header2.visualIndex(4) == 1  # Total in local currency still second
     assert header2.visualIndex(0) == 0  # CBS code still first
 
 
@@ -596,10 +594,10 @@ def test_items_locked_column_cannot_be_moved_from_first(window, qapp):
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # pulled back to the front
 
-    header.moveSection(header.visualIndex(2), 0)  # Details dragged to the front
+    header.moveSection(header.visualIndex(2), 0)  # Qty dragged to the front
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # CBS code still first
-    assert header.visualIndex(2) == 1  # Details directly after it
+    assert header.visualIndex(2) == 1  # Qty directly after it
 
 
 def test_item_panel_labels_follow_the_active_language(window):
