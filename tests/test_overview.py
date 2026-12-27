@@ -1840,9 +1840,16 @@ def test_subprojects_tree_drop_onto_row_never_loses_a_row(window, monkeypatch, q
 
     Regression test: a plain InternalMove tree nests a row dropped onto
     another row as its child, so with rootIsDecorated(False) it disappeared
-    from the list.
+    from the list; moving the row manually in dropEvent made the view's
+    post-drag source-row removal delete a second row. The drop must go
+    through the model with the invisible root as parent instead.
+
+    Emulates the full real-drag sequence offscreen: the view's dropEvent
+    inserts the dragged row at the drop position via dropMimeData, then
+    startDrag removes the source row (MoveAction) — tracked here through a
+    persistent index, exactly like the view does.
     """
-    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtCore import QPersistentModelIndex, QPointF, Qt
     from PySide6.QtGui import QDropEvent
     from PySide6.QtWidgets import QAbstractItemView
 
@@ -1852,15 +1859,17 @@ def test_subprojects_tree_drop_onto_row_never_loses_a_row(window, monkeypatch, q
     select_tree_row(window.overview.tree, 0)
     tree = window.overview.panel.subprojects_tree
     assert [r.text(1) for r in tree_items(tree)] == ["Part A", "Part B"]
+    ids_before = [r.data(0, Qt.ItemDataRole.UserRole) for r in tree_items(tree)]
     tree.setMinimumHeight(200)
     tree.setMaximumHeight(400)
     window.show()
     qapp.processEvents()
 
     # drag the lower row ("Part B", row 1) onto the upper row ("Part A", row 0)
-    tree.setCurrentItem(tree.topLevelItem(1))
+    model = tree.model()
+    dragged = QPersistentModelIndex(model.index(1, 0))
+    mime = model.mimeData([model.index(1, c) for c in range(model.columnCount())])
     target_rect = tree.visualItemRect(tree.topLevelItem(0))
-    mime = tree.model().mimeData([tree.model().index(1, 0)])
     event = QDropEvent(
         QPointF(target_rect.center()), Qt.DropAction.MoveAction, mime,
         Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
@@ -1869,11 +1878,19 @@ def test_subprojects_tree_drop_onto_row_never_loses_a_row(window, monkeypatch, q
         tree, "dropIndicatorPosition",
         lambda: QAbstractItemView.DropIndicatorPosition.OnItem,
     )
-    tree.dropEvent(event)
+    tree.dropEvent(event)  # model inserts "Part B" at top-level row 0
+    qapp.processEvents()
+    assert event.isAccepted() and event.dropAction() == Qt.DropAction.MoveAction
+    assert tree.topLevelItemCount() == 3  # copy inserted; source removed next
+    # startDrag cleanup: remove the dragged source row (persistent index shifted)
+    model.removeRow(dragged.row(), dragged.parent())
     qapp.processEvents()
     # both rows still there, now swapped; the panel marked the order pending
     assert tree.topLevelItemCount() == 2
     assert [r.text(1) for r in tree_items(tree)] == ["Part B", "Part A"]
+    assert [r.data(0, Qt.ItemDataRole.UserRole) for r in tree_items(tree)] == [
+        ids_before[1], ids_before[0]
+    ]  # the subproject ids travel with their rows
     assert window.overview.panel.pending_subproject_order() is not None
     # nothing stored yet; Save persists the swapped order
     window.overview.panel.save_button.click()

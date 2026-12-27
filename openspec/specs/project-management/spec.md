@@ -208,6 +208,7 @@ reordering and restarts.
 - **WHEN** the user sorts by a column that was moved to a different position
 - **THEN** the rows sort by that column's values and the sort indicator shows on the moved column
 
+
 ### Requirement: Create and list subprojects in the project detail view
 A project SHALL have subprojects (non-empty name, optional description, one
 owning project, persisted position). The overview's detail view SHALL list
@@ -237,8 +238,8 @@ drag'n'drop reordering; Save SHALL store pending subproject changes first.
 - **THEN** the new order is stored (positions updated) before the project data is saved, and the list keeps the new order
 
 #### Scenario: Dropping a row onto another row moves it without losing a row
-- **WHEN** the user drags a subproject row onto another row in the list
-- **THEN** the dragged row takes the target row's place (or the indicated between-position), no row disappears or becomes a hidden child, and all rows stay top-level
+- **WHEN** the user drags a subproject row onto another row, between two rows, or onto the empty area of the list
+- **THEN** the drop is routed through the model with the invisible root as parent, so the dragged row is inserted at the indicated top-level position and the view then removes the source row: exactly the dragged row changes place — no row disappears, becomes a hidden child, or is duplicated, and all rows stay top-level
 
 #### Scenario: Delete a subproject
 - **WHEN** the user selects a subproject row and activates the Delete button of the subprojects section and confirms

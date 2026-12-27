@@ -8,7 +8,7 @@ generic widgets in ``ui_helpers``.
 """
 from __future__ import annotations
 from collections.abc import Callable
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QModelIndex, Qt, Signal
 from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -110,10 +110,17 @@ class ReorderableTree(ConfiguredTree):
 
     A plain ``InternalMove`` tree nests a row dropped onto another row as
     its child — with ``rootIsDecorated(False)`` the row then vanishes from
-    the list. This tree instead moves the dragged row to the drop position
-    itself: dropping onto a row inserts before it, between rows above/
-    below them, on the viewport appends at the end. Emits ``reordered``
-    after each move (``rowsMoved`` is not emitted by a manual move).
+    the list. This tree instead routes every drop through the model with
+    the invisible root as parent: dropping onto a row inserts before it,
+    between rows above/below them, on the viewport appends at the end.
+
+    The model only inserts the dragged row at that top-level position; the
+    view's ``startDrag`` then removes the source row (``clearOrRemove``,
+    because the drop is accepted as ``MoveAction``). The net effect is a
+    move that can neither nest nor lose a row. ``reordered`` is emitted on
+    the model's ``rowsRemoved``/``rowsMoved`` — i.e. once the move has
+    actually completed, not while the inserted copy and the not-yet-
+    removed source row coexist in the tree.
     """
 
     reordered = Signal()
@@ -127,34 +134,43 @@ class ReorderableTree(ConfiguredTree):
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
+        # the move completes when the source row is removed (or moved) in
+        # the model; only then is the tree in its final order
+        model = self.model()
+        model.rowsRemoved.connect(lambda *_args: self.reordered.emit())
+        model.rowsMoved.connect(lambda *_args: self.reordered.emit())
 
     def dropEvent(self, event: QDropEvent) -> None:
-        """Move the dragged top-level row to the drop position; never nest."""
+        """Insert the dragged row at the drop position via the model.
+
+        The parent is always the invisible root, so the row lands at top
+        level and can never become a child of the row it was dropped on.
+        """
         if not event.mimeData().hasFormat("application/x-qabstractitemmodeldatalist"):
             event.ignore()
             return
-        dragged = self.currentItem() or (self.selectedItems() or [None])[0]
-        if dragged is None or self.indexOfTopLevelItem(dragged) < 0:
+        source = event.source()
+        if source is not None and source is not self:
             event.ignore()
             return
-        event.setDropAction(Qt.DropAction.MoveAction)
-        event.accept()
         pos = self.dropIndicatorPosition()
         target = self.itemAt(event.position().toPoint())
         if target is None or pos == QAbstractItemView.DropIndicatorPosition.OnViewport:
-            index = self.topLevelItemCount()  # empty area: append at the end
+            row = self.topLevelItemCount()  # empty area: append at the end
         else:
-            index = self.indexOfTopLevelItem(target)
+            row = self.indexOfTopLevelItem(target)
             # dropping onto a row takes its place (insert before it)
             if pos == QAbstractItemView.DropIndicatorPosition.BelowItem:
-                index += 1
-        dragged_index = self.indexOfTopLevelItem(dragged)
-        self.takeTopLevelItem(dragged_index)
-        if dragged_index < index:
-            index -= 1
-        self.insertTopLevelItem(index, dragged)
-        self.setCurrentItem(dragged)
-        self.reordered.emit()
+                row += 1
+        if self.model().dropMimeData(
+            event.mimeData(), Qt.DropAction.MoveAction, row, 0, QModelIndex()
+        ):
+            # MoveAction makes startDrag remove the source row afterwards,
+            # completing the move (rowsRemoved -> reordered)
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
+        else:
+            event.ignore()
 
 
 class OverviewTree(ConfiguredTree):
