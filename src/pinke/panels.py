@@ -4,7 +4,6 @@ presentation and user input next to their tables or trees.
 from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -30,7 +29,7 @@ from pinke.models import Folder, LineItem, Project, format_amount
 from pinke.validation import ValidationError, parse_number
 from pinke.uistyle import make_error_label
 from pinke.storage import Storage
-from pinke.ui_trees import ConfiguredTree, retranslate_tree
+from pinke.ui_trees import ConfiguredTree, ReorderableTree, retranslate_tree
 from pinke.ui_helpers import (
     DEFAULT_DESCRIPTION_HEIGHT,
     DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
@@ -204,20 +203,12 @@ class ProjectEditorPanel(EditorPanelBase):
 
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
-        self.subprojects_tree = ConfiguredTree(["No.", "Name"], numeric_columns=(0,))
-        self.subprojects_tree.setRootIsDecorated(False)
-        # fixed-height, scrollable list with drag'n'drop reordering; capped
-        # so the description field above keeps stretch 1 and its drag buffer
+        self.subprojects_tree = ReorderableTree(["No.", "Name"], numeric_columns=(0,))
+        # fixed-height, scrollable list; capped so the description field
+        # above keeps stretch 1 and its drag buffer
         self.subprojects_tree.setMinimumHeight(60)
         self.subprojects_tree.setMaximumHeight(90)
-        self.subprojects_tree.setDragDropMode(
-            QAbstractItemView.DragDropMode.InternalMove
-        )
-        self.subprojects_tree.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.subprojects_tree.setDragEnabled(True)
-        self.subprojects_tree.setAcceptDrops(True)
-        self.subprojects_tree.setDropIndicatorShown(True)
-        self.subprojects_tree.model().rowsMoved.connect(self._on_subprojects_moved)
+        self.subprojects_tree.reordered.connect(self._on_subprojects_reordered)
         self.add_subproject_button = QPushButton()
         self.delete_subproject_button = QPushButton()
         subproject_buttons = QHBoxLayout()
@@ -373,7 +364,7 @@ class ProjectEditorPanel(EditorPanelBase):
             self.subprojects_tree.clear()
             self._pending_order = None
 
-    def _on_subprojects_moved(self, *args) -> None:
+    def _on_subprojects_reordered(self) -> None:
         """Mark the dragged order as a pending (not yet stored) change."""
         tree = self.subprojects_tree
         self._pending_order = [

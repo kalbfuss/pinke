@@ -8,8 +8,8 @@ generic widgets in ``ui_helpers``.
 """
 from __future__ import annotations
 from collections.abc import Callable
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon, QPainter, QPen
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -103,6 +103,58 @@ class ConfiguredTree(QTreeWidget):
         # QTreeView stretches the last section by default; ColumnWidths
         # manages the last column itself (same layout as the tables).
         self.header().setStretchLastSection(False)
+
+
+class ReorderableTree(ConfiguredTree):
+    """Flat top-level list whose rows the user reorders by drag'n'drop.
+
+    A plain ``InternalMove`` tree nests a row dropped onto another row as
+    its child — with ``rootIsDecorated(False)`` the row then vanishes from
+    the list. This tree instead moves the dragged row to the drop position
+    itself: dropping onto a row inserts before it, between rows above/
+    below them, on the viewport appends at the end. Emits ``reordered``
+    after each move (``rowsMoved`` is not emitted by a manual move).
+    """
+
+    reordered = Signal()
+    """Emitted after the user moved a row by drag'n'drop."""
+
+    def __init__(self, headers: list[str], numeric_columns: tuple[int, ...] = ()) -> None:
+        super().__init__(headers, numeric_columns)
+        self.setRootIsDecorated(False)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Move the dragged top-level row to the drop position; never nest."""
+        if not event.mimeData().hasFormat("application/x-qabstractitemmodeldatalist"):
+            event.ignore()
+            return
+        dragged = self.currentItem() or (self.selectedItems() or [None])[0]
+        if dragged is None or self.indexOfTopLevelItem(dragged) < 0:
+            event.ignore()
+            return
+        event.setDropAction(Qt.DropAction.MoveAction)
+        event.accept()
+        pos = self.dropIndicatorPosition()
+        target = self.itemAt(event.position().toPoint())
+        if target is None or pos == QAbstractItemView.DropIndicatorPosition.OnViewport:
+            index = self.topLevelItemCount()  # empty area: append at the end
+        else:
+            index = self.indexOfTopLevelItem(target)
+            # dropping onto a row takes its place (insert before it)
+            if pos == QAbstractItemView.DropIndicatorPosition.BelowItem:
+                index += 1
+        dragged_index = self.indexOfTopLevelItem(dragged)
+        self.takeTopLevelItem(dragged_index)
+        if dragged_index < index:
+            index -= 1
+        self.insertTopLevelItem(index, dragged)
+        self.setCurrentItem(dragged)
+        self.reordered.emit()
 
 
 class OverviewTree(ConfiguredTree):

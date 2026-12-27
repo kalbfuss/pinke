@@ -236,6 +236,10 @@ drag'n'drop reordering; Save SHALL store pending subproject changes first.
 - **WHEN** the user reorders the subprojects by drag'n'drop in the list and then presses the panel's Save
 - **THEN** the new order is stored (positions updated) before the project data is saved, and the list keeps the new order
 
+#### Scenario: Dropping a row onto another row moves it without losing a row
+- **WHEN** the user drags a subproject row onto another row in the list
+- **THEN** the dragged row takes the target row's place (or the indicated between-position), no row disappears or becomes a hidden child, and all rows stay top-level
+
 #### Scenario: Delete a subproject
 - **WHEN** the user selects a subproject row and activates the Delete button of the subprojects section and confirms
 - **THEN** the subproject is deleted and the remaining subprojects are renumbered densely

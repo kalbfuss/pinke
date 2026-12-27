@@ -1831,11 +1831,54 @@ def _drag_reorder(panel, from_index, to_index):
     tree = panel.subprojects_tree
     item = tree.takeTopLevelItem(from_index)
     tree.insertTopLevelItem(to_index, item)
-    # the model reports the move; the panel marks the new order as pending
-    tree.model().rowsMoved.emit(
-        __import__("PySide6.QtCore", fromlist=["QModelIndex"]).QModelIndex(), 0, 0,
-        __import__("PySide6.QtCore", fromlist=["QModelIndex"]).QModelIndex(), 0,
+    tree.setCurrentItem(item)
+    tree.reordered.emit()  # what ReorderableTree.dropEvent emits after a real drop
+
+
+def test_subprojects_tree_drop_onto_row_never_loses_a_row(window, monkeypatch, qapp):
+    """Dropping the lower row onto the upper one swaps them; no row vanishes.
+
+    Regression test: a plain InternalMove tree nests a row dropped onto
+    another row as its child, so with rootIsDecorated(False) it disappeared
+    from the list.
+    """
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QDropEvent
+    from PySide6.QtWidgets import QAbstractItemView
+
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A")
+    window.storage.create_subproject(project.id, "Part B")
+    select_tree_row(window.overview.tree, 0)
+    tree = window.overview.panel.subprojects_tree
+    assert [r.text(1) for r in tree_items(tree)] == ["Part A", "Part B"]
+    tree.setMinimumHeight(200)
+    tree.setMaximumHeight(400)
+    window.show()
+    qapp.processEvents()
+
+    # drag the lower row ("Part B", row 1) onto the upper row ("Part A", row 0)
+    tree.setCurrentItem(tree.topLevelItem(1))
+    target_rect = tree.visualItemRect(tree.topLevelItem(0))
+    mime = tree.model().mimeData([tree.model().index(1, 0)])
+    event = QDropEvent(
+        QPointF(target_rect.center()), Qt.DropAction.MoveAction, mime,
+        Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
     )
+    monkeypatch.setattr(
+        tree, "dropIndicatorPosition",
+        lambda: QAbstractItemView.DropIndicatorPosition.OnItem,
+    )
+    tree.dropEvent(event)
+    qapp.processEvents()
+    # both rows still there, now swapped; the panel marked the order pending
+    assert tree.topLevelItemCount() == 2
+    assert [r.text(1) for r in tree_items(tree)] == ["Part B", "Part A"]
+    assert window.overview.panel.pending_subproject_order() is not None
+    # nothing stored yet; Save persists the swapped order
+    window.overview.panel.save_button.click()
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.position) for s in subs] == [("Part B", 0), ("Part A", 1)]
 
 
 def test_overview_subproject_drag_reorder_saved_first_on_save(window):
