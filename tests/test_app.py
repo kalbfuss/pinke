@@ -8,6 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QDialog,
     QHeaderView,
     QTabBar,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
 
 import pinke.app as app_module
 from pinke.app import (
+    COLUMNS_BUTTON_STRIP,
     DB_FILENAME,
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
@@ -27,9 +29,15 @@ from pinke.app import (
     ProjectDetailScreen,
     kind_icon,
 )
-from pinke.dialogs import LineItemDialog, PreferencesDialog
+from pinke.dialogs import ColumnsDialog, LineItemDialog, PreferencesDialog
 from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
 from pinke.undo import UNDO_STEPS_SETTING_KEY
+
+OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "Total"]
+"""All overview tree column headers, in registry order (English)."""
+
+TOTAL_COLUMN = 5
+"""Index of the Total column in the overview tree."""
 
 
 @pytest.fixture
@@ -336,8 +344,8 @@ def test_overview_lists_projects_as_tree(window):
     tree = window.overview.tree
     assert isinstance(tree, QTreeWidget)
     assert tree.selectionBehavior() == QAbstractItemView.SelectRows
-    assert tree_headers(tree) == ["Name", "CBS", "Total"]
-    assert tree_row(tree, 0) == ["Demo", builtin.name, "0.00 CHF"]
+    assert tree_headers(tree) == OVERVIEW_HEADERS
+    assert tree_row(tree, 0) == ["Demo", builtin.name, "", "", "", "0.00 CHF"]
 
 
 def test_overview_shows_total_column(window):
@@ -349,13 +357,13 @@ def test_overview_shows_total_column(window):
     window.overview.refresh()
 
     tree = window.overview.tree
-    assert tree_headers(tree) == ["Name", "CBS", "Total"]
+    assert tree_headers(tree) == OVERVIEW_HEADERS
     rows = {
         tree_row(tree, r)[0]: tree_row(tree, r)
         for r in range(len(tree_items(tree)))
     }
-    assert rows["Demo"][2] == "131.50 CHF"
-    assert rows["Empty"][2] == "0.00 CHF"
+    assert rows["Demo"][TOTAL_COLUMN] == "131.50 CHF"
+    assert rows["Empty"][TOTAL_COLUMN] == "0.00 CHF"
 
 
 def test_overview_totals_update_when_tab_is_shown(window):
@@ -365,10 +373,10 @@ def test_overview_totals_update_when_tab_is_shown(window):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
     detail.refresh()
     # the overview still shows the stale total until it is displayed again
-    assert tree_row(window.overview.tree, 0)[2] == "0.00 CHF"
+    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "0.00 CHF"
 
     window.show_overview()
-    assert tree_row(window.overview.tree, 0)[2] == "100.00 CHF"
+    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "100.00 CHF"
 
 
 def test_overview_double_click_opens_project_tab(window):
@@ -516,12 +524,25 @@ def test_detail_panel_delete_removes_project(window, monkeypatch):
     assert panel.isHidden()
 
 
-def test_additional_fields_not_shown_in_tree(window):
-    """The overview tree keeps exactly its three columns."""
-    make_project(window)
+def test_additional_fields_shown_as_configurable_columns(window):
+    """The overview tree offers the metadata as columns (default visible)."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id,
+        project.name,
+        project.cbs_template_id,
+        sponsor="ACME",
+        project_manager="Ada",
+        location="Bern",
+    )
+    window.overview.refresh()
     tree = window.overview.tree
-    assert tree.columnCount() == 3
-    assert tree_headers(tree) == ["Name", "CBS", "Total"]
+    assert tree.columnCount() == 6
+    assert tree_headers(tree) == OVERVIEW_HEADERS
+    row = tree_row(tree, 0)
+    assert row[2] == "ACME"
+    assert row[3] == "Ada"
+    assert row[4] == "Bern"
 
 
 def test_detail_panel_texts_follow_the_active_language(window):
@@ -796,7 +817,9 @@ def test_table_column_alignment(window):
         return "right" if alignment & Qt.AlignRight else "left"
 
     overview = window.overview.tree
-    for column, expected in enumerate(["left", "left", "right"]):
+    for column, expected in enumerate(
+        ["left", "left", "left", "left", "left", "right"]
+    ):
         assert align_of(overview.headerItem().textAlignment(column)) == expected
         assert align_of(overview.topLevelItem(0).textAlignment(column)) == expected
 
@@ -854,7 +877,9 @@ def test_tables_stretch_to_full_width(window, qapp):
         for column in range(table.columnCount()):
             assert header.sectionResizeMode(column) == QHeaderView.Interactive
         total = sum(header.sectionSize(c) for c in range(table.columnCount()))
-        assert abs(total - header.width()) <= 2
+        # the overview tree reserves a strip for its gear button
+        strip = COLUMNS_BUTTON_STRIP if isinstance(table, QTreeWidget) else 0
+        assert abs(total - (header.width() - strip)) <= 2
 
 
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
@@ -1105,8 +1130,8 @@ def test_overview_sort_by_header_click(window):
     assert [tree_row(tree, r)[0] for r in range(3)] == ["Charlie", "Bravo", "Alpha"]
 
     # clicking another column switches to ascending by that column
-    header.sectionClicked.emit(2)
-    assert header.sortIndicatorSection() == 2
+    header.sectionClicked.emit(TOTAL_COLUMN)
+    assert header.sortIndicatorSection() == TOTAL_COLUMN
     assert header.sortIndicatorOrder() == Qt.AscendingOrder
 
 
@@ -1119,7 +1144,7 @@ def test_overview_sort_by_total_keeps_row_mapping(window):
     window.overview.refresh()
     tree = window.overview.tree
 
-    tree.header().sectionClicked.emit(2)  # Total ascending
+    tree.header().sectionClicked.emit(TOTAL_COLUMN)  # Total ascending
     assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
 
     # double-click on the first (sorted) row opens the low project's tab
@@ -1280,7 +1305,14 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
 
     assert win.overview.title_label.text() == "Projekte"
     assert win.overview.empty_label.text() == "Noch keine Projekte vorhanden"
-    assert tree_headers(win.overview.tree) == ["Name", "CBS", "Gesamt"]
+    assert tree_headers(win.overview.tree) == [
+        "Name",
+        "CBS",
+        "Auftraggeber",
+        "Projektleiter",
+        "Ort",
+        "Gesamt",
+    ]
     menus = {a.menu().title() for a in win.menuBar().actions()}
     assert menus == {"Datei", "CBS", "Hilfe"}
     assert menu_action(win, "File", "Neues Projekt") is not None
@@ -1342,7 +1374,14 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
 
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
     assert window.overview.title_label.text() == "Projekte"
-    assert tree_headers(window.overview.tree) == ["Name", "CBS", "Gesamt"]
+    assert tree_headers(window.overview.tree) == [
+        "Name",
+        "CBS",
+        "Auftraggeber",
+        "Projektleiter",
+        "Ort",
+        "Gesamt",
+    ]
     assert menu_action(window, "File", "Neues Projekt") is not None
     assert action_texts(window) == [
         "Projekt hinzufügen",
@@ -1708,7 +1747,8 @@ def test_column_widths_become_interactive_after_first_layout(window, qapp):
     # the automatic layout (not Qt's stretchLastSection) fills the view width
     assert not header.stretchLastSection()
     total = sum(header.sectionSize(c) for c in range(header.count()))
-    assert abs(total - header.width()) <= 2
+    # the gear-button strip at the header's right end stays free
+    assert abs(total - (header.width() - COLUMNS_BUTTON_STRIP)) <= 2
 
 
 def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
@@ -1790,7 +1830,8 @@ def test_widening_column_absorbs_then_overflows(window, qapp):
     assert not tree.horizontalScrollBar().isVisible()
     assert header.sectionSize(last) < original_last  # last column yielded space
     total = sum(header.sectionSize(c) for c in range(header.count()))
-    assert abs(total - header.width()) <= 2  # still fills the width
+    # still fills the width, minus the gear-button strip
+    assert abs(total - (header.width() - COLUMNS_BUTTON_STRIP)) <= 2
 
     header.resizeSection(0, header.width() + 500)  # widen far past the minimum
     qapp.processEvents()
@@ -2568,8 +2609,8 @@ def test_overview_total_uses_the_projects_currency(window):
         tree_row(window.overview.tree, r)[0]: tree_row(window.overview.tree, r)
         for r in range(len(tree_items(window.overview.tree)))
     }
-    assert rows["Dollar"][2] == "$100.00"
-    assert rows["Euro"][2] == "100.00 €"
+    assert rows["Dollar"][TOTAL_COLUMN] == "$100.00"
+    assert rows["Euro"][TOTAL_COLUMN] == "100.00 €"
 
 
 def test_detail_screen_amounts_use_the_projects_currency(window):
@@ -2731,3 +2772,109 @@ def test_project_panel_save_without_folder_change_keeps_the_position(window, qap
     assert window.storage.get_project(first.id).folder_id == folder.id
     assert window.storage.get_project(first.id).position == 0
     assert window.storage.get_project(second.id).position == 1
+
+
+def overview_header(window):
+    """The overview tree's header view."""
+    return window.overview.tree.header()
+
+
+def test_overview_default_columns_hide_cbs(window):
+    """Default visible columns: Name, Sponsor, Project manager, Location, Total."""
+    header = overview_header(window)
+    hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
+    assert hidden == [1]  # only the CBS column is hidden by default
+    assert not header.isSectionHidden(0)  # Name is always visible
+
+
+def test_columns_button_sits_at_the_header_right(window):
+    """The gear button rests at the right end of the header row."""
+    button = window.overview.columns_button
+    tree = window.overview.tree
+    assert button.toolTip() == "Configure columns"
+    assert button.x() + button.width() == tree.width() - 2
+    assert button.y() == 0
+
+
+def test_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
+    """Accepting the dialog hides the column, stores it, and survives a restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+
+    def fill(dialog):
+        boxes = {box.text(): box for box in dialog.findChildren(QCheckBox)}
+        assert not boxes["Name"].isEnabled()  # Name is locked on
+        assert boxes["Name"].isChecked()
+        boxes["Location"].setChecked(False)
+        boxes["CBS"].setChecked(True)
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    win.overview.columns_button.click()
+
+    header = win.overview.tree.header()
+    assert header.isSectionHidden(4)  # Location hidden
+    assert not header.isSectionHidden(1)  # CBS shown
+    assert settings.value("columns/overviewVisible") == "name,cbs,sponsor,manager,total"
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    header2 = win2.overview.tree.header()
+    assert header2.isSectionHidden(4)
+    assert not header2.isSectionHidden(1)
+
+
+def test_columns_dialog_cancel_keeps_the_columns(window, monkeypatch):
+    """Rejecting the dialog changes nothing."""
+    monkeypatch.setattr(ColumnsDialog, "exec", lambda self: QDialog.Rejected)
+    window.overview.columns_button.click()
+    header = overview_header(window)
+    assert [c for c in range(header.count()) if header.isSectionHidden(c)] == [1]
+    assert window.settings.value("columns/overviewVisible") is None
+
+
+def test_name_column_stays_visible_without_a_saved_choice(tmp_path, qtbot):
+    """A stored configuration without Name still shows Name first."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue("columns/overviewVisible", "cbs,total")
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    header = win.overview.tree.header()
+    hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
+    assert hidden == [2, 3, 4]  # Name, CBS, and Total visible
+
+
+def test_hiding_the_sorted_column_resets_the_sort(window, monkeypatch):
+    """Hiding the sort column falls back to the manual order."""
+    make_project(window, "Bravo")
+    make_project(window, "Alpha")
+    tree = window.overview.tree
+    tree.header().sectionClicked.emit(TOTAL_COLUMN)
+    assert tree.header().isSortIndicatorShown()
+
+    def fill(dialog):
+        boxes = {box.text(): box for box in dialog.findChildren(QCheckBox)}
+        boxes["Total"].setChecked(False)
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    window.overview.columns_button.click()
+    assert overview_header(window).isSectionHidden(TOTAL_COLUMN)
+    assert not tree.header().isSortIndicatorShown()
+    assert [tree_row(tree, r)[0] for r in range(2)] == ["Bravo", "Alpha"]
+
+
+def test_overview_sorts_by_a_metadata_column(window):
+    """Header clicks sort by the Sponsor column like any other column."""
+    first = make_project(window, "P1")
+    second = make_project(window, "P2")
+    window.storage.update_project(
+        first.id, first.name, first.cbs_template_id, sponsor="Zeta"
+    )
+    window.storage.update_project(
+        second.id, second.name, second.cbs_template_id, sponsor="Alpha"
+    )
+    window.overview.refresh()
+    tree = window.overview.tree
+    tree.header().sectionClicked.emit(2)  # Sponsor ascending
+    assert [tree_row(tree, r)[0] for r in range(2)] == ["P2", "P1"]

@@ -1,4 +1,4 @@
-"""Modal dialogs for pinke: line items, currencies, and preferences.
+"""Modal dialogs for pinke: line items, currencies, columns, and preferences.
 
 Projects are created and edited in the detail panel below the overview
 table (``ProjectEditorPanel`` in ``pinke.app``), not in a modal dialog.
@@ -13,6 +13,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -48,6 +49,43 @@ def _make_line_edit(hint: str) -> QLineEdit:
     field = QLineEdit()
     field.setPlaceholderText(hint)
     return field
+
+
+class ColumnsDialog(QDialog):
+    """Modal dialog for choosing the visible overview columns.
+
+    Receives the column definitions as ``(key, header msgid, locked)``
+    tuples and the currently visible keys; each column gets a checkbox with
+    its translated label, and locked columns (Name) are checked and
+    disabled. The owning screen reads ``visible_keys()`` after acceptance
+    and persists the choice. All texts go through ``tr()``.
+    """
+
+    def __init__(
+        self,
+        columns: list[tuple[str, str, bool]],
+        visible_keys: list[str],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Columns"))
+        self._checkboxes: dict[str, QCheckBox] = {}
+        layout = QVBoxLayout(self)
+        for key, label, locked in columns:
+            box = QCheckBox(tr(label))
+            box.setChecked(locked or key in visible_keys)
+            if locked:
+                box.setEnabled(False)
+            self._checkboxes[key] = box
+            layout.addWidget(box)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+    def visible_keys(self) -> list[str]:
+        """The keys of the checked columns, in registry order."""
+        return [key for key, box in self._checkboxes.items() if box.isChecked()]
 
 
 class LineItemDialog(QDialog):

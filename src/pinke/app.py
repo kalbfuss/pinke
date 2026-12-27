@@ -72,7 +72,7 @@ from pinke.cbs import (
     localized_entry_label,
     localized_entry_title,
 )
-from pinke.dialogs import LineItemDialog, PreferencesDialog
+from pinke.dialogs import ColumnsDialog, LineItemDialog, PreferencesDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
     SYSTEM,
@@ -98,6 +98,32 @@ DB_FILENAME = "pinke.db"
 TOP_LEVEL_LABEL = "top level"
 DEFAULT_WINDOW_WIDTH = 1280
 DEFAULT_WINDOW_HEIGHT = 800
+
+OVERVIEW_COLUMNS: list[tuple[str, str, bool]] = [
+    ("name", "Name", True),
+    ("cbs", "CBS", False),
+    ("sponsor", "Sponsor", False),
+    ("manager", "Project manager", False),
+    ("location", "Location", False),
+    ("total", "Total", False),
+]
+"""Overview tree columns as (key, header msgid, locked) in display order.
+
+The tree always has all columns with stable indices; visibility is pure
+header state. Locked columns (Name) are always visible.
+"""
+
+DEFAULT_OVERVIEW_COLUMNS = ("name", "sponsor", "manager", "location", "total")
+"""Column keys visible when no configuration is stored."""
+
+OVERVIEW_VISIBLE_SETTING_KEY = "columns/overviewVisible"
+"""QSettings key of the configured visible overview column keys."""
+
+TOTAL_COLUMN_INDEX = [key for key, _label, _locked in OVERVIEW_COLUMNS].index("total")
+"""Fixed index of the Total column in the overview tree."""
+
+COLUMNS_BUTTON_STRIP = 26
+"""Pixel strip reserved at the header's right end for the columns button."""
 
 
 def _default_data_dir() -> str:
@@ -494,15 +520,29 @@ class ColumnWidths(QObject):
     construction as saved. Minimums are cached and invalidated by model and
     header data changes. Column widths are UI state, not data — they are not
     part of undo/redo.
+
+    Hidden header sections are skipped everywhere: widths are persisted for
+    the visible columns only (positionally aligned, so a changed column set
+    invalidates the saved list and falls back to the stretch capture), the
+    last VISIBLE column absorbs or yields space, and user resizes of hidden
+    columns are ignored. ``right_strip`` reserves pixels at the header's
+    right end (for a corner button) that the absorbing column never fills.
     """
 
     CELL_PADDING = 12  # pixels around the measured text width
 
-    def __init__(self, table: QTableWidget | QTreeWidget, settings: QSettings, key: str) -> None:
+    def __init__(
+        self,
+        table: QTableWidget | QTreeWidget,
+        settings: QSettings,
+        key: str,
+        right_strip: int = 0,
+    ) -> None:
         super().__init__(table)
         self.table = table
         self.settings = settings
         self.key = key
+        self._right_strip = right_strip
         self._header = (
             table.header()
             if isinstance(table, QTreeWidget)
@@ -534,6 +574,23 @@ class ColumnWidths(QObject):
         """The QSettings key of this table's persisted widths."""
         return f"columns/{self.key}"
 
+    def _visible_columns(self) -> list[int]:
+        """The indices of the non-hidden header sections, in order."""
+        return [
+            column
+            for column in range(self._header.count())
+            if not self._header.isSectionHidden(column)
+        ]
+
+    def begin_update(self) -> None:
+        """Pause resize handling while the view reconfigures its sections."""
+        self._applying = True
+
+    def end_update(self) -> None:
+        """Resume resize handling and schedule a fresh layout pass."""
+        self._applying = False
+        self._invalidate_minimums()
+
     def _saved_widths(self) -> list[int] | None:
         """The persisted non-last column widths, or None when absent/invalid."""
         raw = self.settings.value(self._settings_key())
@@ -547,17 +604,21 @@ class ColumnWidths(QObject):
             widths = [int(part.strip()) for part in text.split(",") if part.strip()]
         except ValueError:
             return None
-        expected = self._header.count() - 1  # the last column is not persisted
+        expected = max(0, len(self._visible_columns()) - 1)  # last not persisted
         if len(widths) != expected or any(width <= 0 for width in widths):
             return None
         return widths
 
     def _switch_and_apply(self, widths: list[int]) -> None:
-        """Switch to interactive mode, apply widths, lay out — without a save."""
+        """Switch to interactive mode, apply widths, lay out — without a save.
+
+        The widths align positionally with the visible columns; a shorter
+        list (saved widths) leaves the last visible column to the layout.
+        """
         self._applying = True
         try:
             self._header.setSectionResizeMode(QHeaderView.Interactive)
-            for column, width in enumerate(widths):
+            for column, width in zip(self._visible_columns(), widths):
                 self._header.resizeSection(column, width)
         finally:
             self._applying = False
@@ -621,22 +682,27 @@ class ColumnWidths(QObject):
     # -- automatic layout: the last column absorbs or yields space ------
 
     def _relayout(self) -> None:
-        """Set the last column to absorb or yield space, never below its minimum.
+        """Set the last visible column to absorb or yield space, never below its minimum.
 
-        target = max(content minimum, header width - sum of the other
-        columns): extra space fills the last column, widening another column
-        shrinks it down to its minimum, and beyond that the columns overflow
-        past the window edge (the table's horizontal scrollbar appears).
+        target = max(content minimum, header width - right strip - sum of
+        the other visible columns): extra space fills the last visible
+        column, widening another column shrinks it down to its minimum, and
+        beyond that the columns overflow past the window edge (the table's
+        horizontal scrollbar appears).
         """
-        count = self._header.count()
-        if count == 0:
+        visible = self._visible_columns()
+        if not visible:
             return
-        fixed = sum(self._header.sectionSize(c) for c in range(count - 1))
-        target = max(self._minimum(count - 1), self._header.width() - fixed)
-        if self._header.sectionSize(count - 1) != target:
+        last = visible[-1]
+        fixed = sum(self._header.sectionSize(c) for c in visible[:-1])
+        target = max(
+            self._minimum(last),
+            self._header.width() - self._right_strip - fixed,
+        )
+        if self._header.sectionSize(last) != target:
             self._applying = True
             try:
-                self._header.resizeSection(count - 1, target)
+                self._header.resizeSection(last, target)
             finally:
                 self._applying = False
 
@@ -657,7 +723,7 @@ class ColumnWidths(QObject):
             self._captured = True
             widths = [
                 max(self._header.sectionSize(column), self._minimum(column))
-                for column in range(self._header.count())
+                for column in self._visible_columns()
             ]
             self._switch_and_apply(widths)
         else:
@@ -680,14 +746,15 @@ class ColumnWidths(QObject):
     def _on_section_resized(self, column: int, old_size: int, new_size: int) -> None:
         """Clamp at the content minimum, re-lay out, and persist the widths.
 
-        Only interactive-mode resizes of non-last columns are user drags: the
-        last column is an output of the layout pass, and stretch-mode layout
-        passes (before the capture) are not user input.
+        Only interactive-mode resizes of visible, non-last columns are user
+        drags: the last visible column is an output of the layout pass,
+        hidden columns cannot be dragged, and stretch-mode layout passes
+        (before the capture) are not user input.
         """
         if self._applying:
             return
-        count = self._header.count()
-        if column == count - 1:
+        visible = self._visible_columns()
+        if column not in visible or column == visible[-1]:
             return
         if self._header.sectionResizeMode(column) != QHeaderView.Interactive:
             return
@@ -702,10 +769,10 @@ class ColumnWidths(QObject):
         self._save()
 
     def _save(self) -> None:
-        """Write the current non-last column widths to the settings."""
+        """Write the current visible non-last column widths to the settings."""
         widths = [
             self._header.sectionSize(column)
-            for column in range(self._header.count() - 1)
+            for column in self._visible_columns()[:-1]
         ]
         self.settings.setValue(self._settings_key(), widths)
 
@@ -1347,14 +1414,27 @@ class ProjectListScreen(QWidget):
         self.title_label = QLabel()
         apply_title_role(self.title_label)
         self.empty_label = QLabel()
-        self.tree = OverviewTree(self, ["Name", "CBS", "Total"], numeric_columns=(2,))
-        self.column_widths = ColumnWidths(self.tree, window.settings, "overview")
+        self.tree = OverviewTree(
+            self,
+            [label for _key, label, _locked in OVERVIEW_COLUMNS],
+            numeric_columns=(TOTAL_COLUMN_INDEX,),
+        )
+        self.sort = TreeSort(self.tree, on_change=self.refresh)
+        # header visibility before ColumnWidths validates the saved widths
+        self._apply_column_visibility()
+        self.column_widths = ColumnWidths(
+            self.tree, window.settings, "overview", right_strip=COLUMNS_BUTTON_STRIP
+        )
+        self.columns_button = QToolButton(self.tree)
+        self.columns_button.setIcon(make_glyph_icon("⚙", 16))
+        self.columns_button.clicked.connect(self._open_columns_dialog)
+        self.tree.installEventFilter(self)
+        self._place_columns_button()
         self.tree.itemSelectionChanged.connect(self._on_selection)
         self.tree.itemClicked.connect(self._on_item_clicked)
         self.tree.itemDoubleClicked.connect(self._on_double_click)
         self.tree.itemCollapsed.connect(self._on_item_collapsed)
         self.tree.itemExpanded.connect(self._on_item_expanded)
-        self.sort = TreeSort(self.tree, on_change=self.refresh)
         self.error_label = make_error_label()
 
         self.panel = ProjectEditorPanel(self.storage, window.settings, self)
@@ -1403,9 +1483,76 @@ class ProjectListScreen(QWidget):
         self.title_label.setText(tr("Projects"))
         self.empty_label.setText(tr("No projects yet"))
         retranslate_tree(self.tree)
+        self.columns_button.setToolTip(tr("Configure columns"))
         self.panel.retranslate()
         self.folder_panel.retranslate()
         self.refresh()
+
+    def _visible_column_keys(self) -> list[str]:
+        """The configured visible column keys; Name is always included first.
+
+        Unknown keys are dropped; an absent or unusable setting falls back
+        to the default column set.
+        """
+        raw = self.window.settings.value(OVERVIEW_VISIBLE_SETTING_KEY)
+        if raw is None:
+            return list(DEFAULT_OVERVIEW_COLUMNS)
+        if isinstance(raw, (list, tuple)):
+            parts = [str(part) for part in raw]
+        else:
+            parts = str(raw).split(",")
+        keys = [key for key, _label, _locked in OVERVIEW_COLUMNS if key in parts]
+        if "name" not in keys:
+            keys.insert(0, "name")
+        return keys or list(DEFAULT_OVERVIEW_COLUMNS)
+
+    def _apply_column_visibility(self) -> None:
+        """Show/hide the header sections per the configured visible columns.
+
+        Runs before ``ColumnWidths`` exists at construction time and inside
+        its update pause at runtime, so the transient section resize signals
+        of ``setSectionHidden`` are never treated as user drags. Hiding the
+        sorted column resets the sorting to the manual order. The caller
+        refreshes the tree.
+        """
+        visible = set(self._visible_column_keys())
+        header = self.tree.header()
+        widths = getattr(self, "column_widths", None)
+        if widths is not None:
+            widths.begin_update()
+        try:
+            for index, (key, _label, _locked) in enumerate(OVERVIEW_COLUMNS):
+                header.setSectionHidden(index, key not in visible)
+        finally:
+            if widths is not None:
+                widths.end_update()
+        if self.sort.column is not None and header.isSectionHidden(self.sort.column):
+            self.sort.clear()  # a hidden sort column resets to manual order
+
+    def _open_columns_dialog(self) -> None:
+        """Open the column dialog, persist the choice, and apply it."""
+        dialog = ColumnsDialog(OVERVIEW_COLUMNS, self._visible_column_keys(), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        keys = dialog.visible_keys()
+        self.window.settings.setValue(OVERVIEW_VISIBLE_SETTING_KEY, ",".join(keys))
+        self._apply_column_visibility()
+        self.refresh()
+
+    def _place_columns_button(self) -> None:
+        """Keep the columns button at the right end of the tree's header row."""
+        self.columns_button.setFixedSize(
+            COLUMNS_BUTTON_STRIP - 2, max(18, self.tree.header().height())
+        )
+        self.columns_button.move(
+            self.tree.width() - self.columns_button.width() - 2, 0
+        )
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Reposition the columns button when the tree is resized."""
+        if watched is self.tree and event.type() == QEvent.Type.Resize:
+            self._place_columns_button()
+        return super().eventFilter(watched, event)
 
     def refresh(self) -> None:
         """Rebuild the tree from storage, keeping selection and expansion state."""
@@ -1424,7 +1571,12 @@ class ProjectListScreen(QWidget):
 
         def build(parent_item: QTreeWidgetItem | None, parent_id: int | None) -> None:
             entries = [
-                ("folder", folder.name, (folder.name, "", ""), folder)
+                (
+                    "folder",
+                    folder.name,
+                    (folder.name,) + ("",) * (len(OVERVIEW_COLUMNS) - 1),
+                    folder,
+                )
                 for folder in folder_children.get(parent_id, [])
             ]
             entries += [
@@ -1478,17 +1630,20 @@ class ProjectListScreen(QWidget):
         ):
             self._close_panels()  # the panel's folder no longer exists
 
-    def _project_cells(self, project: Project) -> tuple[str, str, float]:
-        """The tree row cells of a project: name, template name, raw total.
+    def _project_cells(self, project: Project) -> tuple:
+        """The tree row cells of a project, one per overview column.
 
-        The total stays a raw float so the header-click sorting orders by
-        the numeric value; the build loop renders it with the project's
-        primary currency.
+        The cell order matches ``OVERVIEW_COLUMNS``. The total stays a raw
+        float so the header-click sorting orders by the numeric value; the
+        build loop renders it with the project's primary currency.
         """
         template = self.storage.get_template(project.cbs_template_id)
         return (
             project.name,
             template.name if template else "",
+            project.sponsor,
+            project.project_manager,
+            project.location,
             float(self.storage.project_total(project.id)),
         )
 
