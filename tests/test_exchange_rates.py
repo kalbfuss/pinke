@@ -1,6 +1,6 @@
 """Tests for the exchange-rate dialog (Save/Cancel, sizing) and the panel totals."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel
 
 from pinke.dialogs import ExchangeRatesDialog
 from ui_helpers import (
@@ -184,22 +184,22 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
     panel = detail.panel
     assert panel.total_local_label.text() == "Total in local currency"
     assert panel.total_default_label.text() == "Total"
-    assert panel.total_local_input.isReadOnly()
-    assert panel.total_default_input.isReadOnly()
-    assert panel.total_local_input.text() == ""  # empty qty/price
-    assert panel.total_default_input.text() == ""
+    assert isinstance(panel.total_local_value, QLabel)  # label, not an editable field
+    assert isinstance(panel.total_default_value, QLabel)
+    assert panel.total_local_value.text() == ""  # qty defaults to 1, price empty
+    assert panel.total_default_value.text() == ""
     panel.qty_input.setText("2")
     panel.price_input.setText("50")
-    assert panel.total_local_input.text() == "100.00 CHF"  # project currency
-    assert panel.total_default_input.text() == "100.00 CHF"
+    assert panel.total_local_value.text() == "100.00 CHF"  # project currency
+    assert panel.total_default_value.text() == "100.00 CHF"
     # switch to EUR (rate 1.0): local total in EUR, Total still in CHF
     panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("EUR"))
-    assert panel.total_local_input.text() == "100.00 \u20ac"
-    assert panel.total_default_input.text() == "100.00 CHF"
+    assert panel.total_local_value.text() == "100.00 \u20ac"
+    assert panel.total_default_value.text() == "100.00 CHF"
     # invalid input clears both fields
     panel.price_input.setText("abc")
-    assert panel.total_local_input.text() == ""
-    assert panel.total_default_input.text() == ""
+    assert panel.total_local_value.text() == ""
+    assert panel.total_default_value.text() == ""
 
 
 def test_line_item_panel_total_uses_buy_for_costs_and_sell_for_credits(window):
@@ -211,11 +211,11 @@ def test_line_item_panel_total_uses_buy_for_costs_and_sell_for_credits(window):
     eur_item = next(i for i in items if i.currency_code == "EUR")
     detail.panel.show_item(project, eur_item)
     panel = detail.panel
-    assert panel.total_local_input.text() == "100.00 \u20ac"
-    assert panel.total_default_input.text() == "110.00 CHF"  # cost: buy price
+    assert panel.total_local_value.text() == "100.00 \u20ac"
+    assert panel.total_default_value.text() == "110.00 CHF"  # cost: buy price
     panel.price_input.setText("-100")
-    assert panel.total_local_input.text() == "-100.00 \u20ac"
-    assert panel.total_default_input.text() == "-90.00 CHF"  # credit: sell price
+    assert panel.total_local_value.text() == "-100.00 \u20ac"
+    assert panel.total_default_value.text() == "-90.00 CHF"  # credit: sell price
 
 
 def test_line_item_panel_totals_update_when_rates_change(window):
@@ -226,11 +226,11 @@ def test_line_item_panel_totals_update_when_rates_change(window):
     eur_item = next(i for i in items if i.currency_code == "EUR")
     detail.panel.show_item(project, eur_item)
     panel = detail.panel
-    assert panel.total_default_input.text() == "100.00 CHF"  # rate 1.0
+    assert panel.total_default_value.text() == "100.00 CHF"  # rate 1.0
     window.storage.set_exchange_rate(project.id, "EUR", 1.10, 0.90)
     detail.refresh()  # what refresh_project_tabs does after the dialog's Save
-    assert panel.total_local_input.text() == "100.00 \u20ac"
-    assert panel.total_default_input.text() == "110.00 CHF"
+    assert panel.total_local_value.text() == "100.00 \u20ac"
+    assert panel.total_default_value.text() == "110.00 CHF"
 
 
 def test_line_item_panel_has_currency_field_defaulting_to_project(window):

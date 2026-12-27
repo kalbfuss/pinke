@@ -52,7 +52,8 @@ class LineItem:
     """One line item of a project.
 
     ``description`` is the item's free-text property ("Description" in the
-    UI, shown in the items tree's Description column); ``quantity`` and
+    UI, shown in the items tree's Description column); ``notes`` is a longer
+    free text kept in the panel's "Notes" field. ``quantity`` and
     ``unit_price`` are the entered values, ``cbs_code`` the assigned CBS
     entry.
     """
@@ -66,6 +67,8 @@ class LineItem:
     """Code of the line item's currency (None = the project's primary currency)."""
     total_default: float | None = None
     """The line total converted into the project's primary currency (stored)."""
+    notes: str = ""
+    """Free-text notes shown in the panel's "Notes" field."""
 
 
 @dataclass

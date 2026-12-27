@@ -119,7 +119,7 @@ class ProjectDetailScreen(QWidget):
         )
         self.error_label = make_error_label()
 
-        self.panel = LineItemEditorPanel(self.storage, self)
+        self.panel = LineItemEditorPanel(self.storage, window.settings, self)
         self.panel_container = QWidget()
         container_layout = QVBoxLayout(self.panel_container)
         container_layout.setContentsMargins(0, 0, 0, 0)
@@ -455,6 +455,7 @@ class ProjectDetailScreen(QWidget):
                     price,
                     str(values["cbs_code"]),
                     currency_code=currency_code,
+                    notes=str(values["notes"]),
                 )
             else:
                 item = self.storage.update_line_item(
@@ -464,6 +465,7 @@ class ProjectDetailScreen(QWidget):
                     price,
                     str(values["cbs_code"]),
                     currency_code=currency_code,
+                    notes=str(values["notes"]),
                 )
         except ValidationError as exc:
             self.panel.set_error(str(exc))

@@ -152,6 +152,12 @@ FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY = "folderPanel/descriptionHeight"
 DEFAULT_FOLDER_DESCRIPTION_HEIGHT = 240
 """Folder description field height when the user never adjusted it."""
 
+ITEM_NOTES_HEIGHT_SETTING_KEY = "itemPanel/notesHeight"
+"""QSettings key of the persisted line-item notes field height."""
+
+DEFAULT_ITEM_NOTES_HEIGHT = 160
+"""Line-item notes field height when the user never adjusted it."""
+
 
 class PanelWidthController(QObject):
     """Persisted width of a detail panel beside a view in a horizontal splitter.

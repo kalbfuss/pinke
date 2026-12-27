@@ -142,7 +142,8 @@ class LineItemRow(Base):
 
     ``currency_code`` is the line item's currency (NULL = the project's
     primary currency, backfilled on migration); ``total_default`` is the
-    stored line total converted into the project's primary currency.
+    stored line total converted into the project's primary currency;
+    ``notes`` is the free-text notes of the line item (empty default).
     """
 
     __versioned__ = {}
@@ -152,6 +153,7 @@ class LineItemRow(Base):
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
     )
     description = Column(String, nullable=False)
+    notes = Column(String, nullable=False, server_default="", default="")
     quantity = Column(Float, nullable=False)
     unit_price = Column(Float, nullable=False)
     cbs_code = Column(String, nullable=False, server_default="", default="")
@@ -981,6 +983,7 @@ class Storage:
         unit_price: float,
         cbs_code: str = "",
         currency_code: str | None = None,
+        notes: str = "",
     ) -> LineItem:
         """Add a line item; ``currency_code`` None defaults to the project's primary currency."""
         self._require_open()
@@ -988,6 +991,7 @@ class Storage:
         if project is None:
             raise ValidationError(tr("project does not exist"))
         description = (description or "").strip()
+        notes = (notes or "").strip()
         quantity = require_positive_quantity(float(quantity))
         unit_price = require_price(float(unit_price))
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
@@ -998,6 +1002,7 @@ class Storage:
         row = LineItemRow(
             project_id=project_id,
             description=description,
+            notes=notes,
             quantity=quantity,
             unit_price=unit_price,
             cbs_code=cbs_code,
@@ -1020,6 +1025,7 @@ class Storage:
         unit_price: float,
         cbs_code: str = "",
         currency_code: str | None = None,
+        notes: str = "",
     ) -> LineItem | None:
         """Update a line item; ``currency_code`` None keeps the item's currency."""
         self._require_open()
@@ -1027,6 +1033,7 @@ class Storage:
         if row is None:
             return None
         description = (description or "").strip()
+        notes = (notes or "").strip()
         quantity = require_positive_quantity(float(quantity))
         unit_price = require_price(float(unit_price))
         project = self.get_project(row.project_id)
@@ -1036,6 +1043,7 @@ class Storage:
         else:
             currency_code = self._require_currency(currency_code)
         row.description = description
+        row.notes = notes
         row.quantity = quantity
         row.unit_price = unit_price
         row.cbs_code = cbs_code
@@ -1503,6 +1511,7 @@ class Storage:
             id=row.id,
             project_id=row.project_id,
             description=row.description,
+            notes=row.notes or "",
             quantity=row.quantity,
             unit_price=row.unit_price,
             cbs_code=row.cbs_code,

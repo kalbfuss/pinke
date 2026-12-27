@@ -94,8 +94,8 @@ the toolbar applies to the selected line-item row.
 The system SHALL show an editable line-item detail panel beside the items
 tree, oriented at the project detail panel: a CBS code picker whose dropdown
 opens with a search field at its top edge, fields Description, Qty, and Unit
-price, Save and Delete buttons, a close symbol in its top-right corner, and
-a user-adjustable persisted width. The panel SHALL support a create mode
+price, Save and Delete buttons, a close symbol in its top-right corner, and a
+user-adjustable persisted width. The panel SHALL support a create mode
 (Add item action) and an edit mode (row selection).
 
 #### Scenario: Selecting a row opens the panel
@@ -268,11 +268,11 @@ totals in the project's primary currency.
 - **THEN** the "Total" column of the open project view shows the recomputed converted totals
 
 ### Requirement: Show computed totals in the line-item panel
-The line-item detail panel SHALL show two additional read-only fields,
+The line-item detail panel SHALL show two additional read-only labels,
 "Total in local currency" and "Total" (the amount converted into the
-project's primary currency). The fields SHALL NOT be editable and SHALL be
-recomputed whenever Qty, Unit price, or the picked currency changes, and
-whenever the project's exchange-rate table changes while the panel is open.
+project's primary currency). The labels SHALL NOT be editable fields and
+SHALL be recomputed whenever Qty, Unit price, or the picked currency changes,
+and whenever the project's exchange-rate table changes while the panel is open.
 
 #### Scenario: Totals follow Qty and Unit price edits
 - **WHEN** the user edits Qty or Unit price in the line-item panel
@@ -284,11 +284,11 @@ whenever the project's exchange-rate table changes while the panel is open.
 
 #### Scenario: Totals follow exchange-rate changes
 - **WHEN** the user changes a buy price in the exchange-rates dialog while a line-item panel of the project is open
-- **THEN** the panel's "Total" field shows the recomputed converted total
+- **THEN** the panel's "Total" label shows the recomputed converted total
 
 #### Scenario: Fields are read-only
 - **WHEN** the user tries to edit the "Total in local currency" or "Total" field
-- **THEN** the field does not accept input
+- **THEN** the field is a plain label and does not accept input
 
 ### Requirement: Drill down the CBS code picker level by level
 The line-item panel's CBS code picker SHALL offer only lowest-level entries
@@ -356,3 +356,22 @@ the application window's bounds.
 #### Scenario: Dropdown stays inside the application window
 - **WHEN** the dropdown lists many entries (e.g. a broad search result) that would extend past the window's bottom edge
 - **THEN** the dropdown's height is capped so it does not exceed the application window's bounds
+
+### Requirement: Notes field and Qty default in the line-item panel
+Create mode of the line-item panel SHALL start with Qty "1". At the end of
+the panel SHALL be a "Notes" text field (stored on the line item) whose height
+the user can drag with the mouse; an adjusted height SHALL be persisted and
+restored on the next start.
+
+#### Scenario: New entry starts with Qty 1
+- **WHEN** the user activates Add item
+- **THEN** the Qty field shows "1" (and the CBS code field is empty until a code is picked)
+
+#### Scenario: Notes field at the end of the panel
+- **WHEN** the line-item panel is shown
+- **THEN** a "Notes" text field is shown below the other fields, and its height can be dragged with the mouse
+
+#### Scenario: Notes height persists
+- **WHEN** the user drags the Notes field's height and restarts the application
+- **THEN** the field reopens at the adjusted height
+

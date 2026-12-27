@@ -78,6 +78,76 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
     assert not panel.isHidden()  # the panel stays open on invalid input
 
 
+def test_detail_panel_qty_defaults_to_one(window):
+    """A new line item starts with Qty '1'; the total labels follow the price."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    assert panel.qty_input.text() == "1"
+    assert panel.total_local_value.text() == ""  # no price yet
+    assert panel.total_default_value.text() == ""
+    panel.price_input.setText("50")
+    assert panel.total_local_value.text() == "50.00 CHF"  # 1 x 50
+    assert panel.total_default_value.text() == "50.00 CHF"
+
+
+def test_detail_panel_notes_roundtrip(window):
+    """Notes entered in the panel are stored and shown again in edit mode."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    assert panel.notes_edit.toPlainText() == ""  # empty for a new item
+    panel.description_input.setText("a")
+    panel.price_input.setText("50")
+    panel.notes_edit.setPlainText("call the supplier")
+    panel._select_code("011")
+    panel.save_button.click()
+    item = window.storage.line_items_for_project(project.id)[0]
+    assert item.notes == "call the supplier"
+    assert not panel.creating  # edit mode after save
+    assert panel.notes_edit.toPlainText() == "call the supplier"
+    # reopening the item fills the notes field from storage
+    panel.show_item(project, item)
+    assert panel.notes_edit.toPlainText() == "call the supplier"
+    # editing the notes and saving updates storage
+    panel.notes_edit.setPlainText("updated note")
+    panel.save_button.click()
+    assert window.storage.line_items_for_project(project.id)[0].notes == "updated note"
+
+
+@pytest.mark.slow
+def test_item_notes_height_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted Notes height in the item panel is saved and restored."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+    win.show()
+    for _ in range(3):
+        qapp.processEvents()
+    detail.add_item()
+    panel = detail.panel
+    panel.show()
+    for _ in range(3):
+        qapp.processEvents()
+    total = panel.notes.splitter.height() - panel.notes.splitter.handleWidth()
+    panel.notes.splitter.setSizes([260, total - 260])  # same effect as a user drag
+    panel.notes.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("itemPanel/notesHeight")))
+    assert abs(saved - panel.notes.splitter.widget(0).height()) <= 2
+    win2 = restart_window(win, qtbot)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    detail2.add_item()
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    pane = detail2.panel.notes.splitter.widget(0)
+    assert abs(pane.height() - saved) <= 4
+
+
 def test_detail_line_items_rendered_as_tree(window):
     """Line items appear as child rows of their CBS entry in a tree widget."""
     project = make_project(window)
@@ -817,6 +887,7 @@ def test_item_panel_labels_follow_the_active_language(window):
         assert panel.price_label.text() == "Einzelpreis"
         assert panel.save_button.text() == "Speichern"
         assert panel.delete_button.text() == "Löschen"
+        assert panel.notes_label.text() == "Notizen"  # "Notes" in German
     finally:
         set_language("en")
 

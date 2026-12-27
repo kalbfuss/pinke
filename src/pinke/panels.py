@@ -31,9 +31,11 @@ from pinke.storage import Storage
 from pinke.ui_helpers import (
     DEFAULT_DESCRIPTION_HEIGHT,
     DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
+    DEFAULT_ITEM_NOTES_HEIGHT,
     DESCRIPTION_HEIGHT_SETTING_KEY,
     DescriptionField,
     FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
+    ITEM_NOTES_HEIGHT_SETTING_KEY,
     TOP_LEVEL_LABEL,
 )
 
@@ -659,20 +661,26 @@ class CbsCodeCombo(QComboBox):
 
 
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, description, quantity, price, currency.
+    """Editable detail panel for a line item: CBS code, description, qty, price, currency, notes.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
     numeric texts, and calls the storage. Two modes: creating a new line
-    item (``show_new``) and editing an existing one (``show_item``). The
-    CBS code picker (``CbsCodeCombo``) opens a dropdown with a search field
-    at its top edge and drills down the template's levels. All texts go
-    through ``tr()`` and follow the active language.
+    item (``show_new``, Qty defaults to "1") and editing an existing one
+    (``show_item``). The CBS code picker (``CbsCodeCombo``) opens a dropdown
+    with a search field at its top edge and drills down the template's
+    levels. The two total fields are read-only labels; at the end sits a
+    "Notes" ``DescriptionField`` whose height the user drags and which is
+    persisted in QSettings. All texts go through ``tr()`` and follow the
+    active language.
     """
 
-    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.storage = storage
+        self.settings = settings
         self.project: Project | None = None
         """The bound project; the currency picker defaults to its currency."""
         self.item_id: int | None = None
@@ -700,10 +708,11 @@ class LineItemEditorPanel(EditorPanelBase):
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
-        self.total_local_input = QLineEdit()
-        self.total_local_input.setReadOnly(True)
-        self.total_default_input = QLineEdit()
-        self.total_default_input.setReadOnly(True)
+        # the computed totals are plain labels, not editable-looking fields
+        self.total_local_value = QLabel()
+        self.total_local_value.setWordWrap(True)
+        self.total_default_value = QLabel()
+        self.total_default_value.setWordWrap(True)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -712,12 +721,20 @@ class LineItemEditorPanel(EditorPanelBase):
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
-        form.addRow(self.total_local_label, self.total_local_input)
-        form.addRow(self.total_default_label, self.total_default_input)
+        form.addRow(self.total_local_label, self.total_local_value)
+        form.addRow(self.total_default_label, self.total_default_value)
+
+        self.notes = DescriptionField(
+            settings, ITEM_NOTES_HEIGHT_SETTING_KEY, DEFAULT_ITEM_NOTES_HEIGHT, self
+        )
+        # aliases kept for call sites and tests
+        self.notes_label = self.notes.label
+        self.notes_edit = self.notes.edit
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
+        layout.addWidget(self.notes, 1)
         layout.addWidget(self.error_label)
         self.add_action_buttons(layout)
         layout.addStretch(1)
@@ -737,6 +754,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.currency_label.setText(tr("Currency"))
         self.total_local_label.setText(tr("Total in local currency"))
         self.total_default_label.setText(tr("Total"))
+        self.notes_label.setText(tr("Notes"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
@@ -772,8 +790,9 @@ class LineItemEditorPanel(EditorPanelBase):
         self.creating = True
         self.item_id = None
         self.description_input.clear()
-        self.qty_input.clear()
+        self.qty_input.setText("1")  # default quantity of a new line item
         self.price_input.clear()
+        self.notes_edit.clear()
         self._load_codes(project)  # resets the picker: empty field in create mode
         fill_currency_combo(self.currency_combo, self.storage)
         code = project.currency_code or self.storage.default_currency_code()
@@ -795,6 +814,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.creating = False
         self.item_id = item.id
         self.description_input.setText(item.description)
+        self.notes_edit.setPlainText(item.notes or "")
         self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
@@ -818,15 +838,15 @@ class LineItemEditorPanel(EditorPanelBase):
         currency. Empty or invalid numeric input clears both fields.
         """
         if self.project is None:
-            self.total_local_input.clear()
-            self.total_default_input.clear()
+            self.total_local_value.setText("")
+            self.total_default_value.setText("")
             return
         try:
             quantity = parse_number(self.qty_input.text(), "quantity")
             unit_price = parse_number(self.price_input.text(), "unit price")
         except ValidationError:
-            self.total_local_input.clear()
-            self.total_default_input.clear()
+            self.total_local_value.setText("")
+            self.total_default_value.setText("")
             return
         amount = quantity * unit_price
         currency_code = (
@@ -835,7 +855,7 @@ class LineItemEditorPanel(EditorPanelBase):
         local_currency = (
             self.storage.get_currency(currency_code) if currency_code else None
         )
-        self.total_local_input.setText(format_amount(amount, local_currency))
+        self.total_local_value.setText(format_amount(amount, local_currency))
         default_amount = self.storage.convert_amount(
             self.project.id, currency_code, amount
         )
@@ -844,7 +864,7 @@ class LineItemEditorPanel(EditorPanelBase):
             if self.project.currency_code
             else None
         )
-        self.total_default_input.setText(format_amount(default_amount, default_currency))
+        self.total_default_value.setText(format_amount(default_amount, default_currency))
 
     def field_values(self) -> dict[str, object]:
         """The raw field texts plus the selected CBS code.
@@ -854,6 +874,7 @@ class LineItemEditorPanel(EditorPanelBase):
         """
         return {
             "description": self.description_input.text(),
+            "notes": self.notes_edit.toPlainText(),
             "quantity": self.qty_input.text(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),

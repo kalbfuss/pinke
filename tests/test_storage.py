@@ -156,6 +156,20 @@ def test_update_line_item(storage):
         storage.update_line_item(item.id, "b", 0, 10.5, "011")
 
 
+def test_line_item_notes_roundtrip(storage):
+    """Line-item notes default to empty and survive add/update/reload."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    assert item.notes == ""
+    updated = storage.update_line_item(item.id, "a", 1, 10.0, "011", notes="  call supplier  ")
+    assert updated.notes == "call supplier"  # stripped like the description
+    reloaded = storage.line_items_for_project(p.id)[0]
+    assert reloaded.notes == "call supplier"
+    # adding with notes stores them directly
+    item2 = storage.add_line_item(p.id, "b", 2, 5.0, "011", notes="note b")
+    assert item2.notes == "note b"
+
+
 def test_delete_line_item(storage):
     p = storage.create_project("Demo")
     item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
