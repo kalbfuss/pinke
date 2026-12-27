@@ -445,6 +445,8 @@ class SubprojectEditorPanel(EditorPanelBase):
         super().__init__(parent)
         self.storage = storage
         self.settings = settings
+        self.project_id: int | None = None
+        """The target project in create mode."""
 
         self.name_label = QLabel()
         self.name_label.setWordWrap(True)  # longer translations wrap, not clip
@@ -486,9 +488,10 @@ class SubprojectEditorPanel(EditorPanelBase):
         self.save_button.setText(tr("Save"))
         self.close_button.setToolTip(tr("Close"))
 
-    def show_new(self) -> None:
-        """Switch to create mode: empty fields, no error."""
+    def show_new(self, project_id: int) -> None:
+        """Switch to create mode for the given project: empty fields, no error."""
         self.creating = True
+        self.project_id = project_id
         self.name_input.clear()
         self.description_edit.clear()
         self.set_error("")
