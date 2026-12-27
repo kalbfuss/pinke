@@ -938,13 +938,38 @@ class DescriptionField(QWidget):
         self.splitter.setSizes([height, max(0, total - height)])
 
 
+def _folder_picker_entries(folders: list[Folder]) -> list[tuple[Folder, int]]:
+    """Folders in hierarchical order (parents first, siblings by name) with depths.
+
+    The project panel's folder picker lists the folders this way, indented
+    by depth, so the hierarchy is visible without opening the overview tree.
+    """
+    children: dict[int | None, list[Folder]] = {}
+    for folder in folders:
+        children.setdefault(folder.parent_id, []).append(folder)
+    for siblings in children.values():
+        siblings.sort(key=lambda folder: (folder.name, folder.id or 0))
+    entries: list[tuple[Folder, int]] = []
+
+    def walk(parent_id: int | None, depth: int) -> None:
+        for folder in children.get(parent_id, []):
+            entries.append((folder, depth))
+            walk(folder.id, depth + 1)
+
+    walk(None, 0)
+    return entries
+
+
 class ProjectEditorPanel(QWidget):
     """Editable detail panel right of the project tree: all data + actions.
 
     Two modes: editing an existing project (``show_project``) and creating a
     new one (``show_new``). The panel is pure presentation and user input;
     the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
-    storage. The short description is a ``DescriptionField`` whose height
+    storage. A folder picker below the name field chooses the containing
+    folder (top level when none is picked), complementing drag'n'drop; the
+    screen reads ``selected_folder_id()`` on Save. The short description is a
+    ``DescriptionField`` whose height
     the user drags at the field's bottom edge; an adjusted height is
     persisted in QSettings and restored on the next start. All texts go
     through ``tr()`` and follow the active language.
@@ -974,6 +999,7 @@ class ProjectEditorPanel(QWidget):
         self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
 
         self.name_label = QLabel()
+        self.folder_label = QLabel()
         self.template_label = QLabel()
         self.currency_label = QLabel()
         self.sponsor_label = QLabel()
@@ -981,6 +1007,7 @@ class ProjectEditorPanel(QWidget):
         self.location_label = QLabel()
         for label in (
             self.name_label,
+            self.folder_label,
             self.template_label,
             self.currency_label,
             self.sponsor_label,
@@ -989,6 +1016,7 @@ class ProjectEditorPanel(QWidget):
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
+        self.folder_combo = QComboBox()
         self.template_combo = QComboBox()
         self.currency_combo = QComboBox()
         self.sponsor_input = QLineEdit()
@@ -1006,6 +1034,7 @@ class ProjectEditorPanel(QWidget):
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
+        form.addRow(self.folder_label, self.folder_combo)
         form.addRow(self.template_label, self.template_combo)
         form.addRow(self.currency_label, self.currency_combo)
         form.addRow(self.sponsor_label, self.sponsor_input)
@@ -1029,11 +1058,13 @@ class ProjectEditorPanel(QWidget):
 
         self._load_templates()
         self._load_currencies()
+        self._load_folders()
         self.retranslate()
 
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.name_label.setText(tr("Name"))
+        self.folder_label.setText(tr("Folder"))
         self.template_label.setText(tr("CBS template"))
         self.currency_label.setText(tr("Currency"))
         self.sponsor_label.setText(tr("Sponsor"))
@@ -1044,6 +1075,8 @@ class ProjectEditorPanel(QWidget):
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
+        if self.folder_combo.count():
+            self.folder_combo.setItemText(0, tr(TOP_LEVEL_LABEL))
 
     def _load_templates(self) -> None:
         """Fill the template picker; the built-in template is the default."""
@@ -1076,11 +1109,34 @@ class ProjectEditorPanel(QWidget):
         data = self.currency_combo.currentData()
         return str(data) if data is not None else None
 
+    def _load_folders(self) -> None:
+        """Fill the folder picker: top level first, then folders by hierarchy."""
+        self.folder_combo.clear()
+        self.folder_combo.addItem(tr(TOP_LEVEL_LABEL), userData=None)
+        for folder, depth in _folder_picker_entries(self.storage.list_folders()):
+            self.folder_combo.addItem(
+                INDENT * depth + folder.name, userData=folder.id
+            )
+
+    def _select_folder(self, folder_id: int | None) -> None:
+        """Preselect a folder in the picker; None selects the top-level entry."""
+        for index in range(self.folder_combo.count()):
+            if self.folder_combo.itemData(index) == folder_id:
+                self.folder_combo.setCurrentIndex(index)
+                return
+        self.folder_combo.setCurrentIndex(0)
+
+    def selected_folder_id(self) -> int | None:
+        """The id of the picked folder, or None for the top-level entry."""
+        data = self.folder_combo.currentData()
+        return int(data) if data is not None else None
+
     def show_new(self, folder_id: int | None = None) -> None:
         """Switch to create mode: empty fields, built-in template, no Delete.
 
         ``folder_id`` is the target folder of the new project (None = top
-        level); the owning screen passes it to ``create_project`` on Save.
+        level); the folder picker preselects it and the owning screen reads
+        ``selected_folder_id()`` on Save.
         """
         self.creating = True
         self.project_id = None
@@ -1095,6 +1151,8 @@ class ProjectEditorPanel(QWidget):
             field.clear()
         self._load_templates()
         self._load_currencies()
+        self._load_folders()
+        self._select_folder(folder_id)
         default = self.storage.default_currency_code()
         index = self.currency_combo.findData(default)
         if index >= 0:
@@ -1120,6 +1178,8 @@ class ProjectEditorPanel(QWidget):
         index = self.currency_combo.findData(project.currency_code)
         if index >= 0:
             self.currency_combo.setCurrentIndex(index)
+        self._load_folders()
+        self._select_folder(project.folder_id)
         self.delete_button.setVisible(True)
         self.set_error("")
 
@@ -1627,15 +1687,26 @@ class ProjectListScreen(QWidget):
         self.folder_panel.name_input.setFocus()
 
     def _save_panel(self) -> None:
-        """Create or update the project from the panel's fields."""
+        """Create or update the project from the panel's fields.
+
+        The folder picker decides the containing folder: a new project is
+        created inside the picked folder; an edited project is moved into it
+        (via ``move_project``, appended at the end) when the picked folder
+        differs from its current one.
+        """
         values = self.panel.field_values()
+        folder_id = self.panel.selected_folder_id()
+        moved = False
         try:
             if self.panel.creating:
                 project = self.storage.create_project(
-                    folder_id=self.panel.folder_id, **values
+                    folder_id=folder_id, **values
                 )
             else:
                 project = self.storage.update_project(self.panel.project_id, **values)
+                if project is not None and folder_id != project.folder_id:
+                    project = self.storage.move_project(project.id, folder_id)
+                    moved = True
         except ValidationError as exc:
             self.panel.set_error(str(exc))
             return
@@ -1644,8 +1715,8 @@ class ProjectListScreen(QWidget):
             return
         self.panel.set_error("")
         self.error_label.setText("")
-        if self.panel.creating and self.panel.folder_id is not None:
-            self._collapsed.discard(self.panel.folder_id)  # reveal the new project
+        if folder_id is not None and (self.panel.creating or moved):
+            self._collapsed.discard(folder_id)  # reveal the saved project
         self.refresh()
         self._select_entry("project", project.id)
 

@@ -530,6 +530,9 @@ def test_detail_panel_texts_follow_the_active_language(window):
     try:
         window.overview.retranslate()
         panel = window.overview.panel
+        assert panel.name_label.text() == "Name"
+        assert panel.folder_label.text() == "Ordner"
+        assert panel.folder_combo.itemText(0) == "Oberste Ebene"
         assert panel.sponsor_label.text() == "Auftraggeber"
         assert panel.manager_label.text() == "Projektleiter"
         assert panel.location_label.text() == "Ort"
@@ -2599,3 +2602,132 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     detail.project = window.storage.get_project(project.id)
     detail.refresh()
     assert detail.total_label.text() == "Total: 10.00 €"
+
+
+def pick_folder(panel, folder_id):
+    """Select a folder in the project panel's folder picker (None = top level)."""
+    for index in range(panel.folder_combo.count()):
+        if panel.folder_combo.itemData(index) == folder_id:
+            panel.folder_combo.setCurrentIndex(index)
+            return
+    raise AssertionError(f"folder {folder_id} not in the picker")
+
+
+def test_project_panel_folder_picker_lists_the_hierarchy(window):
+    """The picker lists the top level and all folders, indented by depth."""
+    root = make_folder(window, "A")
+    child = make_folder(window, "B", parent_id=root.id)
+    other = make_folder(window, "C")
+    window.overview.add_project()
+    combo = window.overview.panel.folder_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == [
+        "top level",
+        "A",
+        INDENT + "B",
+        "C",
+    ]
+    assert [combo.itemData(i) for i in range(combo.count())] == [
+        None,
+        root.id,
+        child.id,
+        other.id,
+    ]
+
+
+def test_project_panel_folder_picker_preselects_the_context(window):
+    """Create mode preselects the target folder, edit mode the current one."""
+    folder = make_folder(window, "A")
+    project = window.storage.create_project("P", folder_id=folder.id)
+    window.overview.refresh()
+
+    select_entry(window, "folder", folder.id)
+    window.overview.add_project()
+    assert window.overview.panel.selected_folder_id() == folder.id
+
+    select_entry(window, "project", project.id)
+    panel = window.overview.panel
+    assert not panel.creating
+    assert panel.selected_folder_id() == folder.id
+
+    top = window.storage.create_project("T")
+    window.overview.refresh()
+    select_entry(window, "project", top.id)
+    assert window.overview.panel.selected_folder_id() is None
+    assert window.overview.panel.folder_combo.currentIndex() == 0
+
+
+def test_project_panel_create_uses_the_picked_folder(window, qapp):
+    """Save creates the project inside the picked folder."""
+    make_folder(window, "A")
+    target = make_folder(window, "B")
+    window.overview.add_project()
+    panel = window.overview.panel
+    pick_folder(panel, target.id)
+    panel.name_input.setText("P")
+    panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+    project = window.storage.list_projects()[0]
+    assert project.folder_id == target.id
+
+
+def test_project_panel_create_at_top_level_when_picked(window, qapp):
+    """Picking the top-level entry overrides the folder context."""
+    folder = make_folder(window, "A")
+    select_entry(window, "folder", folder.id)
+    window.overview.add_project()
+    panel = window.overview.panel
+    assert panel.selected_folder_id() == folder.id  # context preselected
+    pick_folder(panel, None)
+    panel.name_input.setText("P")
+    panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+    assert window.storage.list_projects()[0].folder_id is None
+
+
+def test_project_panel_save_moves_the_project_and_is_undoable(window, qapp):
+    """Saving a different folder moves the project, appended at the end."""
+    source = make_folder(window, "A")
+    target = make_folder(window, "B")
+    project = window.storage.create_project("P", folder_id=source.id)
+    other = window.storage.create_project("Q", folder_id=target.id)
+    window.overview.refresh()
+
+    select_entry(window, "project", project.id)
+    panel = window.overview.panel
+    pick_folder(panel, target.id)
+    panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+
+    moved = window.storage.get_project(project.id)
+    assert moved.folder_id == target.id
+    assert moved.position == 1  # appended after "Q"
+    assert window.storage.get_project(other.id).position == 0
+
+    window.action_undo.trigger()
+    for _ in range(2):
+        qapp.processEvents()
+    restored = window.storage.get_project(project.id)
+    assert restored.folder_id == source.id
+    assert restored.position == 0
+
+
+def test_project_panel_save_without_folder_change_keeps_the_position(window, qapp):
+    """Editing only fields must not reorder the project within its folder."""
+    folder = make_folder(window, "A")
+    first = window.storage.create_project("P", folder_id=folder.id)
+    second = window.storage.create_project("R", folder_id=folder.id)
+    window.overview.refresh()
+
+    select_entry(window, "project", first.id)
+    panel = window.overview.panel
+    panel.name_input.setText("P2")
+    panel.save_button.click()
+    for _ in range(2):
+        qapp.processEvents()
+
+    assert window.storage.get_project(first.id).folder_id == folder.id
+    assert window.storage.get_project(first.id).position == 0
+    assert window.storage.get_project(second.id).position == 1
