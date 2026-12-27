@@ -162,30 +162,74 @@ def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
     table.setUpdatesEnabled(True)
 
 
-def make_tree(headers: list[str], numeric_columns: tuple[int, ...] = ()) -> QTreeWidget:
-    """Read-only tree with a header row and whole-row selection.
+class OverviewTree(QTreeWidget):
+    """Overview tree with manual drag'n'drop ordering via the screen.
 
-    Same conventions as ``make_table``: English header keys kept on the
-    widget as ``header_keys``, numeric columns right-aligned, single
-    whole-row selection, no edit triggers. The tree shows native disclosure
-    triangles for the folder hierarchy. Column widths are managed per screen
-    by ``ColumnWidths``.
+    Set up like the former ``make_tree`` helper: English header keys kept
+    as ``header_keys``, numeric columns right-aligned, single whole-row
+    selection, no edit triggers, native disclosure triangles. Drag start
+    records the dragged ``(kind, id)``; ``dragMoveEvent`` asks the screen's
+    ``drop_target`` whether the current target is valid (invalid targets
+    show a forbidden cursor and no indicator); ``dropEvent`` delegates to
+    the screen's ``handle_drop`` and accepts the event without calling
+    super, because the screen rebuilds the tree from storage.
     """
-    tree = QTreeWidget()
-    tree.header_keys = list(headers)
-    tree.setColumnCount(len(headers))
-    tree.setHeaderLabels([tr(header) for header in headers])
-    tree.numeric_columns = frozenset(numeric_columns)
-    for column in range(len(headers)):
-        tree.headerItem().setTextAlignment(column, column_alignment(tree, column))
-    tree.setSelectionBehavior(QAbstractItemView.SelectRows)
-    tree.setSelectionMode(QAbstractItemView.SingleSelection)
-    tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    tree.setUniformRowHeights(True)
-    # QTreeView stretches the last section by default; ColumnWidths manages
-    # the last column itself (same automatic layout as the tables).
-    tree.header().setStretchLastSection(False)
-    return tree
+
+    def __init__(self, screen, headers: list[str], numeric_columns: tuple[int, ...] = ()):
+        super().__init__()
+        self.screen = screen
+        self._dragged: tuple[str, int] | None = None
+        self.header_keys = list(headers)
+        self.setColumnCount(len(headers))
+        self.setHeaderLabels([tr(header) for header in headers])
+        self.numeric_columns = frozenset(numeric_columns)
+        for column in range(len(headers)):
+            self.headerItem().setTextAlignment(column, column_alignment(self, column))
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setUniformRowHeights(True)
+        # QTreeView stretches the last section by default; ColumnWidths
+        # manages the last column itself (same layout as the tables).
+        self.header().setStretchLastSection(False)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setDefaultDropAction(Qt.MoveAction)
+
+    def startDrag(self, supportedActions) -> None:
+        """Record the dragged entry, then let Qt run the drag."""
+        item = self.currentItem()
+        self._dragged = (
+            item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        )
+        super().startDrag(supportedActions)
+
+    def dragMoveEvent(self, event) -> None:
+        """Show the drop indicator only over valid targets."""
+        target = self.screen.drop_target(
+            self._dragged,
+            self.itemAt(event.position().toPoint()),
+            self.dropIndicatorPosition(),
+        )
+        if self._dragged is None or target is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        """Execute the drop via the screen; the tree is rebuilt from storage."""
+        if self._dragged is None:
+            event.ignore()
+            return
+        self.screen.handle_drop(
+            self._dragged,
+            self.itemAt(event.position().toPoint()),
+            self.dropIndicatorPosition(),
+        )
+        self._dragged = None
+        event.acceptProposedAction()
 
 
 def retranslate_tree(tree: QTreeWidget) -> None:
@@ -272,10 +316,22 @@ class TreeSort:
         self._on_change()
 
     def ordered(self, entries: list[tuple]) -> list[tuple]:
-        """Order one sibling group of ``(kind, name, cells, obj)`` entries."""
+        """Order one sibling group of ``(kind, name, cells, obj)`` entries.
+
+        Without an active header sort the manual order (``position``)
+        applies; with one, folders sort by name and projects by the column
+        value. Folders always sort before projects.
+        """
         def key(entry: tuple) -> tuple:
-            kind, name, cells, _obj = entry
-            if kind == "folder" or self.column is None:
+            kind, name, cells, obj = entry
+            if self.column is None:
+                position = obj.position
+                return (
+                    position is None,
+                    position if position is not None else 0,
+                    str(name),
+                )
+            if kind == "folder":
                 return (str(name),)
             numeric = self.column in self.tree.numeric_columns
             return (_sort_key(cells[self.column], numeric),)
@@ -302,6 +358,11 @@ class TreeSort:
             self.column, Qt.DescendingOrder if self.descending else Qt.AscendingOrder
         )
         header.setSortIndicatorShown(True)
+
+    def clear(self) -> None:
+        """Reset to the manual order and hide the sort indicator."""
+        self.column = None
+        self.descending = False
 
 
 class ColumnWidths(QObject):
@@ -672,20 +733,109 @@ PANEL_MINIMUM_WIDTH = 240
 SPLITTER_HANDLE_WIDTH = 6
 """Explicit splitter handle width so the drag targets are easy to hit."""
 
+FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY = "folderPanel/descriptionHeight"
+"""QSettings key of the persisted folder description field height."""
+
+DEFAULT_FOLDER_DESCRIPTION_HEIGHT = 240
+"""Folder description field height when the user never adjusted it."""
+
+
+class DescriptionField(QWidget):
+    """Short-description field whose height the user drags at the bottom edge.
+
+    The multi-line edit sits in a vertical splitter with an empty buffer
+    pane below it, so the handle at the field's bottom edge resizes the
+    field gradually in both directions and no pane can collapse. An
+    adjusted height is persisted under ``settings_key`` and restored —
+    deferred via a zero timer after the field is shown, because ``setSizes``
+    only scales proportionally before the splitter has its real geometry.
+    """
+
+    def __init__(
+        self,
+        settings: QSettings,
+        settings_key: str,
+        default_height: int,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.settings_key = settings_key
+        self._pending_height = self._saved_height() or default_height
+
+        self.label = QLabel()
+        self.label.setWordWrap(True)  # longer translations wrap, not clip
+        self.edit = QPlainTextEdit()
+
+        pane = QWidget()
+        pane_layout = QVBoxLayout(pane)
+        pane_layout.setContentsMargins(0, 0, 0, 0)
+        pane_layout.addWidget(self.label)
+        pane_layout.addWidget(self.edit)
+
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.addWidget(pane)
+        self.splitter.addWidget(QWidget())  # buffer absorbing leftover space
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+        self.splitter.splitterMoved.connect(self._on_splitter_moved)
+        self._height_timer = QTimer(self)
+        self._height_timer.setSingleShot(True)
+        self._height_timer.timeout.connect(self._apply_pending_height)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.splitter)
+
+    def _saved_height(self) -> int | None:
+        """The persisted field height, or None when absent or invalid."""
+        raw = self.settings.value(self.settings_key)
+        if raw is None:
+            return None
+        try:
+            height = int(str(raw))
+        except ValueError:
+            return None
+        return height if height > 0 else None
+
+    def _on_splitter_moved(self, pos: int, index: int) -> None:
+        """Persist the field height when the user drags the handle."""
+        height = self.splitter.widget(0).height()
+        if height > 0:
+            self.settings.setValue(self.settings_key, height)
+
+    def showEvent(self, event) -> None:
+        """Defer the saved-height restore until the layout has settled."""
+        super().showEvent(event)
+        if self._pending_height is not None:
+            self._height_timer.start(0)
+
+    def _apply_pending_height(self) -> None:
+        """Apply the pending (saved or default) height once the layout settled.
+
+        Does nothing while the field is not visible; a later show event
+        retries.
+        """
+        if self._pending_height is None or not self.isVisible():
+            return
+        height = self._pending_height
+        self._pending_height = None
+        total = self.splitter.height() - self.splitter.handleWidth()
+        self.splitter.setSizes([height, max(0, total - height)])
+
 
 class ProjectEditorPanel(QWidget):
-    """Editable detail panel right of the project table: all data + actions.
+    """Editable detail panel right of the project tree: all data + actions.
 
     Two modes: editing an existing project (``show_project``) and creating a
     new one (``show_new``). The panel is pure presentation and user input;
     the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
-    storage. The short description is a multi-line text field whose height
-    the user adjusts by dragging the splitter handle at the field's bottom
-    edge: the input form sits in a fixed area above the splitter and an
-    empty buffer pane below the field absorbs the leftover space, so
-    dragging works gradually in both directions and no pane can collapse.
-    An adjusted height is persisted in QSettings and restored on the next
-    start. All texts go through ``tr()`` and follow the active language.
+    storage. The short description is a ``DescriptionField`` whose height
+    the user drags at the field's bottom edge; an adjusted height is
+    persisted in QSettings and restored on the next start. All texts go
+    through ``tr()`` and follow the active language.
     """
 
     shown = Signal()
@@ -703,9 +853,6 @@ class ProjectEditorPanel(QWidget):
         """The edited project's id in edit mode, None in create mode."""
         self.folder_id: int | None = None
         """The target folder in create mode (None = top level)."""
-        self._pending_description_height = (
-            self._saved_description_height() or DEFAULT_DESCRIPTION_HEIGHT
-        )
 
         # Created first so the default tab order (creation order) matches the
         # visual order: the close symbol sits topmost in the panel.
@@ -719,14 +866,12 @@ class ProjectEditorPanel(QWidget):
         self.sponsor_label = QLabel()
         self.manager_label = QLabel()
         self.location_label = QLabel()
-        self.description_label = QLabel()
         for label in (
             self.name_label,
             self.template_label,
             self.sponsor_label,
             self.manager_label,
             self.location_label,
-            self.description_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
@@ -734,7 +879,6 @@ class ProjectEditorPanel(QWidget):
         self.sponsor_input = QLineEdit()
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
-        self.description_edit = QPlainTextEdit()
         self.error_label = make_error_label()
 
         self.save_button = QPushButton()
@@ -752,34 +896,18 @@ class ProjectEditorPanel(QWidget):
         form.addRow(self.manager_label, self.manager_input)
         form.addRow(self.location_label, self.location_input)
 
-        description_widget = QWidget()
-        description_layout = QVBoxLayout(description_widget)
-        description_layout.setContentsMargins(0, 0, 0, 0)
-        description_layout.addWidget(self.description_label)
-        description_layout.addWidget(self.description_edit)
-
-        # The form sits in a fixed area above the splitter: inside the
-        # splitter it would rest at its minimum height and block the handle,
-        # or collapse entirely when dragged past that minimum. The splitter
-        # holds the description field and an empty buffer pane below it, so
-        # the handle sits at the field's bottom edge and dragging resizes
-        # the field gradually in both directions.
-        self.splitter = QSplitter(Qt.Orientation.Vertical)
-        self.splitter.addWidget(description_widget)
-        self.splitter.addWidget(QWidget())  # buffer absorbing leftover space
-        self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
-        self.splitter.splitterMoved.connect(self._on_splitter_moved)
-        self._height_timer = QTimer(self)
-        self._height_timer.setSingleShot(True)
-        self._height_timer.timeout.connect(self._apply_pending_description_height)
+        self.description = DescriptionField(
+            settings, DESCRIPTION_HEIGHT_SETTING_KEY, DEFAULT_DESCRIPTION_HEIGHT, self
+        )
+        # aliases kept for call sites and tests
+        self.description_label = self.description.label
+        self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
-        layout.addWidget(self.splitter, 1)
+        layout.addWidget(self.description, 1)
         layout.addWidget(self.error_label)
         layout.addLayout(buttons)
 
@@ -869,44 +997,10 @@ class ProjectEditorPanel(QWidget):
         """Show a validation message in the panel's error label."""
         self.error_label.setText(text)
 
-    def _saved_description_height(self) -> int | None:
-        """The persisted description pane height, or None when absent/invalid."""
-        raw = self.settings.value(DESCRIPTION_HEIGHT_SETTING_KEY)
-        if raw is None:
-            return None
-        try:
-            height = int(str(raw))
-        except ValueError:
-            return None
-        return height if height > 0 else None
-
-    def _on_splitter_moved(self, pos: int, index: int) -> None:
-        """Persist the description pane height when the user drags the handle."""
-        height = self.splitter.widget(0).height()
-        if height > 0:
-            self.settings.setValue(DESCRIPTION_HEIGHT_SETTING_KEY, height)
-
     def showEvent(self, event) -> None:
-        """Defer the saved-height restore until the layout has settled."""
+        """Emit ``shown`` so the screen can restore the panel width."""
         super().showEvent(event)
-        if self._pending_description_height is not None:
-            self._height_timer.start(0)
         self.shown.emit()
-
-    def _apply_pending_description_height(self) -> None:
-        """Apply the pending (saved or default) description height once settled.
-
-        Runs on a zero timer after the panel's show event: at show time the
-        splitter may still carry stale geometry, and ``setSizes`` only scales
-        proportionally before the splitter has its real size. Does nothing
-        while the panel is not visible; a later show event retries.
-        """
-        if self._pending_description_height is None or not self.isVisible():
-            return
-        height = self._pending_description_height
-        self._pending_description_height = None
-        total = self.splitter.height() - self.splitter.handleWidth()
-        self.splitter.setSizes([height, max(0, total - height)])
 
 
 class FolderEditorPanel(QWidget):
@@ -915,8 +1009,11 @@ class FolderEditorPanel(QWidget):
     Analogous to ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
     storage. Two modes: creating a folder inside a target parent
-    (``show_new``) and editing an existing folder (``show_folder``). All
-    texts go through ``tr()`` and follow the active language.
+    (``show_new``) and editing an existing folder (``show_folder``). The
+    short description is a ``DescriptionField`` whose height the user drags
+    at the field's bottom edge; an adjusted height is persisted under
+    ``folderPanel/descriptionHeight``. All texts go through ``tr()`` and
+    follow the active language.
     """
 
     shown = Signal()
@@ -943,11 +1040,8 @@ class FolderEditorPanel(QWidget):
         self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
 
         self.name_label = QLabel()
-        self.description_label = QLabel()
-        for label in (self.name_label, self.description_label):
-            label.setWordWrap(True)  # longer translations wrap, not clip
+        self.name_label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
-        self.description_edit = QPlainTextEdit()
         self.error_label = make_error_label()
 
         self.save_button = QPushButton()
@@ -961,16 +1055,21 @@ class FolderEditorPanel(QWidget):
         form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
 
-        description_widget = QWidget()
-        description_layout = QVBoxLayout(description_widget)
-        description_layout.setContentsMargins(0, 0, 0, 0)
-        description_layout.addWidget(self.description_label)
-        description_layout.addWidget(self.description_edit)
+        self.description = DescriptionField(
+            settings,
+            FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
+            self,
+        )
+        # aliases kept for call sites and tests
+        self.description_label = self.description.label
+        self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
-        layout.addWidget(description_widget, 1)
+        layout.addWidget(self.description, 1)
         layout.addWidget(self.error_label)
         layout.addLayout(buttons)
 
@@ -1046,7 +1145,7 @@ class ProjectListScreen(QWidget):
         self.title_label = QLabel()
         apply_title_role(self.title_label)
         self.empty_label = QLabel()
-        self.tree = make_tree(["Name", "CBS", "Total"], numeric_columns=(2,))
+        self.tree = OverviewTree(self, ["Name", "CBS", "Total"], numeric_columns=(2,))
         self.column_widths = ColumnWidths(self.tree, window.settings, "overview")
         self.tree.itemSelectionChanged.connect(self._on_selection)
         self.tree.itemClicked.connect(self._on_item_clicked)
@@ -1577,6 +1676,101 @@ class ProjectListScreen(QWidget):
         self.error_label.setText("")
         self.refresh()
         self._select_entry(kind, duplicate.id)
+
+    def _manual_siblings(self, kind: str, parent_id, exclude_id=None) -> list:
+        """The storage rows of a group in manual order (position, name, id)."""
+        if kind == "folder":
+            rows = [f for f in self.storage.list_folders() if f.parent_id == parent_id]
+        else:
+            rows = [p for p in self.storage.list_projects() if p.folder_id == parent_id]
+        rows = [row for row in rows if row.id != exclude_id]
+        return sorted(
+            rows, key=lambda row: (row.position is None, row.position, row.name, row.id)
+        )
+
+    def _is_self_or_descendant(self, folder_id: int, candidate_id: int) -> bool:
+        """Whether candidate_id is folder_id itself or one of its descendants."""
+        folders = {f.id: f for f in self.storage.list_folders()}
+        current = folders.get(candidate_id)
+        while current is not None:
+            if current.id == folder_id:
+                return True
+            current = folders.get(current.parent_id)
+        return False
+
+    def drop_target(self, dragged, target_item, indicator):
+        """The ``(parent_id, index)`` of a drop, or None when it is invalid.
+
+        ``dragged`` is the ``(kind, id)`` recorded at drag start,
+        ``target_item`` the item under the cursor (None over the empty
+        viewport), and ``indicator`` the drop indicator position. Indices
+        are manual-order indices within the target group; None appends at
+        the end. Computed in manual order, so it is correct even while a
+        header-click sort is active.
+        """
+        if dragged is None:
+            return None
+        kind, row_id = dragged
+        if target_item is None or indicator == QAbstractItemView.OnViewport:
+            return (None, None)  # top level, appended
+        target_kind, target_id = target_item.data(0, Qt.ItemDataRole.UserRole)
+        if indicator == QAbstractItemView.OnItem:
+            if target_kind == "folder":
+                if kind == "folder" and self._is_self_or_descendant(row_id, target_id):
+                    return None
+                return (target_id, None)  # into the folder, appended
+            if kind != "project":  # folder onto a project: invalid
+                return None
+            project = self.storage.get_project(target_id)
+            if project is None:
+                return None
+            siblings = self._manual_siblings("project", project.folder_id, row_id)
+            index = next(
+                (i for i, p in enumerate(siblings) if p.id == target_id), len(siblings)
+            )
+            return (project.folder_id, index + 1)  # after that project
+        # AboveItem / BelowItem: reorder at the anchor within its group
+        if target_kind != kind:
+            return None
+        if kind == "folder":
+            target = self.storage.get_folder(target_id)
+            parent_id = target.parent_id if target is not None else None
+        else:
+            target = self.storage.get_project(target_id)
+            parent_id = target.folder_id if target is not None else None
+        if target is None:
+            return None
+        siblings = self._manual_siblings(kind, parent_id, row_id)
+        index = next(
+            (i for i, row in enumerate(siblings) if row.id == target_id), len(siblings)
+        )
+        if indicator == QAbstractItemView.BelowItem:
+            index += 1
+        return (parent_id, index)
+
+    def handle_drop(self, dragged, target_item, indicator) -> None:
+        """Execute a drop resolved by ``drop_target``; show errors in the label."""
+        target = self.drop_target(dragged, target_item, indicator)
+        if dragged is None or target is None:
+            return
+        kind, row_id = dragged
+        parent_id, index = target
+        try:
+            if kind == "folder":
+                moved = self.storage.move_folder(row_id, parent_id, index)
+            else:
+                moved = self.storage.move_project(row_id, parent_id, index)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        if moved is None:
+            return
+        self.sort.clear()  # show the manual order
+        self.error_label.setText("")
+        if parent_id is not None:
+            self._collapsed.discard(parent_id)  # reveal the moved item
+        self.refresh()
+        self._select_entry(kind, row_id)
 
 
 class ProjectDetailScreen(QWidget):

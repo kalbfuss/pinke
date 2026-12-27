@@ -23,6 +23,8 @@ class Project:
     location: str = ""
     description: str = ""
     folder_id: int | None = None
+    position: int | None = None
+    """Manual order within the containing folder's project group."""
 
 
 @dataclass
@@ -37,6 +39,8 @@ class Folder:
     id: int | None = None
     description: str = ""
     parent_id: int | None = None
+    position: int | None = None
+    """Manual order within the parent folder's folder group."""
 
 
 @dataclass

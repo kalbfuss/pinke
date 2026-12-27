@@ -71,6 +71,7 @@ class ProjectRow(Base):
     location = Column(String, nullable=False, server_default="", default="")
     description = Column(String, nullable=False, server_default="", default="")
     folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
+    position = Column(Integer, nullable=True)
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
@@ -90,6 +91,7 @@ class FolderRow(Base):
     name = Column(String, nullable=False)
     description = Column(String, nullable=False, server_default="", default="")
     parent_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
+    position = Column(Integer, nullable=True)
 
 
 class LineItemRow(Base):
@@ -159,6 +161,7 @@ class Storage:
         self._sync_builtin_template()
         self._backfill_project_templates()
         self._backfill_positions()
+        self._backfill_item_positions()
 
     def _migrate(self) -> None:
         """Add columns missing from older database versions (additive, via Alembic ops)."""
@@ -264,6 +267,79 @@ class Storage:
         for position, entry in enumerate(sort_entries_tree(entries)):
             self._session.get(CbsEntryRow, entry.id).position = position
 
+    def _backfill_item_positions(self) -> None:
+        """Assign dense manual-order positions where groups have NULL positions.
+
+        Groups are renumbered in (position, name, id) order, so existing
+        databases keep their name order and rows without a position append
+        at the end. Runs on every startup but only touches incomplete
+        groups, so the user's manual order is preserved.
+        """
+        changed = False
+        for row_cls, parent_attr in ((FolderRow, "parent_id"), (ProjectRow, "folder_id")):
+            parent_column = getattr(row_cls, parent_attr)
+            groups: dict[int | None, list] = {}
+            for row in self._session.execute(select(row_cls)).scalars():
+                groups.setdefault(getattr(row, parent_attr), []).append(row)
+            for group in groups.values():
+                if all(row.position is not None for row in group):
+                    continue
+                group.sort(
+                    key=lambda row: (row.position is None, row.position, row.name, row.id)
+                )
+                for position, row in enumerate(group):
+                    if row.position != position:
+                        row.position = position
+                        changed = True
+        if changed:
+            self._session.commit()
+
+    def _manual_siblings(self, row_cls, parent_column, parent_id, exclude_id=None) -> list:
+        """The rows of a group in manual order (position, name, id)."""
+        rows = self._session.execute(
+            select(row_cls).where(parent_column == parent_id)
+        ).scalars()
+        siblings = [row for row in rows if row.id != exclude_id]
+        return sorted(
+            siblings, key=lambda row: (row.position is None, row.position, row.name, row.id)
+        )
+
+    def _renumber_group(self, row_cls, parent_column, parent_id) -> None:
+        """Assign dense positions 0..n-1 in manual order within a group."""
+        for position, row in enumerate(
+            self._manual_siblings(row_cls, parent_column, parent_id)
+        ):
+            row.position = position
+
+    def _append_position(self, row_cls, parent_column, parent_id) -> int:
+        """The position that appends a new row at the end of a group."""
+        return len(self._manual_siblings(row_cls, parent_column, parent_id))
+
+    def _place_in_group(self, row, parent_attr: str, parent_id, index) -> None:
+        """Move ``row`` into a group at a manual-order index, renumbering densely.
+
+        ``parent_attr`` is the row attribute holding the parent id
+        ("folder_id" for projects, "parent_id" for folders); ``index`` None
+        appends at the end. The row's previous group is renumbered too when
+        the row changes groups.
+        """
+        row_cls = type(row)
+        parent_column = getattr(row_cls, parent_attr)
+        old_parent_id = getattr(row, parent_attr)
+        siblings = self._manual_siblings(
+            row_cls, parent_column, parent_id, exclude_id=row.id
+        )
+        if index is None:
+            index = len(siblings)
+        index = max(0, min(index, len(siblings)))
+        siblings.insert(index, row)
+        setattr(row, parent_attr, parent_id)
+        for position, sibling in enumerate(siblings):
+            sibling.position = position
+        if old_parent_id != parent_id:
+            self._session.flush()
+            self._renumber_group(row_cls, parent_column, old_parent_id)
+
     def _builtin_template_id(self) -> int:
         row = self._session.execute(
             select(CbsTemplateRow.id).where(CbsTemplateRow.is_builtin.is_(True))
@@ -306,6 +382,7 @@ class Storage:
             location=location,
             description=description,
             folder_id=folder_id,
+            position=self._append_position(ProjectRow, ProjectRow.folder_id, folder_id),
         )
         self._session.add(row)
         self._session.commit()
@@ -366,7 +443,10 @@ class Storage:
         name = require_non_empty(name, "folder name")
         parent_id = self._require_folder_parent(parent_id)
         row = FolderRow(
-            name=name, description=(description or "").strip(), parent_id=parent_id
+            name=name,
+            description=(description or "").strip(),
+            parent_id=parent_id,
+            position=self._append_position(FolderRow, FolderRow.parent_id, parent_id),
         )
         self._session.add(row)
         self._session.commit()
@@ -412,34 +492,52 @@ class Storage:
             return
         parent_id = row.parent_id
         subtree = self._subtree_ids(folder_id)
-        projects = self._session.execute(
-            select(ProjectRow).where(ProjectRow.folder_id.in_(subtree))
-        ).scalars()
+        projects = list(
+            self._session.execute(
+                select(ProjectRow).where(ProjectRow.folder_id.in_(subtree))
+            ).scalars()
+        )
+        # append the moved projects at the end of the parent group, keeping
+        # their relative manual order
+        projects.sort(
+            key=lambda p: (p.position is None, p.position, p.name, p.id)
+        )
+        next_position = self._append_position(ProjectRow, ProjectRow.folder_id, parent_id)
         for project in projects:
             project.folder_id = parent_id
+            project.position = next_position
+            next_position += 1
+        self._session.flush()
+        self._renumber_group(ProjectRow, ProjectRow.folder_id, parent_id)
         for current_id in reversed(subtree):  # children before parents
             current = self._session.get(FolderRow, current_id)
             if current is not None:
                 self._session.delete(current)
         self._session.commit()
 
-    def move_project(self, project_id: int, folder_id: int | None) -> Project | None:
-        """Assign a project to a folder (None = top level)."""
+    def move_project(
+        self, project_id: int, folder_id: int | None, index: int | None = None
+    ) -> Project | None:
+        """Assign a project to a folder at a manual-order index (None = end)."""
         self._require_open()
         row = self._session.get(ProjectRow, project_id)
         if row is None:
             return None
-        row.folder_id = self._require_folder_parent(folder_id)
+        folder_id = self._require_folder_parent(folder_id)
+        self._place_in_group(row, "folder_id", folder_id, index)
         self._session.commit()
         return self._to_project(row)
 
-    def move_folder(self, folder_id: int, parent_id: int | None) -> Folder | None:
-        """Reparent a folder; reject the folder itself or a descendant as parent."""
+    def move_folder(
+        self, folder_id: int, parent_id: int | None, index: int | None = None
+    ) -> Folder | None:
+        """Reparent a folder at a manual-order index; reject cycles."""
         self._require_open()
         row = self._session.get(FolderRow, folder_id)
         if row is None:
             return None
-        row.parent_id = self._require_folder_parent(parent_id, self_id=folder_id)
+        parent_id = self._require_folder_parent(parent_id, self_id=folder_id)
+        self._place_in_group(row, "parent_id", parent_id, index)
         self._session.commit()
         return self._to_folder(row)
 
@@ -467,6 +565,11 @@ class Storage:
                 name=old.name,
                 description=old.description,
                 parent_id=parent_id if old_id == folder_id else id_map[old.parent_id],
+                position=self._append_position(
+                    FolderRow,
+                    FolderRow.parent_id,
+                    parent_id if old_id == folder_id else id_map[old.parent_id],
+                ),
             )
             self._session.add(clone)
             self._session.flush()
@@ -489,6 +592,7 @@ class Storage:
             location=row.location,
             description=row.description,
             folder_id=folder_id,
+            position=self._append_position(ProjectRow, ProjectRow.folder_id, folder_id),
         )
         self._session.add(clone)
         self._session.flush()
@@ -838,6 +942,7 @@ class Storage:
             location=row.location,
             description=row.description,
             folder_id=row.folder_id,
+            position=row.position,
         )
 
     def _to_folder(self, row: FolderRow) -> Folder:
@@ -847,6 +952,7 @@ class Storage:
             name=row.name,
             description=row.description,
             parent_id=row.parent_id,
+            position=row.position,
         )
 
     def snapshot(self) -> DatabaseState:

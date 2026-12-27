@@ -807,3 +807,150 @@ def test_migration_from_pre_folders_database(tmp_path):
         assert moved.folder_id == folder.id
     finally:
         s.close()
+
+
+def test_item_positions_backfill_on_startup(tmp_path):
+    """Startup assigns dense positions where a group has NULL positions.
+
+    Positioned rows keep their relative order and come first; rows without
+    a position append in name order. The creation order here is
+    deliberately not name order, so the backfill is observable.
+    """
+    import sqlite3
+
+    db = tmp_path / "backfill.db"
+    s = Storage(db)
+    try:
+        s.create_folder("B")
+        s.create_folder("A")
+        s.create_folder("C")
+        s.create_project("Y")
+        s.create_project("X")
+    finally:
+        s.close()
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE folders SET position = NULL WHERE name IN ('B', 'C')")
+    conn.execute("UPDATE folders SET position = 5 WHERE name = 'A'")
+    conn.execute("UPDATE projects SET position = NULL")
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        folders = {f.name: f.position for f in s.list_folders()}
+        assert folders == {"A": 0, "B": 1, "C": 2}
+        projects = {p.name: p.position for p in s.list_projects()}
+        assert projects == {"X": 0, "Y": 1}
+    finally:
+        s.close()
+
+
+def test_move_project_with_index_reorders_within_group(storage):
+    """move_project with an index reorders the target group densely."""
+    folder = storage.create_folder("F")
+    first = storage.create_project("first", folder_id=folder.id)
+    second = storage.create_project("second", folder_id=folder.id)
+    third = storage.create_project("third", folder_id=folder.id)
+
+    moved = storage.move_project(third.id, folder.id, 0)
+    assert moved.position == 0
+    order = sorted(
+        (storage.get_project(p.id) for p in (first, second, third)),
+        key=lambda p: p.position,
+    )
+    assert [p.name for p in order] == ["third", "first", "second"]
+
+
+def test_move_project_into_folder_appends_and_renumbers_source(storage):
+    """Moving a project into another folder appends it; both groups stay dense."""
+    source = storage.create_folder("source")
+    target = storage.create_folder("target")
+    a = storage.create_project("a", folder_id=source.id)
+    b = storage.create_project("b", folder_id=source.id)
+    storage.create_project("t", folder_id=target.id)
+
+    moved = storage.move_project(a.id, target.id)  # index None = append
+    assert moved.folder_id == target.id
+    assert moved.position == 1  # after "t"
+    assert storage.get_project(b.id).position == 0  # source renumbered
+
+
+def test_move_folder_with_index_reorders_and_reparents(storage):
+    """move_folder with an index reorders a group and moves between groups."""
+    a = storage.create_folder("a")
+    b = storage.create_folder("b")
+    c = storage.create_folder("c")
+
+    storage.move_folder(c.id, None, 0)
+    order = sorted(
+        (storage.get_folder(f.id) for f in (a, b, c)), key=lambda f: f.position
+    )
+    assert [f.name for f in order] == ["c", "a", "b"]
+
+    child = storage.create_folder("child", parent_id=a.id)
+    storage.move_folder(b.id, a.id, 0)
+    moved = storage.get_folder(b.id)
+    assert moved.parent_id == a.id
+    assert moved.position == 0
+    assert storage.get_folder(child.id).position == 1
+    rest = sorted(
+        (storage.get_folder(f.id) for f in (a, c)), key=lambda f: f.position
+    )
+    assert [f.position for f in rest] == [0, 1]
+
+
+def test_move_noop_leaves_data_unchanged(storage):
+    """Moving an entry to the position it already has changes nothing."""
+    folder = storage.create_folder("F")
+    project = storage.create_project("p", folder_id=folder.id)
+    before = storage.snapshot()
+
+    storage.move_project(project.id, folder.id, 0)
+    storage.move_folder(folder.id, None, 0)
+    assert storage.snapshot() == before
+
+
+def test_migration_from_pre_position_database(tmp_path):
+    """A database without position columns gains them, backfilled in name order."""
+    import sqlite3
+
+    db = tmp_path / "old_positions.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
+        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
+        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',"
+        " folder_id INTEGER REFERENCES folders (id));"
+        "CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES folders (id));"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
+        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
+        " cbs_code TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
+        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
+        " UNIQUE (template_id, code));"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+        "INSERT INTO folders (name) VALUES ('B'), ('A');"
+        "INSERT INTO projects (name, cbs_template_id, folder_id) VALUES ('Old', 1, 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        folders = {f.name: f for f in s.list_folders()}
+        assert folders["A"].position == 0
+        assert folders["B"].position == 1
+        project = s.list_projects()[0]
+        assert project.folder_id == folders["B"].id  # folder_id 1 = "B"
+        assert project.position == 0
+    finally:
+        s.close()

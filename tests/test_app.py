@@ -1085,8 +1085,8 @@ def test_overview_sort_by_header_click(window):
     tree = window.overview.tree
     header = tree.header()
 
-    # natural order (by name), no sort indicator yet
-    assert [tree_row(tree, r)[0] for r in range(3)] == ["Alpha", "Bravo", "Charlie"]
+    # natural order is the manual (creation) order, no sort indicator yet
+    assert [tree_row(tree, r)[0] for r in range(3)] == ["Bravo", "Alpha", "Charlie"]
     assert not header.isSortIndicatorShown()
 
     header.sectionClicked.emit(0)
@@ -2155,3 +2155,209 @@ def test_folder_panel_texts_follow_the_active_language(window):
     finally:
         set_language("en")
         window.overview.retranslate()
+
+
+def tree_item(window, kind, row_id):
+    """The overview tree item of an entry."""
+    return window.overview._items[(kind, row_id)]
+
+
+def visible_names(window):
+    """The names of the visible overview rows in display order."""
+    overview = window.overview
+    return [overview._items[key].text(0) for key in overview._rows]
+
+
+def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted folder description height is saved and restored."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    folder = make_folder(win, "Folder")
+    select_entry(win, "folder", folder.id)
+    win.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = win.overview.folder_panel
+    total = panel.splitter.height() - panel.splitter.handleWidth()
+    panel.splitter.setSizes([200, total - 200])  # same effect as a user drag
+    panel.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("folderPanel/descriptionHeight")))
+    assert abs(saved - panel.splitter.widget(0).height()) <= 2
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    select_entry(win2, "folder", folder.id)  # opening the panel triggers the restore
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    pane = win2.overview.folder_panel.splitter.widget(0)
+    assert abs(pane.height() - saved) <= 4
+
+
+def test_folder_description_height_draggable_with_mouse(window, qapp):
+    """Dragging the folder panel's splitter handle resizes the field both ways."""
+    folder = make_folder(window, "Folder")
+    select_entry(window, "folder", folder.id)
+    window.resize(1400, 1000)  # room for the buffer pane in both directions
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = window.overview.folder_panel
+    splitter = panel.splitter
+    field = splitter.widget(0)
+    handle = splitter.handle(1)
+
+    before = field.height()
+    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
+    assert field.height() > before + 30
+    assert panel.name_input.isVisible()  # the form is untouched by the drag
+
+    drag_handle(qapp, handle, -60)  # up: the field shrinks again
+    assert abs(field.height() - before) <= 20
+
+
+def test_drop_reorders_folders_within_group(window):
+    """Dropping a folder above a sibling reorders the group."""
+    a = make_folder(window, "A")
+    make_folder(window, "B")
+    c = make_folder(window, "C")
+    window.overview.handle_drop(
+        ("folder", c.id),
+        tree_item(window, "folder", a.id),
+        QAbstractItemView.AboveItem,
+    )
+    assert visible_names(window) == ["C", "A", "B"]
+
+
+def test_drop_project_onto_folder_moves_it_into_the_folder(window):
+    """Dropping a project onto a folder moves it in, appended at the end."""
+    folder = make_folder(window, "F")
+    first = make_project(window, "first")
+    second = make_project(window, "second")
+    window.overview.handle_drop(
+        ("project", second.id),
+        tree_item(window, "folder", folder.id),
+        QAbstractItemView.OnItem,
+    )
+    moved = window.storage.get_project(second.id)
+    assert moved.folder_id == folder.id
+    assert moved.position == 0
+    # dropping onto a project inserts after it within the same group
+    window.overview.handle_drop(
+        ("project", first.id),
+        tree_item(window, "project", second.id),
+        QAbstractItemView.OnItem,
+    )
+    assert window.storage.get_project(first.id).folder_id == folder.id
+    order = sorted(
+        (window.storage.get_project(p.id) for p in (first, second)),
+        key=lambda p: p.position,
+    )
+    assert [p.name for p in order] == ["second", "first"]
+
+
+def test_drop_on_viewport_moves_project_to_top_level(window):
+    """Dropping on the empty viewport moves the entry to the top level."""
+    folder = make_folder(window, "F")
+    project = window.storage.create_project("P", folder_id=folder.id)
+    window.overview.refresh()
+    window.overview.handle_drop(
+        ("project", project.id), None, QAbstractItemView.OnViewport
+    )
+    assert window.storage.get_project(project.id).folder_id is None
+
+
+def test_drop_rejects_invalid_targets(window):
+    """Cross-kind and cyclic drops are refused before they reach storage."""
+    folder = make_folder(window, "F")
+    child = make_folder(window, "child", parent_id=folder.id)
+    project = make_project(window, "P")
+    overview = window.overview
+
+    # a folder cannot be dropped onto a project
+    assert (
+        overview.drop_target(
+            ("folder", folder.id),
+            tree_item(window, "project", project.id),
+            QAbstractItemView.OnItem,
+        )
+        is None
+    )
+    # a project cannot be reordered against a folder anchor
+    assert (
+        overview.drop_target(
+            ("project", project.id),
+            tree_item(window, "folder", folder.id),
+            QAbstractItemView.AboveItem,
+        )
+        is None
+    )
+    # a folder cannot be dropped into itself or its own descendant
+    assert (
+        overview.drop_target(
+            ("folder", folder.id),
+            tree_item(window, "folder", folder.id),
+            QAbstractItemView.OnItem,
+        )
+        is None
+    )
+    assert (
+        overview.drop_target(
+            ("folder", folder.id),
+            tree_item(window, "folder", child.id),
+            QAbstractItemView.OnItem,
+        )
+        is None
+    )
+
+    # an invalid drop leaves the data untouched
+    overview.handle_drop(
+        ("folder", folder.id),
+        tree_item(window, "project", project.id),
+        QAbstractItemView.OnItem,
+    )
+    assert window.storage.get_folder(folder.id).parent_id is None
+    assert window.storage.get_project(project.id).folder_id is None
+
+
+def test_undo_of_a_drop(window):
+    """A drop is recorded on the undo stack and can be undone and redone."""
+    folder = make_folder(window, "F")
+    project = make_project(window, "P")
+    window.overview.handle_drop(
+        ("project", project.id),
+        tree_item(window, "folder", folder.id),
+        QAbstractItemView.OnItem,
+    )
+    assert window.storage.get_project(project.id).folder_id == folder.id
+
+    window.undo()
+    assert window.storage.get_project(project.id).folder_id is None
+    window.redo()
+    assert window.storage.get_project(project.id).folder_id == folder.id
+
+
+def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
+    """The drag'n'drop order is persisted and displayed after a restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    a = make_folder(win, "A")
+    make_folder(win, "B")
+    c = make_folder(win, "C")
+    win.overview.handle_drop(
+        ("folder", c.id),
+        tree_item(win, "folder", a.id),
+        QAbstractItemView.AboveItem,
+    )
+    assert visible_names(win) == ["C", "A", "B"]
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    assert visible_names(win2) == ["C", "A", "B"]
