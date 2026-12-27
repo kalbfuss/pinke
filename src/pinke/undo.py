@@ -102,6 +102,7 @@ class UndoableStorage:
     MUTATING_METHODS = frozenset(
         {
             "create_project",
+            "update_project",
             "delete_project",
             "add_line_item",
             "update_line_item",

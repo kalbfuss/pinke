@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPushButton,
     QStyle,
     QTabBar,
     QTabWidget,
@@ -46,7 +48,7 @@ from pinke.cbs import (
     localized_entry_label,
     localized_entry_title,
 )
-from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
+from pinke.dialogs import LineItemDialog, PreferencesDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
     SYSTEM,
@@ -460,11 +462,146 @@ def make_combo(width: int = 170) -> QComboBox:
     return combo
 
 
+class ProjectEditorPanel(QWidget):
+    """Editable detail panel below the project table: all project data + actions.
+
+    Two modes: editing an existing project (``show_project``) and creating a
+    new one (``show_new``). The panel is pure presentation and user input;
+    the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
+    storage. All texts go through ``tr()`` and follow the active language.
+    """
+
+    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.creating = True
+        """True in create mode, False when editing an existing project."""
+        self.project_id: int | None = None
+        """The edited project's id in edit mode, None in create mode."""
+
+        self.name_label = QLabel()
+        self.template_label = QLabel()
+        self.sponsor_label = QLabel()
+        self.manager_label = QLabel()
+        self.location_label = QLabel()
+        self.description_label = QLabel()
+        self.name_input = QLineEdit()
+        self.template_combo = QComboBox()
+        self.sponsor_input = QLineEdit()
+        self.manager_input = QLineEdit()
+        self.location_input = QLineEdit()
+        self.description_input = QLineEdit()
+        self.error_label = make_error_label()
+
+        self.save_button = QPushButton()
+        self.delete_button = QPushButton()
+        self.close_button = QPushButton()
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addWidget(self.close_button)
+        buttons.addStretch(1)
+
+        form = QFormLayout()
+        form.addRow(self.name_label, self.name_input)
+        form.addRow(self.template_label, self.template_combo)
+        form.addRow(self.sponsor_label, self.sponsor_input)
+        form.addRow(self.manager_label, self.manager_input)
+        form.addRow(self.location_label, self.location_input)
+        form.addRow(self.description_label, self.description_input)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addLayout(buttons)
+
+        self._load_templates()
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.name_label.setText(tr("Name"))
+        self.template_label.setText(tr("CBS template"))
+        self.sponsor_label.setText(tr("Sponsor"))
+        self.manager_label.setText(tr("Project manager"))
+        self.location_label.setText(tr("Location"))
+        self.description_label.setText(tr("Short description"))
+        self.name_input.setPlaceholderText(tr("Project name"))
+        self.save_button.setText(tr("Save"))
+        self.delete_button.setText(tr("Delete"))
+        self.close_button.setText(tr("Close"))
+
+    def _load_templates(self) -> None:
+        """Fill the template picker; the built-in template is the default."""
+        templates = sorted(
+            self.storage.list_templates(),
+            key=lambda t: (not t.is_builtin, t.name, t.id or 0),
+        )
+        self.template_combo.clear()
+        for template in templates:
+            self.template_combo.addItem(template.name, userData=template.id)
+        if self.template_combo.count():
+            self.template_combo.setCurrentIndex(0)
+
+    def selected_template_id(self) -> int | None:
+        """The id of the picked template, or None when the picker is empty."""
+        data = self.template_combo.currentData()
+        return int(data) if data is not None else None
+
+    def show_new(self) -> None:
+        """Switch to create mode: empty fields, built-in template, no Delete."""
+        self.creating = True
+        self.project_id = None
+        for field in (
+            self.name_input,
+            self.sponsor_input,
+            self.manager_input,
+            self.location_input,
+            self.description_input,
+        ):
+            field.clear()
+        self._load_templates()
+        self.delete_button.setVisible(False)
+        self.set_error("")
+
+    def show_project(self, project: Project) -> None:
+        """Switch to edit mode and fill the fields with the project's data."""
+        self.creating = False
+        self.project_id = project.id
+        self.name_input.setText(project.name)
+        self.sponsor_input.setText(project.sponsor)
+        self.manager_input.setText(project.project_manager)
+        self.location_input.setText(project.location)
+        self.description_input.setText(project.description)
+        self._load_templates()
+        index = self.template_combo.findData(project.cbs_template_id)
+        if index >= 0:
+            self.template_combo.setCurrentIndex(index)
+        self.delete_button.setVisible(True)
+        self.set_error("")
+
+    def field_values(self) -> dict[str, object]:
+        """The current field values, matching the storage method signatures."""
+        return {
+            "name": self.name_input.text(),
+            "cbs_template_id": self.selected_template_id(),
+            "sponsor": self.sponsor_input.text(),
+            "project_manager": self.manager_input.text(),
+            "location": self.location_input.text(),
+            "description": self.description_input.text(),
+        }
+
+    def set_error(self, text: str) -> None:
+        """Show a validation message in the panel's error label."""
+        self.error_label.setText(text)
+
+
 class ProjectListScreen(QWidget):
     """Project overview tab: projects as a table, double-click opens a tab.
 
-    The toolbar actions (Add project, Delete) act on the selected row; Add
-    project opens the creation dialog from ``pinke.dialogs``.
+    Clicking a row shows the editable detail panel below the table; the
+    toolbar actions (Add project, Delete) act on the selected row, and Add
+    project opens the panel in create mode.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
@@ -480,14 +617,21 @@ class ProjectListScreen(QWidget):
         self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
         self.column_widths = ColumnWidths(self.table, window.settings, "overview")
         self.table.itemSelectionChanged.connect(self._on_selection)
+        self.table.cellClicked.connect(self._on_cell_clicked)
         self.table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.table, on_change=self.refresh)
         self.error_label = make_error_label()
+        self.panel = ProjectEditorPanel(self.storage, self)
+        self.panel.hide()
+        self.panel.save_button.clicked.connect(self._save_panel)
+        self.panel.delete_button.clicked.connect(self._delete_panel_project)
+        self.panel.close_button.clicked.connect(self.panel.hide)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.table)
+        layout.addWidget(self.panel)
         layout.addWidget(self.error_label)
 
         self.retranslate()
@@ -497,6 +641,7 @@ class ProjectListScreen(QWidget):
         self.title_label.setText(tr("Projects"))
         self.empty_label.setText(tr("No projects yet"))
         retranslate_table(self.table)
+        self.panel.retranslate()
         self.refresh()
 
     def refresh(self) -> None:
@@ -524,6 +669,8 @@ class ProjectListScreen(QWidget):
             self._syncing = True
             self.table.selectRow(self._project_ids.index(self._selected_id))
             self._syncing = False
+        if not self.panel.creating and self.panel.project_id not in self._project_ids:
+            self.panel.hide()  # the panel's project no longer exists
 
     def _on_selection(self) -> None:
         if self._syncing:
@@ -531,6 +678,30 @@ class ProjectListScreen(QWidget):
         selected = self.table.selectedItems()
         if selected:
             self.select_row(selected[0].row())
+            self._show_panel_for(self._selected_id)
+
+    def _on_cell_clicked(self, row: int, column: int) -> None:
+        """Show the detail panel for the clicked row, even if already selected."""
+        if 0 <= row < len(self._project_ids):
+            self.select_row(row)
+            self._show_panel_for(self._project_ids[row])
+
+    def _show_panel_for(self, project_id: int | None) -> None:
+        """Open the detail panel in edit mode for the given project."""
+        project = self.storage.get_project(project_id) if project_id else None
+        if project is not None:
+            self.panel.show_project(project)
+            self.panel.show()
+
+    def _select_project(self, project_id: int) -> None:
+        """Select the project's row and show it in the panel (edit mode)."""
+        if project_id not in self._project_ids:
+            return
+        self._selected_id = project_id
+        self._syncing = True
+        self.table.selectRow(self._project_ids.index(project_id))
+        self._syncing = False
+        self._show_panel_for(project_id)
 
     def select_row(self, row_index: int) -> None:
         """Select a project row by its index in the table."""
@@ -551,11 +722,57 @@ class ProjectListScreen(QWidget):
         return self.storage.get_project(self._selected_id)
 
     def add_project(self) -> None:
-        """Open the Add project dialog; refresh the table after creation."""
-        dialog = ProjectDialog(self.storage, self)
-        if dialog.exec() == QDialog.Accepted:
-            self.error_label.setText("")
-            self.refresh()
+        """Open the detail panel in create mode for a new project."""
+        self._selected_id = None
+        self.table.clearSelection()
+        self.error_label.setText("")
+        self.panel.show_new()
+        self.panel.show()
+        self.panel.name_input.setFocus()
+
+    def _save_panel(self) -> None:
+        """Create or update the project from the panel's fields."""
+        values = self.panel.field_values()
+        try:
+            if self.panel.creating:
+                project = self.storage.create_project(**values)
+            else:
+                project = self.storage.update_project(self.panel.project_id, **values)
+        except ValidationError as exc:
+            self.panel.set_error(str(exc))
+            return
+        if project is None:
+            self.panel.set_error(tr("project does not exist"))
+            return
+        self.panel.set_error("")
+        self.error_label.setText("")
+        self.refresh()
+        self._select_project(project.id)
+
+    def _delete_panel_project(self) -> None:
+        """Delete the panel's project after confirmation (hides via refresh)."""
+        if self.panel.creating or self.panel.project_id is None:
+            return
+        project = self.storage.get_project(self.panel.project_id)
+        if project is not None:
+            self._confirm_delete(project)
+
+    def _confirm_delete(self, project: Project) -> bool:
+        """Delete the project after confirmation; return True when deleted."""
+        answer = QMessageBox.question(
+            self,
+            tr("Delete project"),
+            trf('Delete "{name}" and all its line items?', name=project.name),
+            QMessageBox.Yes | QMessageBox.Cancel,
+        )
+        if answer != QMessageBox.Yes:
+            return False
+        self.storage.delete_project(project.id)
+        self.window.close_project_tab(project.id)
+        self._selected_id = None
+        self.error_label.setText("")
+        self.refresh()
+        return True
 
     def delete_selected(self) -> None:
         """Delete the selected project after confirmation, closing its tab."""
@@ -563,18 +780,7 @@ class ProjectListScreen(QWidget):
         if project is None:
             self.error_label.setText(tr("select a project first"))
             return
-        answer = QMessageBox.question(
-            self,
-            tr("Delete project"),
-            trf('Delete "{name}" and all its line items?', name=project.name),
-            QMessageBox.Yes | QMessageBox.Cancel,
-        )
-        if answer == QMessageBox.Yes:
-            self.storage.delete_project(project.id)
-            self.window.close_project_tab(project.id)
-            self._selected_id = None
-            self.error_label.setText("")
-            self.refresh()
+        self._confirm_delete(project)
 
 
 class ProjectDetailScreen(QWidget):

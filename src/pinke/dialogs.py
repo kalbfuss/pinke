@@ -1,10 +1,12 @@
-"""Modal dialogs for pinke: projects, line items, and preferences.
+"""Modal dialogs for pinke: line items and preferences.
 
+Projects are created and edited in the detail panel below the overview
+table (``ProjectEditorPanel`` in ``pinke.app``), not in a modal dialog.
 The dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
-input, and expose their accept logic as plain methods (``create_project`` /
-``add_line_item``) so tests can drive them without a modal event loop. All
-visible texts go through ``pinke.i18n.tr()`` and follow the active language.
+input, and expose their accept logic as plain methods (``add_line_item``)
+so tests can drive them without a modal event loop. All visible texts go
+through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
@@ -41,75 +43,6 @@ def _make_line_edit(hint: str) -> QLineEdit:
     field = QLineEdit()
     field.setPlaceholderText(hint)
     return field
-
-
-class ProjectDialog(QDialog):
-    """Modal dialog for creating a project: name input and template picker."""
-
-    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.storage = storage
-        self.created_project: Project | None = None
-        self.setWindowTitle(tr("Add project"))
-
-        self.name_input = _make_line_edit(tr("Project name"))
-        self.template_combo = QComboBox()
-        self.error_label = _make_error_label()
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel
-        )
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-
-        form = QFormLayout()
-        form.addRow(tr("Name"), self.name_input)
-        form.addRow(tr("CBS template"), self.template_combo)
-        layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(self.error_label)
-        layout.addWidget(self.buttons)
-
-        self._load_templates()
-
-    def _load_templates(self) -> None:
-        """Fill the template picker; the built-in template is the default."""
-        templates = sorted(
-            self.storage.list_templates(),
-            key=lambda t: (not t.is_builtin, t.name, t.id or 0),
-        )
-        self.template_combo.clear()
-        for template in templates:
-            self.template_combo.addItem(template.name, userData=template.id)
-        if self.template_combo.count():
-            self.template_combo.setCurrentIndex(0)
-
-    def selected_template_id(self) -> int | None:
-        """The id of the picked template, or None when the picker is empty."""
-        data = self.template_combo.currentData()
-        return int(data) if data is not None else None
-
-    def create_project(self) -> Project | None:
-        """Create the project from the dialog fields.
-
-        Returns the new project, or None after showing the validation error
-        in the dialog's error label.
-        """
-        try:
-            project = self.storage.create_project(
-                self.name_input.text(), self.selected_template_id()
-            )
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return None
-        self.error_label.setText("")
-        return project
-
-    def accept(self) -> None:
-        """Close with Accept only when the project was created successfully."""
-        project = self.create_project()
-        if project is not None:
-            self.created_project = project
-            super().accept()
 
 
 class LineItemDialog(QDialog):

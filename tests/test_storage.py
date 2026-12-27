@@ -31,6 +31,89 @@ def test_delete_project_removes_line_items(storage):
     assert storage.line_items_for_project(p.id) == []
 
 
+def test_project_additional_fields_crud(storage):
+    """Sponsor, manager, location, and description are stored and updated."""
+    p = storage.create_project(
+        "Demo",
+        sponsor="ACME",
+        project_manager="J. Doe",
+        location="Berlin",
+        description="Neue Halle",
+    )
+    assert (p.sponsor, p.project_manager, p.location, p.description) == (
+        "ACME",
+        "J. Doe",
+        "Berlin",
+        "Neue Halle",
+    )
+    assert storage.get_project(p.id).sponsor == "ACME"
+    updated = storage.update_project(
+        p.id,
+        "Demo II",
+        p.cbs_template_id,
+        sponsor="ACME2",
+        location="Hamburg",
+    )
+    assert updated.name == "Demo II"
+    assert updated.sponsor == "ACME2"
+    assert updated.project_manager == ""
+    assert updated.location == "Hamburg"
+    assert storage.update_project(999, "X", None) is None
+
+
+def test_update_project_rejects_empty_name(storage):
+    """Updating with an empty name fails and leaves the project unchanged."""
+    p = storage.create_project("Demo")
+    with pytest.raises(ValidationError):
+        storage.update_project(p.id, "  ", p.cbs_template_id)
+    assert storage.get_project(p.id).name == "Demo"
+
+
+def test_project_fields_persist_across_reopen(tmp_path):
+    """The additional fields survive a storage reopen."""
+    db = tmp_path / "app.db"
+    s1 = Storage(db)
+    p = s1.create_project("Demo", sponsor="ACME", location="Berlin")
+    s1.close()
+    s2 = Storage(db)
+    try:
+        loaded = s2.get_project(p.id)
+        assert loaded.sponsor == "ACME"
+        assert loaded.location == "Berlin"
+        assert loaded.project_manager == ""
+        assert loaded.description == ""
+    finally:
+        s2.close()
+
+
+def test_migration_adds_project_field_columns(tmp_path):
+    """A database from before the fields gains them empty, data preserved."""
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')), cbs_template_id INTEGER);"
+        "INSERT INTO projects (name) VALUES ('Old');"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        p = s.list_projects()[0]
+        assert p.name == "Old"
+        assert p.sponsor == ""
+        assert p.project_manager == ""
+        assert p.location == ""
+        assert p.description == ""
+        updated = s.update_project(p.id, "Old", p.cbs_template_id, sponsor="ACME")
+        assert updated.sponsor == "ACME"
+    finally:
+        s.close()
+
+
 def test_add_line_item_and_total(storage):
     p = storage.create_project("Demo")
     storage.add_line_item(p.id, "a", 2, 50.00, "2")

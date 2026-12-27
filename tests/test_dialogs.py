@@ -3,62 +3,13 @@ import pytest
 from PySide6.QtWidgets import QDialog
 
 from pinke.cbs import INDENT
-from pinke.dialogs import LineItemDialog, ProjectDialog
+from pinke.dialogs import LineItemDialog
 
 
 @pytest.fixture
 def project(storage):
     """A project on the built-in template."""
     return storage.create_project("Demo")
-
-
-def test_project_dialog_defaults_to_builtin_template(storage, qapp):
-    dialog = ProjectDialog(storage)
-    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
-    assert dialog.template_combo.currentText() == builtin.name
-    assert dialog.selected_template_id() == builtin.id
-
-
-def test_project_dialog_creates_project(storage, qapp):
-    dialog = ProjectDialog(storage)
-    dialog.name_input.setText("Demo")
-    project = dialog.create_project()
-    assert project is not None
-    assert project.name == "Demo"
-    assert dialog.error_label.text() == ""
-    assert [p.name for p in storage.list_projects()] == ["Demo"]
-
-
-def test_project_dialog_rejects_empty_name(storage, qapp):
-    dialog = ProjectDialog(storage)
-    dialog.name_input.setText("")
-    assert dialog.create_project() is None
-    assert "empty" in dialog.error_label.text()
-    assert storage.list_projects() == []
-
-
-def test_project_dialog_accept_only_on_success(storage, qapp):
-    dialog = ProjectDialog(storage)
-    dialog.name_input.setText("")
-    dialog.accept()
-    assert dialog.result() != QDialog.Accepted
-    assert dialog.created_project is None
-
-    dialog.name_input.setText("Demo")
-    dialog.accept()
-    assert dialog.result() == QDialog.Accepted
-    assert dialog.created_project is not None
-    assert dialog.created_project.name == "Demo"
-
-
-def test_project_dialog_picks_another_template(storage, qapp):
-    other = storage.create_template("My plan")
-    dialog = ProjectDialog(storage)
-    index = dialog.template_combo.findText("My plan")
-    dialog.template_combo.setCurrentIndex(index)
-    dialog.name_input.setText("Demo")
-    project = dialog.create_project()
-    assert project.cbs_template_id == other.id
 
 
 def test_line_item_dialog_code_combo_shows_tree_order(storage, project, qapp):
@@ -157,10 +108,6 @@ def test_dialog_texts_follow_the_active_language(storage, qapp):
 
     set_language(GERMAN)
     try:
-        dialog = ProjectDialog(storage)
-        assert dialog.windowTitle() == "Projekt hinzufügen"
-        assert dialog.name_input.placeholderText() == "Projektname"
-
         project = storage.create_project("Demo")
         item_dialog = LineItemDialog(storage, project)
         assert item_dialog.windowTitle() == "Position hinzufügen"

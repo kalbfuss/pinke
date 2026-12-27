@@ -23,7 +23,7 @@ from pinke.app import (
     PinkeApp,
     ProjectDetailScreen,
 )
-from pinke.dialogs import LineItemDialog, PreferencesDialog, ProjectDialog
+from pinke.dialogs import LineItemDialog, PreferencesDialog
 from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 
@@ -138,11 +138,14 @@ def test_menu_cbs_templates_opens_tab(window):
     assert window.tabs.count() == 2
 
 
-def test_menu_new_project_opens_dialog(window, monkeypatch):
-    fake_dialog_exec(monkeypatch, ProjectDialog, lambda d: d.name_input.setText("Demo"))
+def test_menu_new_project_opens_detail_panel(window):
     menu_action(window, "File", "New project").trigger()
-    assert [p.name for p in window.storage.list_projects()] == ["Demo"]
+    panel = window.overview.panel
     assert window.tabs.currentWidget() is window.overview
+    assert not panel.isHidden() and panel.creating
+    panel.name_input.setText("Demo")
+    panel.save_button.click()
+    assert [p.name for p in window.storage.list_projects()] == ["Demo"]
     assert window.overview.table.rowCount() == 1
 
 
@@ -326,12 +329,152 @@ def test_overview_delete_cancel_keeps_project(window, monkeypatch):
     assert window.storage.get_project(project.id) is not None
 
 
-def test_add_project_action_opens_dialog_and_refreshes(window, monkeypatch):
-    fake_dialog_exec(monkeypatch, ProjectDialog, lambda d: d.name_input.setText("Demo"))
+def test_add_project_action_opens_panel_and_refreshes(window):
     trigger_action(window, "Add project")
+    panel = window.overview.panel
+    assert not panel.isHidden() and panel.creating
+    panel.name_input.setText("Demo")
+    panel.save_button.click()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
     assert window.overview.table.rowCount() == 1
     assert table_row(window.overview.table, 0)[0] == "Demo"
+
+
+def test_clicking_project_row_shows_detail_panel(window):
+    """Clicking a row opens the editable detail panel below the table."""
+    project = make_project(window)
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    assert not panel.isHidden() and not panel.creating
+    assert panel.project_id == project.id
+    assert panel.name_input.text() == "Demo"
+
+
+def test_detail_panel_shows_all_project_fields(window):
+    """The panel edits name, template, sponsor, manager, location, description."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id,
+        "Demo",
+        project.cbs_template_id,
+        sponsor="ACME",
+        project_manager="J. Doe",
+        location="Berlin",
+        description="Neue Halle",
+    )
+    window.overview.refresh()
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    assert panel.sponsor_input.text() == "ACME"
+    assert panel.manager_input.text() == "J. Doe"
+    assert panel.location_input.text() == "Berlin"
+    assert panel.description_input.text() == "Neue Halle"
+
+
+def test_detail_panel_close_hides_and_click_reopens(window):
+    """Close hides the panel; clicking the row again reopens it."""
+    make_project(window)
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    assert not panel.isHidden()
+    panel.close_button.click()
+    assert panel.isHidden()
+    window.overview.table.cellClicked.emit(0, 0)
+    assert not panel.isHidden()
+
+
+def test_detail_panel_save_updates_project(window):
+    """Saving edited fields stores them and refreshes the table."""
+    project = make_project(window)
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    panel.name_input.setText("Demo II")
+    panel.sponsor_input.setText("ACME")
+    panel.manager_input.setText("J. Doe")
+    panel.location_input.setText("Berlin")
+    panel.description_input.setText("Neue Halle")
+    panel.save_button.click()
+    updated = window.storage.get_project(project.id)
+    assert updated.name == "Demo II"
+    assert updated.sponsor == "ACME"
+    assert updated.project_manager == "J. Doe"
+    assert updated.location == "Berlin"
+    assert updated.description == "Neue Halle"
+    assert table_row(window.overview.table, 0)[0] == "Demo II"
+    assert not panel.isHidden() and not panel.creating  # stays open in edit mode
+
+
+def test_detail_panel_rejects_empty_name(window):
+    """Saving with an empty name shows an error and changes nothing."""
+    project = make_project(window)
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    panel.name_input.setText("")
+    panel.save_button.click()
+    assert "empty" in panel.error_label.text()
+    assert window.storage.get_project(project.id).name == "Demo"
+
+
+def test_detail_panel_creates_project_with_all_fields(window):
+    """Create mode stores every field and switches to edit mode."""
+    window.overview.add_project()
+    panel = window.overview.panel
+    panel.name_input.setText("Demo")
+    panel.sponsor_input.setText("ACME")
+    panel.manager_input.setText("J. Doe")
+    panel.location_input.setText("Berlin")
+    panel.description_input.setText("Neue Halle")
+    panel.save_button.click()
+    project = window.storage.list_projects()[0]
+    assert (
+        project.sponsor,
+        project.project_manager,
+        project.location,
+        project.description,
+    ) == ("ACME", "J. Doe", "Berlin", "Neue Halle")
+    assert not panel.creating and panel.project_id == project.id
+    assert not panel.isHidden()
+
+
+def test_detail_panel_delete_removes_project(window, monkeypatch):
+    """Delete in the panel confirms, deletes, and hides the panel."""
+    monkeypatch.setattr(
+        app_module.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: app_module.QMessageBox.Yes),
+    )
+    make_project(window)
+    window.overview.table.selectRow(0)
+    panel = window.overview.panel
+    panel.delete_button.click()
+    assert window.storage.list_projects() == []
+    assert panel.isHidden()
+
+
+def test_additional_fields_not_shown_in_table(window):
+    """The overview table keeps exactly its three columns."""
+    make_project(window)
+    table = window.overview.table
+    assert table.columnCount() == 3
+    headers = [table.horizontalHeaderItem(c).text() for c in range(3)]
+    assert headers == ["Project", "CBS", "Total"]
+
+
+def test_detail_panel_texts_follow_the_active_language(window):
+    """Panel labels and buttons are translated to German."""
+    set_language(GERMAN)
+    try:
+        window.overview.retranslate()
+        panel = window.overview.panel
+        assert panel.sponsor_label.text() == "Auftraggeber"
+        assert panel.manager_label.text() == "Projektleiter"
+        assert panel.location_label.text() == "Ort"
+        assert panel.description_label.text() == "Kurzbeschreibung"
+        assert panel.close_button.text() == "Schließen"
+        assert panel.save_button.text() == "Speichern"
+    finally:
+        set_language("en")
+        window.overview.retranslate()
 
 
 def test_detail_has_no_input_row(window):

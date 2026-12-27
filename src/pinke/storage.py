@@ -66,6 +66,10 @@ class ProjectRow(Base):
         String, nullable=False, default=lambda: datetime.now(timezone.utc).isoformat()
     )
     cbs_template_id = Column(Integer, ForeignKey("cbs_templates.id"), nullable=True)
+    sponsor = Column(String, nullable=False, server_default="", default="")
+    project_manager = Column(String, nullable=False, server_default="", default="")
+    location = Column(String, nullable=False, server_default="", default="")
+    description = Column(String, nullable=False, server_default="", default="")
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
@@ -263,32 +267,68 @@ class Storage:
 
     # -- projects ------------------------------------------------------
 
-    def create_project(self, name: str, cbs_template_id: int | None = None) -> Project:
+    def create_project(
+        self,
+        name: str,
+        cbs_template_id: int | None = None,
+        sponsor: str = "",
+        project_manager: str = "",
+        location: str = "",
+        description: str = "",
+    ) -> Project:
         self._require_open()
         name = require_non_empty(name, "project name")
         if cbs_template_id is None:
             cbs_template_id = self._builtin_template_id()
-        row = ProjectRow(name=name, cbs_template_id=cbs_template_id)
+        row = ProjectRow(
+            name=name,
+            cbs_template_id=cbs_template_id,
+            sponsor=sponsor,
+            project_manager=project_manager,
+            location=location,
+            description=description,
+        )
         self._session.add(row)
         self._session.commit()
-        return Project(id=row.id, name=row.name, cbs_template_id=row.cbs_template_id)
+        return self._to_project(row)
+
+    def update_project(
+        self,
+        project_id: int,
+        name: str,
+        cbs_template_id: int | None,
+        sponsor: str = "",
+        project_manager: str = "",
+        location: str = "",
+        description: str = "",
+    ) -> Project | None:
+        """Update a project's data; return None when it does not exist."""
+        self._require_open()
+        row = self._session.get(ProjectRow, project_id)
+        if row is None:
+            return None
+        row.name = require_non_empty(name, "project name")
+        row.cbs_template_id = cbs_template_id
+        row.sponsor = sponsor
+        row.project_manager = project_manager
+        row.location = location
+        row.description = description
+        self._session.commit()
+        return self._to_project(row)
 
     def list_projects(self) -> list[Project]:
         self._require_open()
         rows = self._session.execute(
             select(ProjectRow).order_by(ProjectRow.name, ProjectRow.id)
         ).scalars()
-        return [
-            Project(id=row.id, name=row.name, cbs_template_id=row.cbs_template_id)
-            for row in rows
-        ]
+        return [self._to_project(row) for row in rows]
 
     def get_project(self, project_id: int) -> Project | None:
         self._require_open()
         row = self._session.get(ProjectRow, project_id)
         if row is None:
             return None
-        return Project(id=row.id, name=row.name, cbs_template_id=row.cbs_template_id)
+        return self._to_project(row)
 
     def delete_project(self, project_id: int) -> None:
         self._require_open()
@@ -591,6 +631,18 @@ class Storage:
         return self._to_entry(row)
 
     # -- conversions -----------------------------------------------------
+
+    def _to_project(self, row: ProjectRow) -> Project:
+        """Convert a project row to the domain model."""
+        return Project(
+            id=row.id,
+            name=row.name,
+            cbs_template_id=row.cbs_template_id,
+            sponsor=row.sponsor,
+            project_manager=row.project_manager,
+            location=row.location,
+            description=row.description,
+        )
 
     def snapshot(self) -> DatabaseState:
         """Plain-data copy of all data tables: table name -> row id -> columns.

@@ -6,9 +6,19 @@ from dataclasses import dataclass
 
 @dataclass
 class Project:
+    """A cost-estimation project with its metadata.
+
+    ``description`` is the short description; the four metadata fields are
+    optional free text and default to empty strings.
+    """
+
     name: str
     id: int | None = None
     cbs_template_id: int | None = None
+    sponsor: str = ""
+    project_manager: str = ""
+    location: str = ""
+    description: str = ""
 
 
 @dataclass
