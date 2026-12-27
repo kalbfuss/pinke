@@ -108,6 +108,10 @@ env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bk
   methods).
 - Keep code understandable to humans: clear names, small cohesive units,
   straightforward control flow, no unnecessary complexity.
+- Keep modules focused on one screen or responsibility. A file growing well
+  beyond ~500 lines (source) or ~800 lines (tests), or mixing several
+  responsibilities, is a signal to split it along screen boundaries the next
+  time that area is changed — not a reason for standalone refactoring sprints.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
 - For every GUI adjustment (design or audit), load and consider the
