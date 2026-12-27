@@ -178,17 +178,22 @@ start; hiding the sorted column SHALL reset the sorting to the manual order.
 
 ### Requirement: Reorder the overview columns
 The system SHALL let users reorder the overview columns by dragging header
-sections, with the Name column always remaining the first column. The column
-order SHALL be persisted in the preferences and restored on the next start.
-Column widths SHALL be persisted by column identity, not by position, so a
-width stays with its column across reordering and restarts.
+sections and in the Columns dialog, with the Name column always remaining
+the first column. The column order SHALL be persisted in the preferences
+and restored on the next start. Column widths SHALL be persisted by column
+identity, not by position, so a width stays with its column across
+reordering and restarts.
 
 #### Scenario: Dragging a column to a new position
 - **WHEN** the user drags a header section to another position
 - **THEN** the column moves there with its width and its data, and the new order is stored in the preferences
 
+#### Scenario: Reordering in the Columns dialog
+- **WHEN** the user selects a column row in the Columns dialog and activates Up or Down
+- **THEN** the row moves accordingly, and accepting the dialog applies and stores the new order
+
 #### Scenario: Name stays first
-- **WHEN** the user drags the Name column away from the first position or drags another column to the front
+- **WHEN** the user drags the Name column away from the first position, drags another column to the front, or tries to move the Name row or move a row above it in the dialog
 - **THEN** the Name column remains (or returns to) the first position
 
 #### Scenario: Order survives a restart

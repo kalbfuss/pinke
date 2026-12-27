@@ -8,7 +8,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QCheckBox,
     QDialog,
     QHeaderView,
     QTabBar,
@@ -2803,11 +2802,16 @@ def test_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch)
     qtbot.addWidget(win)
 
     def fill(dialog):
-        boxes = {box.text(): box for box in dialog.findChildren(QCheckBox)}
-        assert not boxes["Name"].isEnabled()  # Name is locked on
-        assert boxes["Name"].isChecked()
-        boxes["Location"].setChecked(False)
-        boxes["CBS"].setChecked(True)
+        items = {
+            dialog.list.item(row).text(): dialog.list.item(row)
+            for row in range(dialog.list.count())
+        }
+        name_item = items["Name"]
+        assert name_item.checkState() == Qt.Checked
+        name_item.setCheckState(Qt.Unchecked)
+        assert name_item.checkState() == Qt.Checked  # the locked column stays checked
+        items["Location"].setCheckState(Qt.Unchecked)
+        items["CBS"].setCheckState(Qt.Checked)
 
     fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
     win.overview.columns_button.click()
@@ -2854,8 +2858,10 @@ def test_hiding_the_sorted_column_resets_the_sort(window, monkeypatch):
     assert tree.header().isSortIndicatorShown()
 
     def fill(dialog):
-        boxes = {box.text(): box for box in dialog.findChildren(QCheckBox)}
-        boxes["Total"].setChecked(False)
+        for row in range(dialog.list.count()):
+            item = dialog.list.item(row)
+            if item.text() == "Total":
+                item.setCheckState(Qt.Unchecked)
 
     fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
     window.overview.columns_button.click()
@@ -2973,3 +2979,45 @@ def test_sorting_works_on_a_moved_column(window, qapp):
     header.sectionClicked.emit(TOTAL_COLUMN)
     assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
     assert header.sortIndicatorSection() == TOTAL_COLUMN
+
+
+def test_columns_dialog_reorders_and_persists(window, monkeypatch):
+    """Moving rows in the dialog reorders the header and stores the order."""
+    header = window.overview.tree.header()
+
+    def fill(dialog):
+        # move the Total row (last) up to position 1
+        dialog.list.setCurrentRow(dialog.list.count() - 1)
+        for _ in range(dialog.list.count() - 2):
+            dialog.up_button.click()
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    window.overview.columns_button.click()
+
+    assert header.visualIndex(TOTAL_COLUMN) == 1
+    assert header.visualIndex(0) == 0  # Name still first
+    assert window.settings.value("columns/overviewOrder") == (
+        "name,total,cbs,sponsor,manager,location"
+    )
+
+
+def test_columns_dialog_keeps_name_first(window, monkeypatch):
+    """The Name row cannot be moved, and no row can move above it."""
+    captured = {}
+
+    def fill(dialog):
+        dialog.list.setCurrentRow(0)  # the Name row
+        assert not dialog.down_button.isEnabled()
+        dialog.down_button.click()
+        captured["after_name_down"] = dialog.ordered_keys()
+        dialog.list.setCurrentRow(1)  # the first movable row
+        assert not dialog.up_button.isEnabled()
+        dialog.up_button.click()
+        captured["after_row1_up"] = dialog.ordered_keys()
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    window.overview.columns_button.click()
+
+    default = ["name", "cbs", "sponsor", "manager", "location", "total"]
+    assert captured["after_name_down"] == default
+    assert captured["after_row1_up"] == default

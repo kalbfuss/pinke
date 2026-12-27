@@ -1499,6 +1499,7 @@ class ProjectListScreen(QWidget):
         header = self.tree.header()
         header.setSectionsMovable(True)
         self._moving_name = False
+        self._applying_columns = False
         # order and visibility before ColumnWidths validates the saved widths
         self._apply_column_order()
         self._apply_column_visibility()
@@ -1665,9 +1666,10 @@ class ProjectListScreen(QWidget):
         When the Name column is not first (dragged away, or another column
         dragged to the front), it is moved back to visual position 0; the
         ``_moving_name`` guard ignores the nested ``sectionMoved`` emission
-        of that correction move.
+        of that correction move, and ``_applying_columns`` ignores the
+        programmatic moves of a dialog application.
         """
-        if self._moving_name:
+        if self._moving_name or self._applying_columns:
             return
         header = self.tree.header()
         if header.visualIndex(NAME_COLUMN_INDEX) != 0:
@@ -1680,13 +1682,37 @@ class ProjectListScreen(QWidget):
         self.column_widths.refresh_layout()
 
     def _open_columns_dialog(self) -> None:
-        """Open the column dialog, persist the choice, and apply it."""
-        dialog = ColumnsDialog(OVERVIEW_COLUMNS, self._visible_column_keys(), self)
+        """Open the column dialog, persist visibility and order, and apply both."""
+        dialog = ColumnsDialog(
+            OVERVIEW_COLUMNS,
+            self._visible_column_keys(),
+            self._column_order_keys(),
+            self,
+        )
         if dialog.exec() != QDialog.Accepted:
             return
-        keys = dialog.visible_keys()
-        self.window.settings.setValue(OVERVIEW_VISIBLE_SETTING_KEY, ",".join(keys))
-        self._apply_column_visibility()
+        self.window.settings.setValue(
+            OVERVIEW_VISIBLE_SETTING_KEY, ",".join(dialog.visible_keys())
+        )
+        self.window.settings.setValue(
+            OVERVIEW_ORDER_SETTING_KEY, ",".join(dialog.ordered_keys())
+        )
+        self._apply_column_configuration()
+
+    def _apply_column_configuration(self) -> None:
+        """Apply the persisted order and visibility after a dialog change.
+
+        The ``_applying_columns`` guard keeps the programmatic section moves
+        from triggering the ``sectionMoved`` handler (which would re-save
+        intermediate orders); the layout is refreshed once at the end.
+        """
+        self._applying_columns = True
+        try:
+            self._apply_column_order()
+            self._apply_column_visibility()
+        finally:
+            self._applying_columns = False
+        self.column_widths.refresh_layout()
         self.refresh()
 
     def _place_columns_button(self) -> None:
