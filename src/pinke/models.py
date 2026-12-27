@@ -49,6 +49,13 @@ class Folder:
 
 @dataclass
 class LineItem:
+    """One line item of a project.
+
+    ``description`` is the item's free-text property ("Description" in the
+    UI, shown in the items tree's Description column); ``quantity`` and
+    ``unit_price`` are the entered values, ``cbs_code`` the assigned CBS
+    entry.
+    """
     project_id: int
     description: str
     quantity: float

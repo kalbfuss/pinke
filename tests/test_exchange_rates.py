@@ -24,7 +24,7 @@ def _make_project_with_items(window, name="Demo"):
     return project
 
 
-def _item_rows_by_details(detail):
+def _item_rows_by_description(detail):
     return {
         row.text(1): row
         for row in tree_items(detail.items_tree)
@@ -85,7 +85,7 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     assert emitted == [True]  # rates_changed fired exactly once
     # the open project view was refreshed: the Total column shows converted values
     assert detail.total_label.text() == "Total: 260.00 CHF"
-    rows = _item_rows_by_details(detail)
+    rows = _item_rows_by_description(detail)
     assert rows["eur item"].text(6) == "110.00 CHF"  # "Total" (project currency)
     assert rows["eur item"].text(4) == "100.00 €"  # "Total in local currency"
     assert rows["eur item"].text(5) == "EUR"
@@ -244,7 +244,7 @@ def test_line_item_panel_has_currency_field_defaulting_to_project(window):
     # pick EUR and save: the item is stored in EUR and a rate row appears
     index = panel.currency_combo.findData("EUR")
     panel.currency_combo.setCurrentIndex(index)
-    panel.details_input.setText("foreign")
+    panel.description_input.setText("foreign")
     panel.qty_input.setText("1")
     panel.price_input.setText("100")
     panel._select_code("011")

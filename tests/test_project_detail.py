@@ -40,7 +40,7 @@ def test_detail_add_item_via_panel(window):
     trigger_action(window, "Add item")
     panel = detail.panel
     assert not panel.isHidden() and panel.creating
-    panel.details_input.setText("a")
+    panel.description_input.setText("a")
     panel.qty_input.setText("2")
     panel.price_input.setText("50")
     panel._select_code("011")
@@ -51,7 +51,7 @@ def test_detail_add_item_via_panel(window):
     assert not panel.creating  # switches to edit mode after saving
 
     trigger_action(window, "Add item")
-    panel.details_input.setText("b")
+    panel.description_input.setText("b")
     panel.qty_input.setText("3")
     panel.price_input.setText("10.5")
     panel._select_code("011")
@@ -67,7 +67,7 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
 
     detail.add_item()
     panel = detail.panel
-    panel.details_input.setText("bad")
+    panel.description_input.setText("bad")
     panel.qty_input.setText("0")
     panel.price_input.setText("1")
     panel.save_button.click()
@@ -201,11 +201,11 @@ def test_detail_selecting_row_opens_edit_panel(window):
     panel = detail.panel
     assert not panel.isHidden() and not panel.creating
     assert panel.item_id is not None
-    assert panel.details_input.text() == "a"  # prefilled with the item's values
+    assert panel.description_input.text() == "a"  # prefilled with the item's values
     assert panel.qty_input.text() == "2"
     assert panel.selected_code() == "011"
 
-    panel.details_input.setText("edited")
+    panel.description_input.setText("edited")
     panel.qty_input.setText("1")
     panel.price_input.setText("99")
     panel.save_button.click()
@@ -251,8 +251,8 @@ def test_detail_panel_delete_removes_item(window, monkeypatch):
     assert detail.total_label.text() == "Total: 0.00 CHF"
 
 
-def test_detail_panel_allows_empty_details(window):
-    """The Details field is optional; saving without it succeeds."""
+def test_detail_panel_allows_empty_description(window):
+    """The Description field is optional; saving without it succeeds."""
     project = make_project(window)
     detail = open_project_tab(window, project)
 
@@ -288,8 +288,8 @@ def test_detail_tree_numbers_duplicate_codes(window, monkeypatch):
 
     # the panel edits the item of the selected row
     panel = detail.panel
-    assert panel.details_input.text() == "ten"
-    panel.details_input.setText("TEN")
+    assert panel.description_input.text() == "ten"
+    panel.description_input.setText("TEN")
     panel.save_button.click()
     descriptions = {
         i.description for i in window.storage.line_items_for_project(project.id)
@@ -511,7 +511,7 @@ def test_detail_panel_code_field_empty_for_new_items(window):
     panel = detail.panel
     assert panel.selected_code() == ""
     assert panel.code_combo.lineEdit().text() == ""
-    panel.details_input.setText("a")
+    panel.description_input.setText("a")
     panel.qty_input.setText("2")
     panel.price_input.setText("50")
     panel.save_button.click()  # no code picked
@@ -812,7 +812,7 @@ def test_item_panel_labels_follow_the_active_language(window):
         detail.add_item()
         panel = detail.panel
         assert panel.code_label.text() == "CBS-Code"
-        assert panel.details_label.text() == "Details"
+        assert panel.description_label.text() == "Beschreibung"  # "Description" in German
         assert panel.qty_label.text() == "Menge"
         assert panel.price_label.text() == "Einzelpreis"
         assert panel.save_button.text() == "Speichern"

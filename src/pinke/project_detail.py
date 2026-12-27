@@ -431,7 +431,7 @@ class ProjectDetailScreen(QWidget):
         self.panel.show_new(self.project)
         self.panel.show()
         self.panel_container.show()
-        self.panel.details_input.setFocus()
+        self.panel.description_input.setFocus()
 
     def _save_item_panel(self) -> None:
         """Create or update the line item from the panel's fields.

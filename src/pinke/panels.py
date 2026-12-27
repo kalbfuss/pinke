@@ -659,7 +659,7 @@ class CbsCodeCombo(QComboBox):
 
 
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, details, quantity, price, currency.
+    """Editable detail panel for a line item: CBS code, description, quantity, price, currency.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
@@ -679,7 +679,7 @@ class LineItemEditorPanel(EditorPanelBase):
         """The edited line item's id in edit mode, None in create mode."""
 
         self.code_label = QLabel()
-        self.details_label = QLabel()
+        self.description_label = QLabel()
         self.qty_label = QLabel()
         self.price_label = QLabel()
         self.currency_label = QLabel()
@@ -687,7 +687,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.total_default_label = QLabel()
         for label in (
             self.code_label,
-            self.details_label,
+            self.description_label,
             self.qty_label,
             self.price_label,
             self.currency_label,
@@ -696,7 +696,7 @@ class LineItemEditorPanel(EditorPanelBase):
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = CbsCodeCombo()
-        self.details_input = QLineEdit()
+        self.description_input = QLineEdit()
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
@@ -708,7 +708,7 @@ class LineItemEditorPanel(EditorPanelBase):
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.code_label, self.code_combo)
-        form.addRow(self.details_label, self.details_input)
+        form.addRow(self.description_label, self.description_input)
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
@@ -731,7 +731,7 @@ class LineItemEditorPanel(EditorPanelBase):
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.code_label.setText(tr("CBS code"))
-        self.details_label.setText(tr("Details"))
+        self.description_label.setText(tr("Description"))
         self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
         self.currency_label.setText(tr("Currency"))
@@ -771,7 +771,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.project = project
         self.creating = True
         self.item_id = None
-        self.details_input.clear()
+        self.description_input.clear()
         self.qty_input.clear()
         self.price_input.clear()
         self._load_codes(project)  # resets the picker: empty field in create mode
@@ -794,7 +794,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.project = project
         self.creating = False
         self.item_id = item.id
-        self.details_input.setText(item.description)
+        self.description_input.setText(item.description)
         self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
@@ -853,7 +853,7 @@ class LineItemEditorPanel(EditorPanelBase):
         coordination), not here.
         """
         return {
-            "description": self.details_input.text(),
+            "description": self.description_input.text(),
             "quantity": self.qty_input.text(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 18:44+0000\n"
+"POT-Creation-Date: 2026-12-27 18:55+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -197,7 +197,7 @@ msgstr ""
 msgid "Code"
 msgstr ""
 
-#: src/pinke/cbs_screens.py:267 src/pinke/i18n.py:194
+#: src/pinke/cbs_screens.py:267 src/pinke/i18n.py:194 src/pinke/panels.py:734
 msgid "Description"
 msgstr ""
 
@@ -442,10 +442,6 @@ msgstr ""
 msgid "Search CBS codes"
 msgstr ""
 
-#: src/pinke/panels.py:734
-msgid "Details"
-msgstr ""
-
 #: src/pinke/project_detail.py:163 src/pinke/project_detail.py:276
 #, python-brace-format
 msgid "Total: {amount}"
@@ -468,7 +464,7 @@ msgstr ""
 msgid "Delete the line item \"{label}\"?"
 msgstr ""
 
-#: src/pinke/project_detail.py:515
+#: src/pinke/project_detail.py:516
 msgid "select a line item first"
 msgstr ""
 

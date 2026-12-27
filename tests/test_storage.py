@@ -127,7 +127,7 @@ def test_add_line_item_and_total(storage):
 
 def test_add_line_item_validation(storage):
     p = storage.create_project("Demo")
-    # the description (Details) is optional now
+    # the description (Description property) is optional now
     item = storage.add_line_item(p.id, "", 1, 1.0, "011")
     assert item.description == ""
     storage.delete_line_item(item.id)
