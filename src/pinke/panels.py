@@ -50,7 +50,54 @@ def _folder_picker_entries(folders: list[Folder]) -> list[tuple[Folder, int]]:
     return entries
 
 
-class ProjectEditorPanel(QWidget):
+class EditorPanelBase(QWidget):
+    """Shared scaffolding of the editor panels.
+
+    Owns the close button (created first so the default tab order matches
+    the visual order: the close symbol sits topmost in the panel), the error
+    label, the Save/Delete buttons, the ``shown`` signal, the ``creating``
+    mode flag, ``set_error()``, and ``showEvent``. Subclasses add their
+    specific fields in ``__init__`` and implement ``retranslate()``.
+    """
+
+    shown = Signal()
+    """Emitted from showEvent; the screen uses it to restore the panel width."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.creating = True
+        """True in create mode, False when editing an existing entity."""
+
+        # Created first so the default tab order (creation order) matches the
+        # visual order: the close symbol sits topmost in the panel.
+        self.close_button = QToolButton()
+        self.close_button.setText("×")
+        self.close_button.setAutoRaise(True)
+        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
+
+        self.error_label = make_error_label()
+        self.save_button = QPushButton()
+        self.delete_button = QPushButton()
+
+    def add_action_buttons(self, layout: QVBoxLayout) -> None:
+        """Append the Save/Delete button row to the panel's main layout."""
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+    def set_error(self, text: str) -> None:
+        """Show a validation message in the panel's error label."""
+        self.error_label.setText(text)
+
+    def showEvent(self, event) -> None:
+        """Emit ``shown`` so the screen can restore the panel width."""
+        super().showEvent(event)
+        self.shown.emit()
+
+
+class ProjectEditorPanel(EditorPanelBase):
     """Editable detail panel right of the project tree: all data + actions.
 
     Two modes: editing an existing project (``show_project``) and creating a
@@ -65,28 +112,16 @@ class ProjectEditorPanel(QWidget):
     through ``tr()`` and follow the active language.
     """
 
-    shown = Signal()
-    """Emitted from showEvent; the screen uses it to restore the panel width."""
-
     def __init__(
         self, storage: Storage, settings: QSettings, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
         self.storage = storage
         self.settings = settings
-        self.creating = True
-        """True in create mode, False when editing an existing project."""
         self.project_id: int | None = None
         """The edited project's id in edit mode, None in create mode."""
         self.folder_id: int | None = None
         """The target folder in create mode (None = top level)."""
-
-        # Created first so the default tab order (creation order) matches the
-        # visual order: the close symbol sits topmost in the panel.
-        self.close_button = QToolButton()
-        self.close_button.setText("×")
-        self.close_button.setAutoRaise(True)
-        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
 
         self.name_label = QLabel()
         self.folder_label = QLabel()
@@ -112,14 +147,6 @@ class ProjectEditorPanel(QWidget):
         self.sponsor_input = QLineEdit()
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
-        self.error_label = make_error_label()
-
-        self.save_button = QPushButton()
-        self.delete_button = QPushButton()
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.save_button)
-        buttons.addWidget(self.delete_button)
-        buttons.addStretch(1)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -144,7 +171,7 @@ class ProjectEditorPanel(QWidget):
         layout.addWidget(form_widget)
         layout.addWidget(self.description, 1)
         layout.addWidget(self.error_label)
-        layout.addLayout(buttons)
+        self.add_action_buttons(layout)
 
         self._load_templates()
         self._load_currencies()
@@ -285,17 +312,8 @@ class ProjectEditorPanel(QWidget):
             "currency_code": self.selected_currency_code(),
         }
 
-    def set_error(self, text: str) -> None:
-        """Show a validation message in the panel's error label."""
-        self.error_label.setText(text)
 
-    def showEvent(self, event) -> None:
-        """Emit ``shown`` so the screen can restore the panel width."""
-        super().showEvent(event)
-        self.shown.emit()
-
-
-class FolderEditorPanel(QWidget):
+class FolderEditorPanel(EditorPanelBase):
     """Editable detail panel for a folder: name, short description, actions.
 
     Analogous to ``ProjectEditorPanel``: pure presentation and user input;
@@ -308,40 +326,20 @@ class FolderEditorPanel(QWidget):
     follow the active language.
     """
 
-    shown = Signal()
-    """Emitted from showEvent; the screen uses it to restore the panel width."""
-
     def __init__(
         self, storage: Storage, settings: QSettings, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
         self.storage = storage
         self.settings = settings
-        self.creating = True
-        """True in create mode, False when editing an existing folder."""
         self.folder_id: int | None = None
         """The edited folder's id in edit mode, None in create mode."""
         self.parent_id: int | None = None
         """The target parent folder in create mode (None = top level)."""
 
-        # Created first so the default tab order (creation order) matches the
-        # visual order: the close symbol sits topmost in the panel.
-        self.close_button = QToolButton()
-        self.close_button.setText("×")
-        self.close_button.setAutoRaise(True)
-        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
-
         self.name_label = QLabel()
         self.name_label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
-        self.error_label = make_error_label()
-
-        self.save_button = QPushButton()
-        self.delete_button = QPushButton()
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.save_button)
-        buttons.addWidget(self.delete_button)
-        buttons.addStretch(1)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -363,7 +361,7 @@ class FolderEditorPanel(QWidget):
         layout.addWidget(form_widget)
         layout.addWidget(self.description, 1)
         layout.addWidget(self.error_label)
-        layout.addLayout(buttons)
+        self.add_action_buttons(layout)
 
         self.retranslate()
 
@@ -403,17 +401,8 @@ class FolderEditorPanel(QWidget):
             "description": self.description_edit.toPlainText(),
         }
 
-    def set_error(self, text: str) -> None:
-        """Show a validation message in the panel's error label."""
-        self.error_label.setText(text)
 
-    def showEvent(self, event) -> None:
-        """Emit ``shown`` so the screen can restore the panel width."""
-        super().showEvent(event)
-        self.shown.emit()
-
-
-class LineItemEditorPanel(QWidget):
+class LineItemEditorPanel(EditorPanelBase):
     """Editable detail panel for a line item: CBS code, details, quantity, price.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
@@ -424,25 +413,13 @@ class LineItemEditorPanel(QWidget):
     labels. All texts go through ``tr()`` and follow the active language.
     """
 
-    shown = Signal()
-    """Emitted from showEvent; the screen uses it to restore the panel width."""
-
     def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.storage = storage
         self.project: Project | None = None
         """The bound project; combo entries retranslate while it is set."""
-        self.creating = True
-        """True in create mode, False when editing an existing line item."""
         self.item_id: int | None = None
         """The edited line item's id in edit mode, None in create mode."""
-
-        # Created first so the default tab order (creation order) matches the
-        # visual order: the close symbol sits topmost in the panel.
-        self.close_button = QToolButton()
-        self.close_button.setText("×")
-        self.close_button.setAutoRaise(True)
-        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
 
         self.code_label = QLabel()
         self.details_label = QLabel()
@@ -459,14 +436,6 @@ class LineItemEditorPanel(QWidget):
         self.details_input = QLineEdit()
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
-        self.error_label = make_error_label()
-
-        self.save_button = QPushButton()
-        self.delete_button = QPushButton()
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.save_button)
-        buttons.addWidget(self.delete_button)
-        buttons.addStretch(1)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -479,7 +448,7 @@ class LineItemEditorPanel(QWidget):
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
         layout.addWidget(self.error_label)
-        layout.addLayout(buttons)
+        self.add_action_buttons(layout)
         layout.addStretch(1)
 
         self.retranslate()
@@ -591,12 +560,3 @@ class LineItemEditorPanel(QWidget):
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),
         }
-
-    def set_error(self, text: str) -> None:
-        """Show a validation message in the panel's error label."""
-        self.error_label.setText(text)
-
-    def showEvent(self, event) -> None:
-        """Emit ``shown`` so the screen can restore the panel width."""
-        super().showEvent(event)
-        self.shown.emit()

@@ -2,32 +2,29 @@
 """
 from __future__ import annotations
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QTableWidget, QVBoxLayout, QWidget
 from pinke.cbs import INDENT, entry_depths, localized_entry_label, localized_entry_title
 from pinke.i18n import tr, trf
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError
 from typing import TYPE_CHECKING
-from pinke.ui_helpers import (
-    ColumnWidths,
-    TOP_LEVEL_LABEL,
-    TableSort,
-    make_combo,
-    make_line_edit,
-    make_table,
-    retranslate_table,
-    set_table_rows,
-)
+from pinke.ui_columns import ColumnWidths
+from pinke.ui_helpers import TOP_LEVEL_LABEL, make_combo, make_line_edit
+from pinke.ui_tables import TableSort, make_table, retranslate_table, set_table_rows
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
 
 
-class CbsManagerScreen(QWidget):
-    """CBS overview tab: templates as a selectable table, actions in the toolbar.
+class SelectableTableScreen(QWidget):
+    """Base of the CBS table screens: a selectable table with a kept selection.
 
-    Double-clicking a template row opens its entry editor tab; the name input
-    below the table is used for New and Rename.
+    Subclasses set the ``table`` property (the QTableWidget) and implement
+    ``select_row``; the base owns the ``_syncing`` guard, the
+    ``itemSelectionChanged`` handler, and ``_set_table_rows``, which
+    replaces the rows and ids and restores the selection afterwards: the
+    stored id's row is reselected and ``select_row`` re-applies the side
+    effects; when the id no longer exists, ``on_selection_lost`` runs.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
@@ -35,9 +32,54 @@ class CbsManagerScreen(QWidget):
         self.window = window
         self.storage = window.storage
         self._selected_id: int | None = None
-        self._template_ids: list[int] = []
+        self._ids: list[int] = []  # row ids in display order
         self._syncing = False  # True while the table is rebuilt programmatically
 
+    @property
+    def table(self) -> QTableWidget:
+        """The screen's table widget (implemented by the subclass)."""
+        raise NotImplementedError
+
+    def select_row(self, row_index: int) -> None:
+        """Apply the selection side effects of the row at ``row_index``."""
+        raise NotImplementedError
+
+    def on_selection_lost(self) -> None:
+        """Hook run when the selected row no longer exists after a rebuild."""
+
+    def _on_selection(self) -> None:
+        if self._syncing:
+            return
+        selected = self.table.selectedItems()
+        if selected:
+            self.select_row(selected[0].row())
+
+    def _set_table_rows(self, rows: list[tuple], ids: list[int]) -> None:
+        """Replace the table rows and ids, then restore the selection."""
+        self._ids = ids
+        self._syncing = True
+        set_table_rows(self.table, rows)
+        self._syncing = False
+        if self._selected_id not in self._ids:
+            self._selected_id = None
+            self.on_selection_lost()
+            return
+        row = self._ids.index(self._selected_id)
+        self._syncing = True
+        self.table.selectRow(row)
+        self._syncing = False
+        self.select_row(row)  # re-apply the selection side effects
+
+
+class CbsManagerScreen(SelectableTableScreen):
+    """CBS overview tab: templates as a selectable table, actions in the toolbar.
+
+    Double-clicking a template row opens its entry editor tab; the name input
+    below the table is used for New and Rename.
+    """
+
+    def __init__(self, window: "MainWindow", **kwargs) -> None:
+        super().__init__(window, **kwargs)
         self.title_label = QLabel()
         apply_title_role(self.title_label)
         self.templates_table = make_table(["Template", "Kind"])
@@ -59,6 +101,11 @@ class CbsManagerScreen(QWidget):
 
         self.retranslate()
 
+    @property
+    def table(self) -> QTableWidget:
+        """The templates table."""
+        return self.templates_table
+
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
         self.title_label.setText(tr("CBS templates"))
@@ -78,39 +125,20 @@ class CbsManagerScreen(QWidget):
             )
             for template in templates
         ]
-        rows, self._template_ids = self.sort.apply(
-            rows, [template.id for template in templates]
-        )
-        self._syncing = True
-        set_table_rows(self.templates_table, rows)
-        self._syncing = False
-        if self._selected_id not in self._template_ids:
-            self._selected_id = None
-        else:
-            row = self._template_ids.index(self._selected_id)
-            self._syncing = True
-            self.templates_table.selectRow(row)
-            self._syncing = False
-            self.select_row(row)  # re-apply the selection side effects
-
-    def _on_selection(self) -> None:
-        if self._syncing:
-            return
-        selected = self.templates_table.selectedItems()
-        if selected:
-            self.select_row(selected[0].row())
+        rows, ids = self.sort.apply(rows, [template.id for template in templates])
+        self._set_table_rows(rows, ids)
 
     def _on_double_click(self, row: int, column: int) -> None:
         """Open the double-clicked template in its own editor tab."""
-        if 0 <= row < len(self._template_ids):
-            template = self.storage.get_template(self._template_ids[row])
+        if 0 <= row < len(self._ids):
+            template = self.storage.get_template(self._ids[row])
             if template is not None:
                 self.open_template(template)
 
     def select_row(self, row_index: int) -> None:
         """Select a template row by its index in the table."""
-        if 0 <= row_index < len(self._template_ids):
-            template = self.storage.get_template(self._template_ids[row_index])
+        if 0 <= row_index < len(self._ids):
+            template = self.storage.get_template(self._ids[row_index])
             if template is not None:
                 self.select_template(template)
 
@@ -185,7 +213,7 @@ class CbsManagerScreen(QWidget):
         self.window.open_template(template)
 
 
-class CbsEntriesScreen(QWidget):
+class CbsEntriesScreen(SelectableTableScreen):
     """Entry editor tab for one CBS template.
 
     The entries are a selectable table; the selected entry's details appear in
@@ -196,13 +224,8 @@ class CbsEntriesScreen(QWidget):
     title_changed = Signal(str)
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
-        super().__init__(**kwargs)
-        self.window = window
-        self.storage = window.storage
+        super().__init__(window, **kwargs)
         self.template = None
-        self._selected_id: int | None = None
-        self._entry_ids: list[int] = []
-        self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
@@ -232,6 +255,11 @@ class CbsEntriesScreen(QWidget):
 
         self.retranslate()
 
+    @property
+    def table(self) -> QTableWidget:
+        """The entries table."""
+        return self.entries_table
+
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
         retranslate_table(self.entries_table)
@@ -258,7 +286,6 @@ class CbsEntriesScreen(QWidget):
         self.title_changed.emit(self.template.name)
         entries = self.storage.entries_for_template(self.template.id)
         depths = entry_depths(entries)
-        self._entry_ids = [entry.id for entry in entries]
         self.parent_combo.clear()
         self.parent_combo.addItem(tr(TOP_LEVEL_LABEL), userData=None)
         for entry in entries:
@@ -266,12 +293,7 @@ class CbsEntriesScreen(QWidget):
                 localized_entry_label(self.template, entry), userData=entry.id
             )
         self.parent_combo.setCurrentIndex(0)
-        if self._selected_id not in {entry.id for entry in entries}:
-            self._selected_id = None
-            self.clear_form()
-        self._syncing = True
-        set_table_rows(
-            self.entries_table,
+        self._set_table_rows(
             [
                 (
                     INDENT * depths.get(entry.id, 0) + entry.code,
@@ -279,29 +301,19 @@ class CbsEntriesScreen(QWidget):
                 )
                 for entry in entries
             ],
+            [entry.id for entry in entries],
         )
-        self._syncing = False
-        if self._selected_id in self._entry_ids:
-            row = self._entry_ids.index(self._selected_id)
-            self._syncing = True
-            self.entries_table.selectRow(row)
-            self._syncing = False
-            self.select_row(row)  # re-apply the selection side effects
 
-    def _on_selection(self) -> None:
-        if self._syncing:
-            return
-        selected = self.entries_table.selectedItems()
-        if selected:
-            self.select_row(selected[0].row())
+    def on_selection_lost(self) -> None:
+        """Clear the detail form when the selected entry no longer exists."""
+        self.clear_form()
 
     def select_row(self, row_index: int) -> None:
         """Select an entry row by its index in the table."""
-        if 0 <= row_index < len(self._entry_ids):
-            for entry in self.storage.entries_for_template(self.template.id):
-                if entry.id == self._entry_ids[row_index]:
-                    self.select_entry(entry)
-                    return
+        if 0 <= row_index < len(self._ids) and self.template is not None:
+            entry = self.template.entry_by_id(self._ids[row_index])
+            if entry is not None:
+                self.select_entry(entry)
 
     def select_entry(self, entry) -> None:
         """Select an entry row and show its details in the form below the list."""
@@ -312,10 +324,7 @@ class CbsEntriesScreen(QWidget):
     def _selected_entry(self):
         if self._selected_id is None or self.template is None:
             return None
-        for entry in self.storage.entries_for_template(self.template.id):
-            if entry.id == self._selected_id:
-                return entry
-        return None
+        return self.template.entry_by_id(self._selected_id)
 
     def _require_selection(self):
         entry = self._selected_entry()

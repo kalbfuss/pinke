@@ -14,7 +14,7 @@ from pinke.app import (
 from pinke.dialogs import PreferencesDialog
 from pinke.i18n import LANGUAGE_SETTING_KEY
 from pinke.project_detail import ProjectDetailScreen
-from pinke.ui_helpers import COLUMNS_BUTTON_STRIP
+from pinke.ui_columns import COLUMNS_BUTTON_STRIP
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
     menu_action,

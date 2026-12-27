@@ -26,7 +26,15 @@ from sqlalchemy_history import make_versioned
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
 from pinke.i18n import tr, trf
-from pinke.models import Currency, Folder, LineItem, Project, PREFIX, SUFFIX
+from pinke.models import (
+    Currency,
+    Folder,
+    LineItem,
+    Project,
+    PREFIX,
+    SUFFIX,
+    manual_order_key,
+)
 from pinke.models import project_total as compute_total
 from pinke.validation import (
     ValidationError,
@@ -171,6 +179,26 @@ class CbsEntryRow(Base):
     parent_id = Column(Integer, ForeignKey("cbs_entries.id"), nullable=True)
     position = Column(Integer, nullable=True)
     template = relationship("CbsTemplateRow", back_populates="entries")
+
+
+DATA_ROW_CLASSES = (
+    ProjectRow,
+    LineItemRow,
+    CbsTemplateRow,
+    CbsEntryRow,
+    FolderRow,
+    CurrencyRow,
+)
+"""All versioned data row classes, in snapshot order (read order is irrelevant)."""
+
+DELETE_ORDER = (LineItemRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+"""Restore deletion order: children before parents so foreign keys hold."""
+
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, LineItemRow)
+"""Restore insertion order: parents before children so foreign keys hold."""
+
+UPDATE_ORDER = (CurrencyRow, ProjectRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+"""Restore update order (all data classes; kept explicit for symmetry)."""
 
 
 class Storage:
@@ -358,9 +386,7 @@ class Storage:
             for group in groups.values():
                 if all(row.position is not None for row in group):
                     continue
-                group.sort(
-                    key=lambda row: (row.position is None, row.position, row.name, row.id)
-                )
+                group.sort(key=manual_order_key)
                 for position, row in enumerate(group):
                     if row.position != position:
                         row.position = position
@@ -374,9 +400,7 @@ class Storage:
             select(row_cls).where(parent_column == parent_id)
         ).scalars()
         siblings = [row for row in rows if row.id != exclude_id]
-        return sorted(
-            siblings, key=lambda row: (row.position is None, row.position, row.name, row.id)
-        )
+        return sorted(siblings, key=manual_order_key)
 
     def _renumber_group(self, row_cls, parent_column, parent_id) -> None:
         """Assign dense positions 0..n-1 in manual order within a group."""
@@ -430,6 +454,19 @@ class Storage:
     def _require_open(self) -> None:
         if self._closed:
             raise ResourceClosedError("storage is closed")
+
+    def _commit_unique(self, message: str, **fields: object) -> None:
+        """Commit, mapping a uniqueness IntegrityError to a ValidationError.
+
+        ``message`` is the English source pattern of the error text,
+        formatted with ``fields`` via ``trf`` — used for the unique
+        template-name and unique-entry-code constraints.
+        """
+        try:
+            self._session.commit()
+        except IntegrityError:
+            self._session.rollback()
+            raise ValidationError(trf(message, **fields)) from None
 
     # -- projects ------------------------------------------------------
 
@@ -586,9 +623,7 @@ class Storage:
         )
         # append the moved projects at the end of the parent group, keeping
         # their relative manual order
-        projects.sort(
-            key=lambda p: (p.position is None, p.position, p.name, p.id)
-        )
+        projects.sort(key=manual_order_key)
         next_position = self._append_position(ProjectRow, ProjectRow.folder_id, parent_id)
         for project in projects:
             project.folder_id = parent_id
@@ -891,13 +926,7 @@ class Storage:
         name = require_template_name(name)
         row = CbsTemplateRow(name=name, is_builtin=False)
         self._session.add(row)
-        try:
-            self._session.commit()
-        except IntegrityError:
-            self._session.rollback()
-            raise ValidationError(
-                trf("template name {name!r} already exists", name=name)
-            ) from None
+        self._commit_unique("template name {name!r} already exists", name=name)
         return self._to_template(row)
 
     def list_templates(self) -> list[CbsTemplate]:
@@ -921,13 +950,7 @@ class Storage:
             return None
         name = require_template_name(name)
         row.name = name
-        try:
-            self._session.commit()
-        except IntegrityError:
-            self._session.rollback()
-            raise ValidationError(
-                trf("template name {name!r} already exists", name=name)
-            ) from None
+        self._commit_unique("template name {name!r} already exists", name=name)
         return self._to_template(row)
 
     def delete_template(self, template_id: int) -> None:
@@ -963,13 +986,7 @@ class Storage:
             position=self._next_position(template_id),
         )
         self._session.add(row)
-        try:
-            self._session.commit()
-        except IntegrityError:
-            self._session.rollback()
-            raise ValidationError(
-                trf("code {code!r} already exists in this template", code=code)
-            ) from None
+        self._commit_unique("code {code!r} already exists in this template", code=code)
         return self._to_entry(row)
 
     def update_entry(
@@ -988,13 +1005,7 @@ class Storage:
         row.code = code
         row.description = (description or "").strip()
         row.parent_id = parent_id
-        try:
-            self._session.commit()
-        except IntegrityError:
-            self._session.rollback()
-            raise ValidationError(
-                trf("code {code!r} already exists in this template", code=code)
-            ) from None
+        self._commit_unique("code {code!r} already exists in this template", code=code)
         return self._to_entry(row)
 
     def delete_entry(self, entry_id: int) -> None:
@@ -1140,14 +1151,7 @@ class Storage:
         """
         self._require_open()
         state: DatabaseState = {}
-        for row_cls in (
-            ProjectRow,
-            LineItemRow,
-            CbsTemplateRow,
-            CbsEntryRow,
-            FolderRow,
-            CurrencyRow,
-        ):
+        for row_cls in DATA_ROW_CLASSES:
             table = row_cls.__table__
             columns = [column.name for column in table.columns]
             rows = self._session.execute(select(table)).mappings()
@@ -1166,41 +1170,20 @@ class Storage:
         """
         self._require_open()
         current = self.snapshot()
-        for row_cls in (
-            LineItemRow,
-            CbsEntryRow,
-            ProjectRow,
-            FolderRow,
-            CbsTemplateRow,
-            CurrencyRow,
-        ):
+        for row_cls in DELETE_ORDER:
             name = row_cls.__table__.name
             for row_id in set(current[name]) - set(state[name]):
                 row = self._session.get(row_cls, row_id)
                 if row is not None:
                     self._session.delete(row)
             self._session.flush()
-        for row_cls in (
-            CbsTemplateRow,
-            CbsEntryRow,
-            FolderRow,
-            CurrencyRow,
-            ProjectRow,
-            LineItemRow,
-        ):
+        for row_cls in INSERT_ORDER:
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id not in current[name]:
                     self._session.add(row_cls(**values))
             self._session.flush()
-        for row_cls in (
-            CurrencyRow,
-            ProjectRow,
-            LineItemRow,
-            FolderRow,
-            CbsTemplateRow,
-            CbsEntryRow,
-        ):
+        for row_cls in UPDATE_ORDER:
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id in current[name] and current[name][row_id] != values:

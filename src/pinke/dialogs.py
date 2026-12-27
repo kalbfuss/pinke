@@ -13,20 +13,16 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QTabWidget,
-    QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -36,19 +32,14 @@ from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
 from pinke.models import Currency, PREFIX, SUFFIX
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
+from pinke.ui_helpers import confirm_yes_no, make_line_edit
+from pinke.ui_tables import make_table
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
 from pinke.validation import (
     ValidationError,
     require_currency_code,
     require_symbol_position,
 )
-
-
-def _make_line_edit(hint: str) -> QLineEdit:
-    """Single-line text input with a placeholder."""
-    field = QLineEdit()
-    field.setPlaceholderText(hint)
-    return field
 
 
 class ColumnsDialog(QDialog):
@@ -189,8 +180,8 @@ class CurrencyDialog(QDialog):
             tr("Edit currency") if currency is not None else tr("Add currency")
         )
 
-        self.code_input = _make_line_edit(tr("Code"))
-        self.symbol_input = _make_line_edit(tr("Symbol"))
+        self.code_input = make_line_edit(tr("Code"))
+        self.symbol_input = make_line_edit(tr("Symbol"))
         self.position_combo = QComboBox()
         self.position_combo.addItem(tr("Before the amount"), userData=PREFIX)
         self.position_combo.addItem(tr("After the amount"), userData=SUFFIX)
@@ -262,14 +253,7 @@ class CurrenciesTab(QWidget):
         self.storage = storage
         self._currencies: list[Currency] = []
 
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(
-            [tr("Code"), tr("Symbol"), tr("Symbol position")]
-        )
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.verticalHeader().setVisible(False)
+        self.table = make_table(["Code", "Symbol", "Symbol position"], sortable=False)
 
         self.add_button = QPushButton(tr("Add currency"))
         self.edit_button = QPushButton(tr("Edit currency"))
@@ -332,13 +316,11 @@ class CurrenciesTab(QWidget):
         if currency is None:
             self.error_label.setText(tr("select a currency first"))
             return
-        answer = QMessageBox.question(
+        if not confirm_yes_no(
             self,
             tr("Delete currency"),
             trf('Delete currency "{code}"?', code=currency.code),
-            QMessageBox.Yes | QMessageBox.Cancel,
-        )
-        if answer != QMessageBox.Yes:
+        ):
             return
         try:
             self.storage.delete_currency(currency.code)

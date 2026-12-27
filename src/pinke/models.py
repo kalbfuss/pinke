@@ -90,6 +90,18 @@ def project_total(items: list[LineItem]) -> float:
     return sum(line_total(item) for item in items)
 
 
+def manual_order_key(obj) -> tuple:
+    """Sort key for the manual order of a project or folder within its group.
+
+    Works for the domain models and the storage rows alike (both carry
+    ``position``, ``name``, ``id``). Entries with an explicit ``position``
+    sort before entries without one (None sorts last), then by position,
+    name, and id.
+    """
+    position = obj.position
+    return (position is None, position, obj.name, obj.id)
+
+
 def format_amount(value: float, currency: Currency | None = None) -> str:
     """Format a money amount with two decimals in the active UI language.
 

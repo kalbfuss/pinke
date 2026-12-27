@@ -1,0 +1,357 @@
+"""Tree view building blocks for pinke: the configured tree base, the
+overview and line-item trees (with drag'n'drop), tree sorting, cell
+rendering, and collapse tracking.
+
+Split out of ``ui_helpers`` (change ``ui-code-reuse``); the table building
+blocks live in ``ui_tables``, the column machinery in ``ui_columns``, the
+generic widgets in ``ui_helpers``.
+"""
+from __future__ import annotations
+from collections.abc import Callable
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QStyle,
+    QTreeWidget,
+    QTreeWidgetItem,
+)
+from pinke.models import Currency, format_amount
+from pinke.ui_tables import SortController, _set_header_labels, _sort_key, column_alignment
+
+def kind_icon(kind: str) -> QIcon:
+    """The standard icon for an overview entry kind ("folder" or "project").
+
+    Native style icons keep the platform look and feel on every OS, adapt to
+    light and dark themes automatically, and need no bundled assets. Requires
+    a running QApplication (for ``QApplication.style()``), which always
+    exists when the UI builds the overview tree.
+    """
+    style = QApplication.style()
+    if kind == "folder":
+        return style.standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+    return style.standardIcon(QStyle.StandardPixmap.SP_FileIcon)
+
+
+def set_tree_cells(
+    tree: QTreeWidget, item: QTreeWidgetItem, cells: tuple, currency: Currency | None = None
+) -> None:
+    """Set one tree row's cells, aligned per column type.
+
+    Float cells are money amounts rendered with ``format_amount`` (with the
+    given currency when provided); all other values are shown as their
+    string form — the same rendering as ``set_table_rows`` for table cells.
+    """
+    for column, value in enumerate(cells):
+        text = format_amount(value, currency) if isinstance(value, float) else str(value)
+        item.setText(column, text)
+        item.setTextAlignment(column, column_alignment(tree, column))
+
+
+def visible_row_keys(tree: QTreeWidget) -> list:
+    """The UserRole data of all visible rows in display order.
+
+    Walks the tree top-down, descending only into expanded items, so the
+    result matches what the user currently sees.
+    """
+    keys: list = []
+
+    def walk(item: QTreeWidgetItem) -> None:
+        keys.append(item.data(0, Qt.ItemDataRole.UserRole))
+        if item.isExpanded():
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+    for index in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(index))
+    return keys
+
+
+class ConfiguredTree(QTreeWidget):
+    """Tree with the standard column setup shared by the app's trees.
+
+    English header keys kept as ``header_keys`` (so ``retranslate_tree``
+    can re-apply the active language), numeric columns right-aligned,
+    single whole-row selection, no edit triggers, uniform row heights,
+    native disclosure triangles, and no stretch-last-section
+    (``ColumnWidths`` manages the last column itself, same layout as the
+    tables).
+    """
+
+    def __init__(self, headers: list[str], numeric_columns: tuple[int, ...] = ()) -> None:
+        super().__init__()
+        self.numeric_columns = frozenset(numeric_columns)
+        _set_header_labels(
+            self,
+            headers,
+            self.setHeaderLabels,
+            lambda column, alignment: self.headerItem().setTextAlignment(
+                column, alignment
+            ),
+        )
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setUniformRowHeights(True)
+        # QTreeView stretches the last section by default; ColumnWidths
+        # manages the last column itself (same layout as the tables).
+        self.header().setStretchLastSection(False)
+
+
+class OverviewTree(ConfiguredTree):
+    """Overview tree with manual drag'n'drop ordering via the screen.
+
+    Column setup and selection behavior come from ``ConfiguredTree``.
+    Drag start
+    records the dragged ``(kind, id)``; ``dragMoveEvent`` asks the screen's
+    ``drop_target`` whether the current target is valid (invalid targets
+    show a forbidden cursor and no indicator); ``dropEvent`` delegates to
+    the screen's ``handle_drop`` and accepts the event without calling
+    super, because the screen rebuilds the tree from storage.
+
+    The drag only ever reports ``CopyAction``, never ``MoveAction``: after
+    a drop that ``QAbstractItemView.startDrag`` sees completed with
+    ``MoveAction`` on the view itself, Qt removes the dragged rows from
+    the view (``clearOrRemove``) — which would delete the just-rebuilt,
+    freshly selected row and make the moved entry disappear from the
+    tree until the next restart. All move semantics live in the screen
+    (storage plus rebuild), so the view-level drag is a pure gesture.
+
+    The drop indicator position is computed here (``_indicator_position``)
+    and painted here (``paintEvent``): Qt only recomputes its own
+    indicator inside the base ``dragMoveEvent``, which this subclass
+    replaces, so relying on ``dropIndicatorPosition()`` would freeze it
+    at its initial value and misread edge drops (above/below a row)
+    as drops onto the row.
+    """
+
+    def __init__(self, screen, headers: list[str], numeric_columns: tuple[int, ...] = ()):
+        super().__init__(headers, numeric_columns)
+        self.screen = screen
+        self._dragged: tuple[str, int] | None = None
+        self._drop_indicator: tuple[object, object] = (None, None)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setDefaultDropAction(Qt.DropAction.CopyAction)
+
+    def startDrag(self, supportedActions) -> None:
+        """Record the dragged entry, then let Qt run the drag.
+
+        The supported actions are restricted to ``CopyAction`` so the drag
+        can never complete as a move (see the class docstring).
+        """
+        item = self.currentItem()
+        self._dragged = (
+            item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        )
+        super().startDrag(Qt.DropAction.CopyAction)
+
+    def _indicator_position(self, pos) -> QAbstractItemView.DropIndicatorPosition:
+        """The drop indicator position at a viewport position.
+
+        The top and bottom edge zones of a row (a quarter of its height)
+        mean above/below that row, the middle means onto the item, and
+        empty space means the viewport. Computed here because Qt never
+        updates ``dropIndicatorPosition()`` while this subclass replaces
+        the base ``dragMoveEvent`` (see the class docstring).
+        """
+        item = self.itemAt(pos)
+        if item is None:
+            return QAbstractItemView.DropIndicatorPosition.OnViewport
+        rect = self.visualItemRect(item)
+        margin = max(2, rect.height() // 4)
+        if pos.y() - rect.top() < margin:
+            return QAbstractItemView.DropIndicatorPosition.AboveItem
+        if rect.bottom() - pos.y() < margin:
+            return QAbstractItemView.DropIndicatorPosition.BelowItem
+        return QAbstractItemView.DropIndicatorPosition.OnItem
+
+    def _show_drop_indicator(self, item, indicator) -> None:
+        """Remember the current drop indicator and repaint if it changed."""
+        state = (item, indicator)
+        if state != self._drop_indicator:
+            self._drop_indicator = state
+            self.viewport().update()
+
+    def dragMoveEvent(self, event) -> None:
+        """Show the drop indicator only over valid targets."""
+        pos = event.position().toPoint()
+        item = self.itemAt(pos)
+        indicator = self._indicator_position(pos)
+        target = self.screen.drop_target(self._dragged, item, indicator)
+        if self._dragged is None or target is None:
+            self._show_drop_indicator(None, None)
+            event.ignore()
+            return
+        self._show_drop_indicator(item, indicator)
+        # never let the drag report a move, not even with Shift held
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+
+    def dragLeaveEvent(self, event) -> None:
+        """Clear the drop indicator when the drag leaves the tree."""
+        self._show_drop_indicator(None, None)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        """Execute the drop via the screen; the tree is rebuilt from storage."""
+        if self._dragged is None:
+            event.ignore()
+            return
+        pos = event.position().toPoint()
+        dragged = self._dragged
+        item = self.itemAt(pos)
+        indicator = self._indicator_position(pos)
+        # clear before handle_drop rebuilds the tree and deletes the items
+        self._dragged = None
+        self._drop_indicator = (None, None)
+        self.screen.handle_drop(dragged, item, indicator)
+        # accept as a copy so Qt does not remove the rebuilt row (see class)
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+
+    def paintEvent(self, event) -> None:
+        """Paint the tree and the drop indicator of an ongoing drag."""
+        super().paintEvent(event)
+        item, indicator = self._drop_indicator
+        if item is None or indicator is None:
+            return
+        if indicator == QAbstractItemView.DropIndicatorPosition.OnViewport:
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(self.palette().highlight().color(), 2))
+        rect = self.visualItemRect(item)
+        if indicator == QAbstractItemView.DropIndicatorPosition.OnItem:
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        elif indicator == QAbstractItemView.DropIndicatorPosition.AboveItem:
+            painter.drawLine(rect.topLeft(), rect.topRight())
+        else:  # BelowItem
+            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+
+
+class ItemsTree(ConfiguredTree):
+    """Hierarchical line-item tree of a project's cost estimation.
+
+    Set up via ``ConfiguredTree``. Each row carries its identity as
+    UserRole data on column 0: ``("entry", code)`` for CBS entry nodes and
+    ``("item", item_id)`` for line-item rows, so the screen can tell entry
+    rows from item rows.
+    """
+
+
+def retranslate_tree(tree: QTreeWidget) -> None:
+    """Re-apply the active language to a tree's header labels and alignment."""
+    _set_header_labels(
+        tree,
+        tree.header_keys,
+        tree.setHeaderLabels,
+        lambda column, alignment: tree.headerItem().setTextAlignment(column, alignment),
+    )
+
+
+class CollapseTracker:
+    """Tracks which tree nodes the user collapsed, kept across refreshes.
+
+    ``attach`` wires the tree's itemCollapsed/itemExpanded signals: a node
+    whose ``key_getter`` returns a non-None key is added to / removed from
+    the collapsed set, and ``on_change`` runs after each user-driven
+    change (skipped while ``is_syncing`` reports a programmatic rebuild).
+    ``expand_all`` / ``collapse_all`` drive the whole tree.
+    """
+
+    def __init__(self) -> None:
+        self.collapsed: set = set()
+
+    def attach(
+        self,
+        tree: QTreeWidget,
+        key_getter: Callable[[QTreeWidgetItem], object],
+        is_syncing: Callable[[], bool],
+        on_change: Callable[[], None],
+    ) -> None:
+        """Connect the tree's collapse signals to the tracker."""
+
+        def on_collapsed(item: QTreeWidgetItem) -> None:
+            if is_syncing():
+                return
+            key = key_getter(item)
+            if key is not None:
+                self.collapsed.add(key)
+                on_change()
+
+        def on_expanded(item: QTreeWidgetItem) -> None:
+            if is_syncing():
+                return
+            key = key_getter(item)
+            if key is not None:
+                self.collapsed.discard(key)
+                on_change()
+
+        tree.itemCollapsed.connect(on_collapsed)
+        tree.itemExpanded.connect(on_expanded)
+
+    def expand_all(self, tree: QTreeWidget, on_change: Callable[[], None]) -> None:
+        """Expand every node and clear the tracked collapsed set."""
+        self.collapsed.clear()
+        tree.expandAll()
+        on_change()
+
+    def collapse_all(self, tree: QTreeWidget, keys: set, on_change: Callable[[], None]) -> None:
+        """Collapse every node; ``keys`` are all collapsible node keys."""
+        self.collapsed = set(keys)
+        tree.collapseAll()
+        on_change()
+
+
+class TreeSort(SortController):
+    """Clickable column sorting for the overview tree.
+
+    Orders one sibling group in ``ordered``: folders before projects, each
+    group by the active column (folders always by name — their other cells
+    are empty; the default is name ascending).
+    """
+
+    def __init__(self, tree: QTreeWidget, on_change: Callable[[], None]) -> None:
+        super().__init__(on_change)
+        self.tree = tree
+        self._bind_header(tree.header())
+
+    def ordered(self, entries: list[tuple]) -> list[tuple]:
+        """Order one sibling group of ``(kind, name, cells, obj)`` entries.
+
+        Without an active header sort the manual order (``position``)
+        applies; with one, folders sort by name and projects by the column
+        value. Folders always sort before projects.
+        """
+        def key(entry: tuple) -> tuple:
+            kind, name, cells, obj = entry
+            if self.column is None:
+                position = obj.position
+                return (
+                    position is None,
+                    position if position is not None else 0,
+                    str(name),
+                )
+            if kind == "folder":
+                return (str(name),)
+            numeric = self.column in self.tree.numeric_columns
+            return (_sort_key(cells[self.column], numeric),)
+
+        folders = sorted(
+            (entry for entry in entries if entry[0] == "folder"),
+            key=key,
+            reverse=self.descending,
+        )
+        projects = sorted(
+            (entry for entry in entries if entry[0] == "project"),
+            key=key,
+            reverse=self.descending,
+        )
+        return folders + projects
+
+    def apply_indicator(self) -> None:
+        """Update the header's sort indicator from the current sort state."""
+        self._apply_indicator(self.tree.header())

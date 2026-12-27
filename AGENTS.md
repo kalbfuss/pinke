@@ -25,8 +25,14 @@ OpenSpec artifacts in English.
   hierarchical line-item tree (`ProjectDetailScreen`)
 - `src/pinke/cbs_screens.py` — CBS template manager and CBS entries screens
 - `src/pinke/panels.py` — detail panels for projects, folders, line items
-- `src/pinke/ui_helpers.py` — shared UI helpers: table/tree factories,
-  sorting, column widths and configuration, icons, input widgets
+- `src/pinke/ui_tables.py` — table building blocks: table factory, column
+  alignment, row rendering, clickable column sorting
+- `src/pinke/ui_trees.py` — tree building blocks: configured tree base,
+  overview/items trees, tree sorting, cell rendering, collapse tracking
+- `src/pinke/ui_columns.py` — column machinery: column registries, persisted
+  column widths, column visibility/order configuration
+- `src/pinke/ui_helpers.py` — generic UI helpers: icons, input widgets,
+  confirmation dialogs, description field, panel width
 - `src/pinke/i18n.py` — gettext-based internationalization (`tr`, `trf`,
   `bkp_tr`, language resolution, locale-aware amount formatting)
 - `src/pinke/uistyle.py` — shared UI style helpers: typographic roles

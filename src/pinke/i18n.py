@@ -195,3 +195,6 @@ def _declare_variable_msgids() -> None:
     tr("Details")
     tr("Qty")
     tr("Unit price")
+    # storage error patterns passed as variables to Storage._commit_unique
+    tr("template name {name!r} already exists")
+    tr("code {code!r} already exists in this template")

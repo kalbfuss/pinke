@@ -7,7 +7,8 @@ from pinke.app import MainWindow
 from pinke.cbs import INDENT
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
-from pinke.ui_helpers import COLUMNS_BUTTON_STRIP, kind_icon
+from pinke.ui_columns import COLUMNS_BUTTON_STRIP
+from pinke.ui_trees import kind_icon
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,

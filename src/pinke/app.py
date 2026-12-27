@@ -3,7 +3,8 @@
 The window follows MVC: models in ``pinke.models``/``pinke.cbs``, shared rules
 in ``pinke.validation``, controller in ``pinke.storage``, and the view modules
 (``pinke.overview``, ``pinke.project_detail``, ``pinke.cbs_screens``,
-``pinke.panels``, ``pinke.ui_helpers``) hold the Qt views. The main window has
+``pinke.panels``, ``pinke.ui_tables``, ``pinke.ui_trees``, ``pinke.ui_columns``,
+``pinke.ui_helpers``) hold the Qt views. The main window has
 a native menu bar (File/CBS/Help), one icon toolbar rebuilt for the active
 tab, and a tab widget as the central workspace: a permanent project overview
 tab plus one closable tab per open project or CBS template. Toolbar actions

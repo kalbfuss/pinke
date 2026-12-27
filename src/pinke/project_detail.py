@@ -1,7 +1,7 @@
 """Project detail tab: line items as a hierarchical CBS tree plus a panel.
 """
 from __future__ import annotations
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -19,22 +19,35 @@ from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError, parse_number
 from typing import TYPE_CHECKING
 from pinke.panels import LineItemEditorPanel
-from pinke.ui_helpers import (
+from pinke.ui_columns import (
     ColumnConfig,
     DEFAULT_ITEM_COLUMNS,
-    DEFAULT_PANEL_WIDTH,
     ITEM_COLUMNS,
     ITEM_COLUMN_INDEX,
     ITEM_PANEL_WIDTH_SETTING_KEY,
-    ItemsTree,
+)
+from pinke.ui_helpers import (
+    DEFAULT_PANEL_WIDTH,
     PANEL_MINIMUM_WIDTH,
+    PanelWidthController,
     SPLITTER_HANDLE_WIDTH,
-    column_alignment,
+)
+from pinke.ui_trees import (
+    CollapseTracker,
+    ItemsTree,
     retranslate_tree,
+    set_tree_cells,
+    visible_row_keys,
 )
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
+
+
+def _collapse_key(item: QTreeWidgetItem):
+    """The collapse-tracking key of a cost-tree row: an entry's code, else None."""
+    key = item.data(0, Qt.ItemDataRole.UserRole)
+    return key[1] if key[0] == "entry" else None
 
 
 class ProjectDetailScreen(QWidget):
@@ -61,7 +74,7 @@ class ProjectDetailScreen(QWidget):
         self._selected_item_id: int | None = None
         self._row_items: dict[tuple[str, object], QTreeWidgetItem] = {}
         self._rows: list[tuple[str, object]] = []  # visible rows in display order
-        self._collapsed: set[str] = set()  # entry codes the user collapsed
+        self.collapse_tracker = CollapseTracker()  # entry codes the user collapsed
         self._syncing = False  # True while the tree is rebuilt programmatically
 
         self.title_label = QLabel("")
@@ -92,8 +105,9 @@ class ProjectDetailScreen(QWidget):
         self.column_widths = self.column_config.column_widths
         self.items_tree.itemSelectionChanged.connect(self._on_selection)
         self.items_tree.itemClicked.connect(self._on_item_clicked)
-        self.items_tree.itemCollapsed.connect(self._on_item_collapsed)
-        self.items_tree.itemExpanded.connect(self._on_item_expanded)
+        self.collapse_tracker.attach(
+            self.items_tree, _collapse_key, lambda: self._syncing, self._reindex_rows
+        )
         self.error_label = make_error_label()
 
         self.panel = LineItemEditorPanel(self.storage, self)
@@ -115,12 +129,16 @@ class ProjectDetailScreen(QWidget):
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
-        self.splitter.splitterMoved.connect(self._on_panel_width_moved)
-        self._panel_width_timer = QTimer(self)
-        self._panel_width_timer.setSingleShot(True)
-        self._panel_width_timer.timeout.connect(self._apply_pending_panel_width)
-        self.panel.shown.connect(lambda: self._panel_width_timer.start(0))
-        self._pending_panel_width = self._saved_panel_width() or DEFAULT_PANEL_WIDTH
+        self.panel_width = PanelWidthController(
+            self.splitter,
+            self.panel_container,
+            window.settings,
+            ITEM_PANEL_WIDTH_SETTING_KEY,
+            DEFAULT_PANEL_WIDTH,
+            PANEL_MINIMUM_WIDTH,
+            parent=self,
+        )
+        self.panel_width.watch_panel(self.panel)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
@@ -151,7 +169,7 @@ class ProjectDetailScreen(QWidget):
         self.project = project
         self._selected = None
         self._selected_item_id = None
-        self._collapsed.clear()
+        self.collapse_tracker.collapsed.clear()
         self._close_panel()
         self.title_label.setText(project.name)
         template = self.storage.get_template(project.cbs_template_id)
@@ -190,24 +208,14 @@ class ProjectDetailScreen(QWidget):
         self._row_items = {}
         self._rows = []
 
-        def fill_cells(row: QTreeWidgetItem, cells: tuple) -> None:
-            for column, value in enumerate(cells):
-                text = (
-                    format_amount(value, currency)
-                    if isinstance(value, float)
-                    else str(value)
-                )
-                row.setText(column, text)
-                row.setTextAlignment(
-                    column, column_alignment(self.items_tree, column)
-                )
-
         def build(nodes: list[CostNode], parent: QTreeWidgetItem | None) -> None:
             for node in nodes:
                 entry_row = QTreeWidgetItem()
-                fill_cells(
+                set_tree_cells(
+                    self.items_tree,
                     entry_row,
                     (node.code, titles.get(node.code, ""), "", "", "", node.total),
+                    currency,
                 )
                 entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
                 if parent is None:
@@ -218,7 +226,8 @@ class ProjectDetailScreen(QWidget):
                 self._rows.append(("entry", node.code))
                 for line_item, display_code in node.items:
                     item_row = QTreeWidgetItem()
-                    fill_cells(
+                    set_tree_cells(
+                        self.items_tree,
                         item_row,
                         (
                             display_code,
@@ -228,6 +237,7 @@ class ProjectDetailScreen(QWidget):
                             line_item.unit_price,
                             line_total(line_item),
                         ),
+                        currency,
                     )
                     item_row.setData(
                         0, Qt.ItemDataRole.UserRole, ("item", line_item.id)
@@ -240,7 +250,7 @@ class ProjectDetailScreen(QWidget):
                     entry_row.addChild(item_row)
                     self._row_items[("item", line_item.id)] = item_row
                     self._rows.append(("item", line_item.id))
-                entry_row.setExpanded(node.code not in self._collapsed)
+                entry_row.setExpanded(node.code not in self.collapse_tracker.collapsed)
                 build(node.children, entry_row)
 
         build(cost_tree(entries, items), None)
@@ -298,50 +308,21 @@ class ProjectDetailScreen(QWidget):
         if key[0] == "item":
             self._show_panel_for(key[1])
 
-    def _on_item_collapsed(self, item: QTreeWidgetItem) -> None:
-        """Remember a collapsed entry so refreshes keep it collapsed."""
-        if self._syncing:
-            return
-        key = item.data(0, Qt.ItemDataRole.UserRole)
-        if key[0] == "entry":
-            self._collapsed.add(key[1])
-            self._reindex_rows()
-
-    def _on_item_expanded(self, item: QTreeWidgetItem) -> None:
-        """Forget a re-expanded entry so refreshes keep it expanded."""
-        if self._syncing:
-            return
-        key = item.data(0, Qt.ItemDataRole.UserRole)
-        if key[0] == "entry":
-            self._collapsed.discard(key[1])
-            self._reindex_rows()
-
     def _reindex_rows(self) -> None:
         """Rebuild the visible row list in display order from the tree."""
-        self._rows = []
-
-        def walk(item: QTreeWidgetItem) -> None:
-            self._rows.append(item.data(0, Qt.ItemDataRole.UserRole))
-            if item.isExpanded():
-                for index in range(item.childCount()):
-                    walk(item.child(index))
-
-        for index in range(self.items_tree.topLevelItemCount()):
-            walk(self.items_tree.topLevelItem(index))
+        self._rows = visible_row_keys(self.items_tree)
 
     def expand_all(self) -> None:
         """Expand every entry node of the cost tree."""
-        self._collapsed.clear()
-        self.items_tree.expandAll()
-        self._reindex_rows()
+        self.collapse_tracker.expand_all(self.items_tree, self._reindex_rows)
 
     def collapse_all(self) -> None:
         """Collapse every entry node of the cost tree."""
-        self._collapsed = {
-            key[1] for key in self._row_items if key[0] == "entry"
-        }
-        self.items_tree.collapseAll()
-        self._reindex_rows()
+        self.collapse_tracker.collapse_all(
+            self.items_tree,
+            {key[1] for key in self._row_items if key[0] == "entry"},
+            self._reindex_rows,
+        )
 
     def expand_selected(self) -> None:
         """Expand only the selected entry node, if it has children."""
@@ -371,9 +352,9 @@ class ProjectDetailScreen(QWidget):
                     expanded = item_level < level
                     item.setExpanded(expanded)
                     if expanded:
-                        self._collapsed.discard(key[1])
+                        self.collapse_tracker.collapsed.discard(key[1])
                     else:
-                        self._collapsed.add(key[1])
+                        self.collapse_tracker.collapsed.add(key[1])
                 for index in range(item.childCount()):
                     apply(item.child(index), item_level + 1)
 
@@ -518,39 +499,4 @@ class ProjectDetailScreen(QWidget):
     def showEvent(self, event) -> None:
         """Retry the pending panel-width restore when the screen is shown."""
         super().showEvent(event)
-        if self._pending_panel_width is not None:
-            self._panel_width_timer.start(0)
-
-    def _saved_panel_width(self) -> int | None:
-        """The persisted panel width, or None when absent or invalid."""
-        raw = self.window.settings.value(ITEM_PANEL_WIDTH_SETTING_KEY)
-        if raw is None:
-            return None
-        try:
-            width = int(str(raw))
-        except ValueError:
-            return None
-        return width if width >= PANEL_MINIMUM_WIDTH else None
-
-    def _on_panel_width_moved(self, pos: int, index: int) -> None:
-        """Persist the panel width when the user drags its left edge."""
-        width = self.panel_container.width()
-        if width > 0:
-            self.window.settings.setValue(ITEM_PANEL_WIDTH_SETTING_KEY, width)
-
-    def _apply_pending_panel_width(self) -> None:
-        """Apply the saved/default panel width once the layout has settled.
-
-        Runs on a zero timer after the panel's show event: at show time the
-        splitter may still carry stale geometry, and ``setSizes`` only scales
-        proportionally before it has its real size. Does nothing while the
-        panel is hidden; a later show event retries. The splitter itself
-        remembers the width across hide/show cycles, so the pending width
-        clears after the first successful apply.
-        """
-        if self._pending_panel_width is None or not self.panel_container.isVisible():
-            return
-        width = self._pending_panel_width
-        self._pending_panel_width = None
-        total = self.splitter.width() - self.splitter.handleWidth()
-        self.splitter.setSizes([max(0, total - width), width])
+        self.panel_width.retry_on_show()

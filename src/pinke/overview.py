@@ -1,40 +1,53 @@
 """Project overview tab: folders and projects as a tree, panels right.
 """
 from __future__ import annotations
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
-    QMessageBox,
     QSplitter,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 from pinke.i18n import tr, trf
-from pinke.models import Folder, Project, format_amount
+from pinke.models import Folder, Project, manual_order_key
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError
 from typing import TYPE_CHECKING
 from pinke.panels import FolderEditorPanel, ProjectEditorPanel
-from pinke.ui_helpers import (
+from pinke.ui_columns import (
     ColumnConfig,
     DEFAULT_OVERVIEW_COLUMNS,
-    DEFAULT_PANEL_WIDTH,
     OVERVIEW_COLUMNS,
-    OverviewTree,
+    TOTAL_COLUMN_INDEX,
+)
+from pinke.ui_helpers import (
+    DEFAULT_PANEL_WIDTH,
     PANEL_MINIMUM_WIDTH,
     PANEL_WIDTH_SETTING_KEY,
+    PanelWidthController,
     SPLITTER_HANDLE_WIDTH,
-    TOTAL_COLUMN_INDEX,
+    confirm_yes_no,
+)
+from pinke.ui_trees import (
+    CollapseTracker,
+    OverviewTree,
     TreeSort,
-    column_alignment,
     kind_icon,
     retranslate_tree,
+    set_tree_cells,
+    visible_row_keys,
 )
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
+
+
+def _collapse_key(item: QTreeWidgetItem):
+    """The collapse-tracking key of an overview row: a folder's id, else None."""
+    kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+    return row_id if kind == "folder" else None
 
 
 class ProjectListScreen(QWidget):
@@ -54,7 +67,7 @@ class ProjectListScreen(QWidget):
         self._rows: list[tuple[str, int]] = []  # visible (kind, id), display order
         self._items: dict[tuple[str, int], QTreeWidgetItem] = {}
         self._selected: tuple[str, int] | None = None
-        self._collapsed: set[int] = set()  # folder ids the user collapsed
+        self.collapse_tracker = CollapseTracker()  # folder ids the user collapsed
         self._clipboard: tuple[str, int, str] | None = None  # (kind, id, operation)
         self._syncing = False  # True while the tree is rebuilt programmatically
 
@@ -82,8 +95,9 @@ class ProjectListScreen(QWidget):
         self.tree.itemSelectionChanged.connect(self._on_selection)
         self.tree.itemClicked.connect(self._on_item_clicked)
         self.tree.itemDoubleClicked.connect(self._on_double_click)
-        self.tree.itemCollapsed.connect(self._on_item_collapsed)
-        self.tree.itemExpanded.connect(self._on_item_expanded)
+        self.collapse_tracker.attach(
+            self.tree, _collapse_key, lambda: self._syncing, self._reindex_rows
+        )
         self.error_label = make_error_label()
 
         self.panel = ProjectEditorPanel(self.storage, window.settings, self)
@@ -111,13 +125,17 @@ class ProjectListScreen(QWidget):
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
-        self.splitter.splitterMoved.connect(self._on_panel_width_moved)
-        self._panel_width_timer = QTimer(self)
-        self._panel_width_timer.setSingleShot(True)
-        self._panel_width_timer.timeout.connect(self._apply_pending_panel_width)
-        self.panel.shown.connect(lambda: self._panel_width_timer.start(0))
-        self.folder_panel.shown.connect(lambda: self._panel_width_timer.start(0))
-        self._pending_panel_width = self._saved_panel_width() or DEFAULT_PANEL_WIDTH
+        self.panel_width = PanelWidthController(
+            self.splitter,
+            self.panel_container,
+            window.settings,
+            PANEL_WIDTH_SETTING_KEY,
+            DEFAULT_PANEL_WIDTH,
+            PANEL_MINIMUM_WIDTH,
+            parent=self,
+        )
+        self.panel_width.watch_panel(self.panel)
+        self.panel_width.watch_panel(self.folder_panel)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
@@ -172,13 +190,7 @@ class ProjectListScreen(QWidget):
                 currency = None
                 if kind == "project" and obj.currency_code:
                     currency = self.storage.get_currency(obj.currency_code)
-                for column, value in enumerate(cells):
-                    if isinstance(value, float):
-                        text = format_amount(value, currency)
-                    else:
-                        text = str(value)
-                    item.setText(column, text)
-                    item.setTextAlignment(column, column_alignment(self.tree, column))
+                set_tree_cells(self.tree, item, cells, currency)
                 item.setData(0, Qt.ItemDataRole.UserRole, (kind, obj.id))
                 if parent_item is None:
                     self.tree.addTopLevelItem(item)
@@ -187,7 +199,7 @@ class ProjectListScreen(QWidget):
                 self._items[(kind, obj.id)] = item
                 if kind == "folder":
                     build(item, obj.id)
-                    item.setExpanded(obj.id not in self._collapsed)
+                    item.setExpanded(obj.id not in self.collapse_tracker.collapsed)
 
         build(None, None)
         self._syncing = False
@@ -232,48 +244,19 @@ class ProjectListScreen(QWidget):
 
     def _reindex_rows(self) -> None:
         """Rebuild the visible (kind, id) list in display order from the tree."""
-        self._rows = []
-
-        def walk(item: QTreeWidgetItem) -> None:
-            self._rows.append(item.data(0, Qt.ItemDataRole.UserRole))
-            if item.isExpanded():
-                for index in range(item.childCount()):
-                    walk(item.child(index))
-
-        for index in range(self.tree.topLevelItemCount()):
-            walk(self.tree.topLevelItem(index))
-
-    def _on_item_collapsed(self, item: QTreeWidgetItem) -> None:
-        """Remember a collapsed folder so refreshes keep it collapsed."""
-        if self._syncing:
-            return
-        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
-        if kind == "folder":
-            self._collapsed.add(row_id)
-            self._reindex_rows()
-
-    def _on_item_expanded(self, item: QTreeWidgetItem) -> None:
-        """Forget a re-expanded folder so refreshes keep it expanded."""
-        if self._syncing:
-            return
-        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
-        if kind == "folder":
-            self._collapsed.discard(row_id)
-            self._reindex_rows()
+        self._rows = visible_row_keys(self.tree)
 
     def expand_all(self) -> None:
         """Expand every folder in the tree."""
-        self._collapsed.clear()
-        self.tree.expandAll()
-        self._reindex_rows()
+        self.collapse_tracker.expand_all(self.tree, self._reindex_rows)
 
     def collapse_all(self) -> None:
         """Collapse every folder in the tree."""
-        self._collapsed = {
-            row_id for (kind, row_id) in self._items if kind == "folder"
-        }
-        self.tree.collapseAll()
-        self._reindex_rows()
+        self.collapse_tracker.collapse_all(
+            self.tree,
+            {row_id for (kind, row_id) in self._items if kind == "folder"},
+            self._reindex_rows,
+        )
 
     def expand_selected(self) -> None:
         """Expand only the selected folder, if it has children."""
@@ -303,9 +286,9 @@ class ProjectListScreen(QWidget):
                     expanded = item_level < level
                     item.setExpanded(expanded)
                     if expanded:
-                        self._collapsed.discard(row_id)
+                        self.collapse_tracker.collapsed.discard(row_id)
                     else:
-                        self._collapsed.add(row_id)
+                        self.collapse_tracker.collapsed.add(row_id)
                 for index in range(item.childCount()):
                     apply(item.child(index), item_level + 1)
 
@@ -335,42 +318,7 @@ class ProjectListScreen(QWidget):
     def showEvent(self, event) -> None:
         """Retry the pending panel-width restore when the screen is shown."""
         super().showEvent(event)
-        if self._pending_panel_width is not None:
-            self._panel_width_timer.start(0)
-
-    def _saved_panel_width(self) -> int | None:
-        """The persisted panel width, or None when absent or invalid."""
-        raw = self.window.settings.value(PANEL_WIDTH_SETTING_KEY)
-        if raw is None:
-            return None
-        try:
-            width = int(str(raw))
-        except ValueError:
-            return None
-        return width if width >= PANEL_MINIMUM_WIDTH else None
-
-    def _on_panel_width_moved(self, pos: int, index: int) -> None:
-        """Persist the panel width when the user drags its left edge."""
-        width = self.panel_container.width()
-        if width > 0:
-            self.window.settings.setValue(PANEL_WIDTH_SETTING_KEY, width)
-
-    def _apply_pending_panel_width(self) -> None:
-        """Apply the saved/default panel width once the layout has settled.
-
-        Runs on a zero timer after a panel's show event: at show time the
-        splitter may still carry stale geometry, and ``setSizes`` only scales
-        proportionally before it has its real size. Does nothing while no
-        panel is visible; a later show event retries. The splitter itself
-        remembers the width across hide/show cycles, so the pending width
-        clears after the first successful apply.
-        """
-        if self._pending_panel_width is None or not self.panel_container.isVisible():
-            return
-        width = self._pending_panel_width
-        self._pending_panel_width = None
-        total = self.splitter.width() - self.splitter.handleWidth()
-        self.splitter.setSizes([max(0, total - width), width])
+        self.panel_width.retry_on_show()
 
     def _on_selection(self) -> None:
         if self._syncing:
@@ -511,7 +459,7 @@ class ProjectListScreen(QWidget):
         self.panel.set_error("")
         self.error_label.setText("")
         if folder_id is not None and (self.panel.creating or moved):
-            self._collapsed.discard(folder_id)  # reveal the saved project
+            self.collapse_tracker.collapsed.discard(folder_id)  # reveal the saved project
         self.refresh()
         self._select_entry("project", project.id)
 
@@ -536,7 +484,7 @@ class ProjectListScreen(QWidget):
         self.folder_panel.set_error("")
         self.error_label.setText("")
         if self.folder_panel.creating and self.folder_panel.parent_id is not None:
-            self._collapsed.discard(self.folder_panel.parent_id)
+            self.collapse_tracker.collapsed.discard(self.folder_panel.parent_id)
         self.refresh()
         self._select_entry("folder", folder.id)
 
@@ -558,13 +506,11 @@ class ProjectListScreen(QWidget):
 
     def _confirm_delete(self, project: Project) -> bool:
         """Delete the project after confirmation; return True when deleted."""
-        answer = QMessageBox.question(
+        if not confirm_yes_no(
             self,
             tr("Delete project"),
             trf('Delete "{name}" and all its line items?', name=project.name),
-            QMessageBox.Yes | QMessageBox.Cancel,
-        )
-        if answer != QMessageBox.Yes:
+        ):
             return False
         self.storage.delete_project(project.id)
         self.window.close_project_tab(project.id)
@@ -579,7 +525,7 @@ class ProjectListScreen(QWidget):
         Subfolders are removed recursively; the contained projects move to
         the deleted folder's parent instead of being deleted.
         """
-        answer = QMessageBox.question(
+        if not confirm_yes_no(
             self,
             tr("Delete folder"),
             trf(
@@ -587,9 +533,7 @@ class ProjectListScreen(QWidget):
                 "The projects inside move to the parent folder.",
                 name=folder.name,
             ),
-            QMessageBox.Yes | QMessageBox.Cancel,
-        )
-        if answer != QMessageBox.Yes:
+        ):
             return False
         self.storage.delete_folder(folder.id)
         self._selected = None
@@ -667,7 +611,7 @@ class ProjectListScreen(QWidget):
         if operation == "cut":
             self._clipboard = None
         if target is not None:
-            self._collapsed.discard(target)  # reveal the pasted element
+            self.collapse_tracker.collapsed.discard(target)  # reveal the pasted element
         self.error_label.setText("")
         self.refresh()
         self._select_entry(kind, moved.id)
@@ -705,9 +649,7 @@ class ProjectListScreen(QWidget):
         else:
             rows = [p for p in self.storage.list_projects() if p.folder_id == parent_id]
         rows = [row for row in rows if row.id != exclude_id]
-        return sorted(
-            rows, key=lambda row: (row.position is None, row.position, row.name, row.id)
-        )
+        return sorted(rows, key=manual_order_key)
 
     def _is_self_or_descendant(self, folder_id: int, candidate_id: int) -> bool:
         """Whether candidate_id is folder_id itself or one of its descendants."""
@@ -789,6 +731,6 @@ class ProjectListScreen(QWidget):
         self.sort.clear()  # show the manual order
         self.error_label.setText("")
         if parent_id is not None:
-            self._collapsed.discard(parent_id)  # reveal the moved item
+            self.collapse_tracker.collapsed.discard(parent_id)  # reveal the moved item
         self.refresh()
         self._select_entry(kind, row_id)
