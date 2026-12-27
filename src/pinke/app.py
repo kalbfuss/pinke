@@ -7,8 +7,7 @@ in ``pinke.validation``, controller in ``pinke.storage``, and the view modules
 ``pinke.ui_helpers``) hold the Qt views. The main window has
 a native menu bar (File/CBS/Help), one icon toolbar rebuilt for the active
 tab, and a tab widget as the central workspace: a permanent project overview
-tab plus one closable tab per open project, CBS template, or project
-exchange-rate table. Toolbar actions
+tab plus one closable tab per open project or CBS template. Toolbar actions
 act on the selected row. The modal dialogs (currencies, columns, preferences)
 live in ``pinke.dialogs``.
 
@@ -31,8 +30,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
-from pinke.dialogs import PreferencesDialog
-from pinke.exchange_rates import ExchangeRatesScreen
+from pinke.dialogs import ExchangeRatesDialog, PreferencesDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
     SYSTEM,
@@ -147,7 +145,6 @@ class MainWindow(QMainWindow):
         self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
         self._project_tabs: dict[int, QWidget] = {}
         self._template_tabs: dict[int, QWidget] = {}
-        self._rate_tabs: dict[int, QWidget] = {}
 
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
@@ -219,7 +216,6 @@ class MainWindow(QMainWindow):
             self.cbs_overview,
             *self._project_tabs.values(),
             *self._template_tabs.values(),
-            *self._rate_tabs.values(),
         ):
             screen.refresh()
         self._update_undo_actions()
@@ -236,10 +232,6 @@ class MainWindow(QMainWindow):
             if self.storage.get_template(tid) is None
         ]:
             self.close_template_tab(template_id)
-        for project_id in [
-            pid for pid in self._rate_tabs if self.storage.get_project(pid) is None
-        ]:
-            self.close_rates_tab(project_id)
 
     def _build_menus(self) -> None:
         """Native menu bar: File (New project, Preferences, Quit), CBS, Help.
@@ -342,7 +334,6 @@ class MainWindow(QMainWindow):
             self.cbs_overview,
             *self._project_tabs.values(),
             *self._template_tabs.values(),
-            *self._rate_tabs.values(),
         ):
             screen.retranslate()
 
@@ -403,31 +394,24 @@ class MainWindow(QMainWindow):
         if screen is not None:
             self._remove_tab_widget(screen)
 
-    def open_rates_tab(self, project: Project | None) -> None:
-        """Open the project's exchange-rate table in its own tab, or focus it."""
+    def open_rates_dialog(self, screen: ProjectDetailScreen) -> None:
+        """Open the project's exchange-rate table in a modal dialog.
+
+        Rate changes refresh every open project view immediately (via the
+        dialog's ``rates_changed`` signal) and again after the dialog closes.
+        """
+        project = screen.project
         if project is None or project.id is None:
             return
-        existing = self._rate_tabs.get(project.id)
-        if existing is not None:
-            existing.refresh()
-            self.tabs.setCurrentWidget(existing)
-            return
-        screen = ExchangeRatesScreen(self)
-        screen.title_changed.connect(
-            lambda text, s=screen: self._set_tab_text(
-                s, trf("{name} — exchange rates", name=text)
-            )
-        )
-        screen.open_project(project)
-        self._rate_tabs[project.id] = screen
-        self.tabs.addTab(screen, trf("{name} — exchange rates", name=project.name))
-        self.tabs.setCurrentWidget(screen)
+        dialog = ExchangeRatesDialog(self.storage, self, project)
+        dialog.rates_changed.connect(self.refresh_project_tabs)
+        dialog.exec()
+        self.refresh_project_tabs()
 
-    def close_rates_tab(self, project_id: int) -> None:
-        """Close a project's exchange-rate tab, e.g. when the project is deleted."""
-        screen = self._rate_tabs.pop(project_id, None)
-        if screen is not None:
-            self._remove_tab_widget(screen)
+    def refresh_project_tabs(self) -> None:
+        """Refresh all open project detail screens (e.g. after rate changes)."""
+        for project_screen in self._project_tabs.values():
+            project_screen.refresh()
 
     def open_template(self, template) -> None:
         """Open the template's entry editor tab, focusing it when already open."""
@@ -455,7 +439,7 @@ class MainWindow(QMainWindow):
         widget = self.tabs.widget(index)
         if widget is None or widget is self.overview:
             return
-        for registry in (self._project_tabs, self._template_tabs, self._rate_tabs):
+        for registry in (self._project_tabs, self._template_tabs):
             for key, screen in list(registry.items()):
                 if screen is widget:
                     del registry[key]
@@ -559,7 +543,7 @@ class MainWindow(QMainWindow):
                 (
                     tr("Exchange rates"),
                     make_glyph_icon(CURRENCY_GLYPH),
-                    lambda w=widget: self.open_rates_tab(w.project),
+                    lambda w=widget: self.open_rates_dialog(w),
                 ),
             ]
         if widget is self.cbs_overview:

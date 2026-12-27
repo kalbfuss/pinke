@@ -59,9 +59,9 @@ ITEM_COLUMNS: list[tuple[str, str, bool]] = [
     ("details", "Details", False),
     ("qty", "Qty", False),
     ("price", "Unit price", False),
-    ("total", "Total", False),
+    ("total", "Total in local currency", False),
     ("currency", "Currency", False),
-    ("total_default", "Total in default currency", False),
+    ("total_default", "Total", False),
 ]
 """Line-item table columns as (key, header msgid, locked) in display order.
 
@@ -70,20 +70,21 @@ header state. The locked CBS-code column is always visible and first (the
 analog of the overview's Name). ``description`` is the CBS entry's title
 from the project's template; ``details`` is the line item's own text.
 ``currency`` is the line item's currency code; ``total`` is the line total
-in the item's own currency, ``total_default`` the converted total in the
-project's primary currency (the only column entry rows aggregate).
+in the item's own currency ("Total in local currency"), ``total_default``
+the converted total in the project's primary currency, shown as "Total"
+(the only column entry rows aggregate).
 """
 
 DEFAULT_ITEM_COLUMNS = (
     "code",
     "description",
     "details",
-    "qty",
-    "price",
-    "total",
     "currency",
     "total_default",
 )
+"""Column keys visible when no configuration is stored: only "Total" (the
+project-currency total) of the numeric columns; Qty, Unit price, and
+"Total in local currency" are hidden by default."""
 """Column keys visible when no configuration is stored."""
 
 ITEM_COLUMN_INDEX = {

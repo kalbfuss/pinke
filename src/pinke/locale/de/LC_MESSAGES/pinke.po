@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 16:56+0000\n"
+"POT-Creation-Date: 2026-12-27 17:20+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -18,158 +18,153 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: src/pinke/app.py:159 src/pinke/app.py:329
+#: src/pinke/app.py:156 src/pinke/app.py:321
 msgid "Actions"
 msgstr "Aktionen"
 
-#: src/pinke/app.py:163 src/pinke/app.py:325 src/pinke/overview.py:150
+#: src/pinke/app.py:160 src/pinke/app.py:317 src/pinke/overview.py:150
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:311 src/pinke/dialogs.py:365
+#: src/pinke/app.py:303 src/pinke/dialogs.py:368
 msgid "Language"
 msgstr "Sprache"
 
-#: src/pinke/app.py:315
+#: src/pinke/app.py:307
 msgid "File"
 msgstr "Datei"
 
-#: src/pinke/app.py:316
+#: src/pinke/app.py:308
 msgid "New project"
 msgstr "Neues Projekt"
 
-#: src/pinke/app.py:317
+#: src/pinke/app.py:309
 msgid "Preferences…"
 msgstr "Einstellungen…"
 
-#: src/pinke/app.py:318
+#: src/pinke/app.py:310
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/pinke/app.py:319
+#: src/pinke/app.py:311
 msgid "CBS"
 msgstr "CBS"
 
-#: src/pinke/app.py:320 src/pinke/app.py:328 src/pinke/app.py:381 src/pinke/app.py:542
+#: src/pinke/app.py:312 src/pinke/app.py:320 src/pinke/app.py:372 src/pinke/app.py:526
 #: src/pinke/cbs_screens.py:111
 msgid "CBS templates"
 msgstr "CBS-Vorlagen"
 
-#: src/pinke/app.py:321
+#: src/pinke/app.py:313
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/pinke/app.py:322
+#: src/pinke/app.py:314
 msgid "About"
 msgstr "Über"
 
-#: src/pinke/app.py:330 src/pinke/app.py:331
+#: src/pinke/app.py:322 src/pinke/app.py:323
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: src/pinke/app.py:332 src/pinke/app.py:333
+#: src/pinke/app.py:324 src/pinke/app.py:325
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: src/pinke/app.py:369
+#: src/pinke/app.py:360
 msgid "About pinke"
 msgstr "Über pinke"
 
-#: src/pinke/app.py:370
+#: src/pinke/app.py:361
 msgid "Project cost estimation software"
 msgstr "Software zur Projektkostenschätzung"
 
-#: src/pinke/app.py:418 src/pinke/app.py:423
-#, python-brace-format
-msgid "{name} — exchange rates"
-msgstr "{name} — Wechselkurse"
-
-#: src/pinke/app.py:520
+#: src/pinke/app.py:504
 msgid "Add project"
 msgstr "Projekt hinzufügen"
 
-#: src/pinke/app.py:521
+#: src/pinke/app.py:505
 msgid "New folder"
 msgstr "Neuer Ordner"
 
-#: src/pinke/app.py:522 src/pinke/app.py:547 src/pinke/app.py:570 src/pinke/app.py:580
+#: src/pinke/app.py:506 src/pinke/app.py:531 src/pinke/app.py:554 src/pinke/app.py:564
 #: src/pinke/panels.py:209 src/pinke/panels.py:384 src/pinke/panels.py:478
 msgid "Delete"
 msgstr "Löschen"
 
-#: src/pinke/app.py:523
+#: src/pinke/app.py:507
 msgid "Copy"
 msgstr "Kopieren"
 
-#: src/pinke/app.py:524
+#: src/pinke/app.py:508
 msgid "Cut"
 msgstr "Ausschneiden"
 
-#: src/pinke/app.py:525
+#: src/pinke/app.py:509
 msgid "Paste"
 msgstr "Einfügen"
 
-#: src/pinke/app.py:527
+#: src/pinke/app.py:511
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/pinke/app.py:531 src/pinke/app.py:548
+#: src/pinke/app.py:515 src/pinke/app.py:532
 msgid "Expand all"
 msgstr "Alle aufklappen"
 
-#: src/pinke/app.py:533 src/pinke/app.py:550
+#: src/pinke/app.py:517 src/pinke/app.py:534
 msgid "Collapse all"
 msgstr "Alle zuklappen"
 
-#: src/pinke/app.py:538 src/pinke/app.py:555
+#: src/pinke/app.py:522 src/pinke/app.py:539
 msgid "Expand to level…"
 msgstr "Bis Ebene aufklappen…"
 
-#: src/pinke/app.py:546
+#: src/pinke/app.py:530
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:560
+#: src/pinke/app.py:544 src/pinke/dialogs.py:441
 msgid "Exchange rates"
 msgstr "Wechselkurse"
 
-#: src/pinke/app.py:567
+#: src/pinke/app.py:551
 msgid "New"
 msgstr "Neu"
 
-#: src/pinke/app.py:568
+#: src/pinke/app.py:552
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: src/pinke/app.py:569
+#: src/pinke/app.py:553
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/pinke/app.py:574
+#: src/pinke/app.py:558
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: src/pinke/app.py:575 src/pinke/panels.py:208 src/pinke/panels.py:383 src/pinke/panels.py:477
+#: src/pinke/app.py:559 src/pinke/panels.py:208 src/pinke/panels.py:383 src/pinke/panels.py:477
 msgid "Save"
 msgstr "Speichern"
 
-#: src/pinke/app.py:576 src/pinke/dialogs.py:91
+#: src/pinke/app.py:560 src/pinke/dialogs.py:94
 msgid "Up"
 msgstr "Nach oben"
 
-#: src/pinke/app.py:577 src/pinke/dialogs.py:92
+#: src/pinke/app.py:561 src/pinke/dialogs.py:95
 msgid "Down"
 msgstr "Nach unten"
 
-#: src/pinke/app.py:578
+#: src/pinke/app.py:562
 msgid "In"
 msgstr "Einrücken"
 
-#: src/pinke/app.py:579
+#: src/pinke/app.py:563
 msgid "Out"
 msgstr "Ausrücken"
 
-#: src/pinke/app.py:596
+#: src/pinke/app.py:580
 #, python-brace-format
 msgid "Level {level}"
 msgstr "Ebene {level}"
@@ -195,7 +190,7 @@ msgstr "Benutzer"
 msgid "select a template first"
 msgstr "Zuerst eine Vorlage auswählen"
 
-#: src/pinke/cbs_screens.py:266 src/pinke/dialogs.py:183 src/pinke/dialogs.py:195
+#: src/pinke/cbs_screens.py:266 src/pinke/dialogs.py:186 src/pinke/dialogs.py:198
 msgid "Code"
 msgstr "Code"
 
@@ -207,64 +202,64 @@ msgstr "Beschreibung"
 msgid "select an entry first"
 msgstr "Zuerst einen Eintrag auswählen"
 
-#: src/pinke/dialogs.py:66
+#: src/pinke/dialogs.py:69
 msgid "Columns"
 msgstr "Spalten"
 
-#: src/pinke/dialogs.py:155 src/pinke/dialogs.py:186
+#: src/pinke/dialogs.py:158 src/pinke/dialogs.py:189
 msgid "Before the amount"
 msgstr "Vor dem Betrag"
 
-#: src/pinke/dialogs.py:155 src/pinke/dialogs.py:187
+#: src/pinke/dialogs.py:158 src/pinke/dialogs.py:190
 msgid "After the amount"
 msgstr "Nach dem Betrag"
 
-#: src/pinke/dialogs.py:180 src/pinke/dialogs.py:259
+#: src/pinke/dialogs.py:183 src/pinke/dialogs.py:262
 msgid "Edit currency"
 msgstr "Währung bearbeiten"
 
-#: src/pinke/dialogs.py:180 src/pinke/dialogs.py:258
+#: src/pinke/dialogs.py:183 src/pinke/dialogs.py:261
 msgid "Add currency"
 msgstr "Währung hinzufügen"
 
-#: src/pinke/dialogs.py:184 src/pinke/dialogs.py:196
+#: src/pinke/dialogs.py:187 src/pinke/dialogs.py:199
 msgid "Symbol"
 msgstr "Symbol"
 
-#: src/pinke/dialogs.py:197
+#: src/pinke/dialogs.py:200
 msgid "Symbol position"
 msgstr "Symbolposition"
 
-#: src/pinke/dialogs.py:260 src/pinke/dialogs.py:321
+#: src/pinke/dialogs.py:263 src/pinke/dialogs.py:324
 msgid "Delete currency"
 msgstr "Währung löschen"
 
-#: src/pinke/dialogs.py:307 src/pinke/dialogs.py:317
+#: src/pinke/dialogs.py:310 src/pinke/dialogs.py:320
 msgid "select a currency first"
 msgstr "Zuerst eine Währung auswählen"
 
-#: src/pinke/dialogs.py:322
+#: src/pinke/dialogs.py:325
 #, python-brace-format
 msgid "Delete currency \"{code}\"?"
 msgstr "Währung \"{code}\" löschen?"
 
-#: src/pinke/dialogs.py:350
+#: src/pinke/dialogs.py:353
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/pinke/dialogs.py:366
+#: src/pinke/dialogs.py:369
 msgid "Maximum undo steps"
 msgstr "Maximale Undo-Schritte"
 
-#: src/pinke/dialogs.py:371
+#: src/pinke/dialogs.py:374
 msgid "General"
 msgstr "Allgemein"
 
-#: src/pinke/dialogs.py:372
+#: src/pinke/dialogs.py:375
 msgid "Currencies"
 msgstr "Währungen"
 
-#: src/pinke/exchange_rates.py:105
+#: src/pinke/dialogs.py:483
 #, python-brace-format
 msgid "Buy/sell price of 1 unit of each currency in {currency}"
 msgstr "Kauf-/Verkaufspreis von 1 Einheit jeder Währung in {currency}"
@@ -330,8 +325,8 @@ msgid "Currency"
 msgstr "Währung"
 
 #: src/pinke/i18n.py:199
-msgid "Total in default currency"
-msgstr "Gesamt in Standardwährung"
+msgid "Total in local currency"
+msgstr "Gesamt in lokaler Währung"
 
 #: src/pinke/i18n.py:200
 msgid "buy price"
@@ -512,7 +507,7 @@ msgstr "Das Projekt hat keine CBS-Vorlage"
 msgid "project's CBS template does not exist"
 msgstr "Die CBS-Vorlage des Projekts existiert nicht"
 
-#: src/pinke/ui_columns.py:685
+#: src/pinke/ui_columns.py:686
 msgid "Configure columns"
 msgstr "Spalten konfigurieren"
 

@@ -1,0 +1,22 @@
+# app-shell Delta
+
+## MODIFIED Requirements
+
+### Requirement: Toolbar with the screen's primary actions
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions.
+
+#### Scenario: Toolbar on the project list
+- **WHEN** the project overview tab is active
+- **THEN** the toolbar shows icon actions with tooltips for Add project, Delete (acting on the selected project row), and CBS templates, each exactly once
+
+#### Scenario: Toolbar on a project detail tab
+- **WHEN** a project detail tab is active
+- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row) and Exchange rates (opening the project's exchange-rate table in a modal dialog), each exactly once
+
+#### Scenario: Toolbar on the CBS overview tab
+- **WHEN** the CBS overview tab is active
+- **THEN** the toolbar shows icon actions with tooltips for New, Rename, Open, and Delete (acting on the selected template row), each exactly once
+
+#### Scenario: Toolbar on the CBS editor
+- **WHEN** the entry view of a template is displayed in its tab
+- **THEN** the toolbar shows icon actions with tooltips for Add, Save, Up, Down, In, Out, Delete, each exactly once, and they act on the selected entry row

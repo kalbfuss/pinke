@@ -11,13 +11,15 @@ through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
+    QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -29,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
-from pinke.models import Currency, PREFIX, SUFFIX
+from pinke.models import Currency, PREFIX, Project, SUFFIX
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.ui_helpers import confirm_yes_no, make_line_edit
@@ -37,6 +39,7 @@ from pinke.ui_tables import make_table
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
 from pinke.validation import (
     ValidationError,
+    parse_number,
     require_currency_code,
     require_symbol_position,
 )
@@ -404,3 +407,106 @@ class PreferencesDialog(QDialog):
         self.settings.setValue(UNDO_STEPS_SETTING_KEY, self.selected_undo_steps())
         self.settings.sync()
         super().accept()
+
+
+def _format_rate(value: float) -> str:
+    """Plain rate text with up to six decimals; rates are not money amounts."""
+    text = f"{value:.6f}".rstrip("0").rstrip(".")
+    return text if text else "0"
+
+
+class ExchangeRatesDialog(QDialog):
+    """Modal dialog editing one project's exchange-rate table.
+
+    One row per currency used by the project's line items (except the
+    project's primary currency): a read-only currency code and editable
+    Buy price / Sell price cells (price of 1 unit of the currency in the
+    primary currency). Cell edits are saved immediately via
+    ``Storage.set_exchange_rate`` and emit ``rates_changed``; invalid
+    input shows an error and is reverted on rebuild. All texts go through
+    ``tr()``/``trf()``.
+    """
+
+    rates_changed = Signal()
+    """Emitted after each stored exchange-rate change."""
+
+    def __init__(
+        self, storage: Storage, parent: QWidget | None, project: Project
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.project = project
+        self._syncing = False  # True while the table is rebuilt programmatically
+
+        self.setWindowTitle(tr("Exchange rates"))
+        self.info_label = QLabel("")
+        self.info_label.setWordWrap(True)
+        self.table = make_table(
+            ["Currency", "Buy price", "Sell price"],
+            numeric_columns=(1, 2),
+            sortable=False,
+        )
+        self.table.setEditTriggers(
+            QAbstractItemView.EditTrigger.DoubleClicked
+            | QAbstractItemView.EditTrigger.EditKeyPressed
+            | QAbstractItemView.EditTrigger.SelectedClicked
+            | QAbstractItemView.EditTrigger.AnyKeyPressed
+        )
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.error_label = make_error_label()
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.info_label)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.error_label)
+        layout.addWidget(buttons)
+
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Rebuild the rate table from storage and update the info label."""
+        self._syncing = True
+        try:
+            rates = self.storage.exchange_rates_for_project(self.project.id)
+            self.table.setRowCount(len(rates))
+            for row, rate in enumerate(rates):
+                code_cell = QTableWidgetItem(rate.currency_code)
+                code_cell.setFlags(code_cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.table.setItem(row, 0, code_cell)
+                self.table.setItem(row, 1, QTableWidgetItem(_format_rate(rate.buy_price)))
+                self.table.setItem(row, 2, QTableWidgetItem(_format_rate(rate.sell_price)))
+            default = self.project.currency_code or ""
+            self.info_label.setText(
+                trf(
+                    "Buy/sell price of 1 unit of each currency in {currency}",
+                    currency=default,
+                )
+            )
+        finally:
+            self._syncing = False
+        self.error_label.setText("")
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        """Save an edited buy/sell price immediately; revert on invalid input."""
+        if self._syncing:
+            return
+        row = item.row()
+        code_item = self.table.item(row, 0)
+        buy_item = self.table.item(row, 1)
+        sell_item = self.table.item(row, 2)
+        if code_item is None or buy_item is None or sell_item is None:
+            return
+        error = ""
+        try:
+            buy = parse_number(buy_item.text(), "buy price")
+            sell = parse_number(sell_item.text(), "sell price")
+            self.storage.set_exchange_rate(self.project.id, code_item.text(), buy, sell)
+        except ValidationError as exc:
+            error = str(exc)
+        self.refresh()  # rebuild: normalizes valid input, reverts invalid input
+        if error:
+            self.error_label.setText(error)
+        else:
+            self.rates_changed.emit()

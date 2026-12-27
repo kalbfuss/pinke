@@ -196,7 +196,7 @@ def _declare_variable_msgids() -> None:
     tr("Qty")
     tr("Unit price")
     tr("Currency")
-    tr("Total in default currency")
+    tr("Total in local currency")
     tr("buy price")
     tr("sell price")
     # exchange-rate table headers, looked up via make_table's header list

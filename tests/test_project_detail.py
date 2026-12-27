@@ -92,9 +92,9 @@ def test_detail_line_items_rendered_as_tree(window):
         "Details",
         "Qty",
         "Unit price",
-        "Total",
+        "Total in local currency",
         "Currency",
-        "Total in default currency",
+        "Total",
     ]
     # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
     rows = tree_items(tree)
@@ -516,13 +516,14 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     assert detail.total_label.text() == "Total: 10.00 €"
 
 
-def test_items_default_columns_show_all_six(window):
-    """All six line-item columns are visible by default; CBS code is first."""
+def test_items_default_columns_hide_numeric_except_total(window):
+    """By default Qty, Unit price, and Total in local currency are hidden; CBS code is first."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     header = items_header(detail)
     hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
-    assert hidden == []
+    assert hidden == [3, 4, 5]  # Qty, Unit price, Total in local currency
+    assert not header.isSectionHidden(7)  # Total (project currency) visible
     assert header.visualIndex(0) == 0  # CBS code first
 
 
@@ -553,7 +554,7 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
     assert header.isSectionHidden(2)  # Details hidden
     assert not header.isSectionHidden(1)  # Description shown
     assert settings.value("columns/project-itemsVisible") == (
-        "code,description,qty,price,total,currency,total_default"
+        "code,description,currency,total_default"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])

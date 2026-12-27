@@ -91,7 +91,7 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 
 #### Scenario: Toolbar on a project detail tab
 - **WHEN** a project detail tab is active
-- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row) and Exchange rates (opening the project's exchange-rate table in its own tab), each exactly once
+- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row) and Exchange rates (opening the project's exchange-rate table in a modal dialog), each exactly once
 
 #### Scenario: Toolbar on the CBS overview tab
 - **WHEN** the CBS overview tab is active
