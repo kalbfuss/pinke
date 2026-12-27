@@ -87,7 +87,16 @@ def test_menu_new_project_opens_detail_panel(window):
 def test_toolbar_icon_actions_per_active_tab(window):
     # project overview tab
     texts = action_texts(window)
-    for label in ("Add project", "Delete", "CBS templates", "Undo", "Redo"):
+    for label in (
+        "Add project",
+        "Delete",
+        "Expand",
+        "Collapse",
+        "Expand to level…",
+        "CBS templates",
+        "Undo",
+        "Redo",
+    ):
         assert texts.count(label) == 1
     assert "Back" not in texts
     for action in toolbar_actions(window):
@@ -100,7 +109,15 @@ def test_toolbar_icon_actions_per_active_tab(window):
     project = make_project(window)
     open_project_tab(window, project)
     texts = action_texts(window)
-    for label in ("Add item", "Delete", "Undo", "Redo"):
+    for label in (
+        "Add item",
+        "Delete",
+        "Expand",
+        "Collapse",
+        "Expand to level…",
+        "Undo",
+        "Redo",
+    ):
         assert texts.count(label) == 1
     assert "Back" not in texts
 
@@ -326,6 +343,9 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Duplizieren",
         "Alle aufklappen",
         "Alle zuklappen",
+        "Aufklappen",
+        "Zuklappen",
+        "Bis Ebene aufklappen…",
         "CBS-Vorlagen",
         "",
         "Rückgängig",
@@ -349,6 +369,9 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Löschen",
         "Alle aufklappen",
         "Alle zuklappen",
+        "Aufklappen",
+        "Zuklappen",
+        "Bis Ebene aufklappen…",
         "",
         "Rückgängig",
         "Wiederholen",
@@ -393,6 +416,9 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
         "Duplizieren",
         "Alle aufklappen",
         "Alle zuklappen",
+        "Aufklappen",
+        "Zuklappen",
+        "Bis Ebene aufklappen…",
         "CBS-Vorlagen",
         "",
         "Rückgängig",

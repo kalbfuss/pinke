@@ -343,6 +343,63 @@ class ProjectDetailScreen(QWidget):
         self.items_tree.collapseAll()
         self._reindex_rows()
 
+    def expand_selected(self) -> None:
+        """Expand only the selected entry node, if it has children."""
+        item = self.items_tree.currentItem()
+        if item is not None and item.childCount() > 0:
+            item.setExpanded(True)
+
+    def collapse_selected(self) -> None:
+        """Collapse only the selected entry node, if it has children."""
+        item = self.items_tree.currentItem()
+        if item is not None and item.childCount() > 0:
+            item.setExpanded(False)
+
+    def expand_to_level(self, level: int) -> None:
+        """Show exactly the rows up to the given 1-based level.
+
+        Entry nodes above the level are expanded, entry nodes at or below
+        it are collapsed; the expansion state is kept for the session.
+        """
+        level = max(1, level)
+        self._syncing = True
+        try:
+
+            def apply(item: QTreeWidgetItem, item_level: int) -> None:
+                key = item.data(0, Qt.ItemDataRole.UserRole)
+                if key[0] == "entry":
+                    expanded = item_level < level
+                    item.setExpanded(expanded)
+                    if expanded:
+                        self._collapsed.discard(key[1])
+                    else:
+                        self._collapsed.add(key[1])
+                for index in range(item.childCount()):
+                    apply(item.child(index), item_level + 1)
+
+            for index in range(self.items_tree.topLevelItemCount()):
+                apply(self.items_tree.topLevelItem(index), 1)
+        finally:
+            self._syncing = False
+        self._reindex_rows()
+
+    def max_tree_level(self) -> int:
+        """The deepest row level in the tree, 1 when the tree is empty."""
+
+        def depth(item: QTreeWidgetItem) -> int:
+            return 1 + max(
+                (depth(item.child(index)) for index in range(item.childCount())),
+                default=0,
+            )
+
+        return max(
+            (
+                depth(self.items_tree.topLevelItem(index))
+                for index in range(self.items_tree.topLevelItemCount())
+            ),
+            default=1,
+        )
+
     def _show_panel_for(self, item_id: int) -> None:
         """Open the line-item panel in edit mode for the given item."""
         item = self._find_item(item_id)

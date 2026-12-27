@@ -275,6 +275,63 @@ class ProjectListScreen(QWidget):
         self.tree.collapseAll()
         self._reindex_rows()
 
+    def expand_selected(self) -> None:
+        """Expand only the selected folder, if it has children."""
+        item = self.tree.currentItem()
+        if item is not None and item.childCount() > 0:
+            item.setExpanded(True)
+
+    def collapse_selected(self) -> None:
+        """Collapse only the selected folder, if it has children."""
+        item = self.tree.currentItem()
+        if item is not None and item.childCount() > 0:
+            item.setExpanded(False)
+
+    def expand_to_level(self, level: int) -> None:
+        """Show exactly the rows up to the given 1-based level.
+
+        Folders above the level are expanded, folders at or below it are
+        collapsed; the expansion state is kept for the session.
+        """
+        level = max(1, level)
+        self._syncing = True
+        try:
+
+            def apply(item: QTreeWidgetItem, item_level: int) -> None:
+                kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+                if kind == "folder":
+                    expanded = item_level < level
+                    item.setExpanded(expanded)
+                    if expanded:
+                        self._collapsed.discard(row_id)
+                    else:
+                        self._collapsed.add(row_id)
+                for index in range(item.childCount()):
+                    apply(item.child(index), item_level + 1)
+
+            for index in range(self.tree.topLevelItemCount()):
+                apply(self.tree.topLevelItem(index), 1)
+        finally:
+            self._syncing = False
+        self._reindex_rows()
+
+    def max_tree_level(self) -> int:
+        """The deepest row level in the tree, 1 when the tree is empty."""
+
+        def depth(item: QTreeWidgetItem) -> int:
+            return 1 + max(
+                (depth(item.child(index)) for index in range(item.childCount())),
+                default=0,
+            )
+
+        return max(
+            (
+                depth(self.tree.topLevelItem(index))
+                for index in range(self.tree.topLevelItemCount())
+            ),
+            default=1,
+        )
+
     def showEvent(self, event) -> None:
         """Retry the pending panel-width restore when the screen is shown."""
         super().showEvent(event)

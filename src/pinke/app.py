@@ -20,6 +20,7 @@ from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QInputDialog,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -89,6 +90,9 @@ REDO_GLYPH = "\u21b7"  # ↷ clockwise top semicircle arrow
 CUT_GLYPH = "\u2702"  # ✂ black scissors
 EXPAND_GLYPH = "\u229e"  # ⊞ squared plus
 COLLAPSE_GLYPH = "\u229f"  # ⊟ squared minus
+EXPAND_SELECTED_GLYPH = "\u25b8"  # ▸ black right-pointing small triangle
+COLLAPSE_SELECTED_GLYPH = "\u25be"  # ▾ black down-pointing small triangle
+EXPAND_TO_LEVEL_GLYPH = "\u21ca"  # ⇊ downwards double arrow
 
 
 class MainWindow(QMainWindow):
@@ -452,8 +456,8 @@ class MainWindow(QMainWindow):
         """The active view's primary actions as (label, icon, handler).
 
         ``icon`` is either a QStyle standard icon enum or a ready QIcon
-        (the drawn/glyph icons for Copy, Cut, Paste, Duplicate, Expand all,
-        Collapse all).
+        (the drawn/glyph icons for Copy, Cut, Paste, Duplicate, and the
+        expand/collapse actions).
         """
         if widget is self.overview:
             return [
@@ -474,6 +478,21 @@ class MainWindow(QMainWindow):
                     make_glyph_icon(COLLAPSE_GLYPH),
                     self.overview.collapse_all,
                 ),
+                (
+                    tr("Expand"),
+                    make_glyph_icon(EXPAND_SELECTED_GLYPH),
+                    self.overview.expand_selected,
+                ),
+                (
+                    tr("Collapse"),
+                    make_glyph_icon(COLLAPSE_SELECTED_GLYPH),
+                    self.overview.collapse_selected,
+                ),
+                (
+                    tr("Expand to level…"),
+                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
+                    lambda: self._expand_to_level(self.overview),
+                ),
                 (tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
             ]
         if isinstance(widget, ProjectDetailScreen):
@@ -485,6 +504,21 @@ class MainWindow(QMainWindow):
                     tr("Collapse all"),
                     make_glyph_icon(COLLAPSE_GLYPH),
                     widget.collapse_all,
+                ),
+                (
+                    tr("Expand"),
+                    make_glyph_icon(EXPAND_SELECTED_GLYPH),
+                    widget.expand_selected,
+                ),
+                (
+                    tr("Collapse"),
+                    make_glyph_icon(COLLAPSE_SELECTED_GLYPH),
+                    widget.collapse_selected,
+                ),
+                (
+                    tr("Expand to level…"),
+                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
+                    lambda: self._expand_to_level(widget),
                 ),
             ]
         if widget is self.cbs_overview:
@@ -505,6 +539,25 @@ class MainWindow(QMainWindow):
                 (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
             ]
         return []
+
+    def _expand_to_level(
+        self, widget: ProjectListScreen | ProjectDetailScreen
+    ) -> None:
+        """Ask for a 1-based level and expand the given tree up to that level.
+
+        The dialog's maximum is the tree's current maximum depth; cancelling
+        the dialog leaves the tree unchanged.
+        """
+        level, ok = QInputDialog.getInt(
+            self,
+            tr("Expand to level"),
+            tr("Level"),
+            2,
+            1,
+            widget.max_tree_level(),
+        )
+        if ok:
+            widget.expand_to_level(level)
 
     def _restore_window_geometry(self) -> None:
         """Restore the saved window size or apply the larger default size."""
