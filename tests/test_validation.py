@@ -138,3 +138,33 @@ def test_german_validation_messages():
             require_template_name("")
     finally:
         set_language("en")
+
+
+def test_require_currency_code_normalizes_and_accepts_three_letters():
+    from pinke.validation import require_currency_code
+
+    assert require_currency_code("CHF") == "CHF"
+    assert require_currency_code(" chf ") == "CHF"
+    assert require_currency_code("eur") == "EUR"
+
+
+@pytest.mark.parametrize("code", ["", "CH", "CHF1", "1234", "ÄBC", "EU RO"])
+def test_require_currency_code_rejects_malformed_codes(code):
+    from pinke.validation import require_currency_code
+
+    with pytest.raises(ValidationError):
+        require_currency_code(code)
+
+
+def test_require_symbol_position_accepts_prefix_and_suffix():
+    from pinke.validation import require_symbol_position
+
+    assert require_symbol_position("prefix") == "prefix"
+    assert require_symbol_position("suffix") == "suffix"
+
+
+def test_require_symbol_position_rejects_other_values():
+    from pinke.validation import require_symbol_position
+
+    with pytest.raises(ValidationError):
+        require_symbol_position("middle")

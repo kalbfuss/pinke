@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pinke.i18n import tr, trf
+from pinke.models import PREFIX, SUFFIX
 
 if TYPE_CHECKING:
     from pinke.cbs import CbsTemplate
@@ -64,6 +65,21 @@ def require_entry_code(code: str) -> str:
     if code is None or not code.strip():
         raise ValidationError(tr("CBS code must not be empty"))
     return code.strip()
+
+
+def require_currency_code(code: str) -> str:
+    """A currency code must be exactly 3 uppercase letters (A–Z)."""
+    code = (code or "").strip().upper()
+    if len(code) != 3 or not code.isascii() or not code.isalpha():
+        raise ValidationError(tr("currency code must consist of 3 uppercase letters"))
+    return code
+
+
+def require_symbol_position(position: str) -> str:
+    """A currency's symbol position must be "prefix" or "suffix"."""
+    if position not in (PREFIX, SUFFIX):
+        raise ValidationError(tr("symbol position must be prefix or suffix"))
+    return position
 
 
 def require_cbs_code(code: str, template: CbsTemplate) -> str:

@@ -26,16 +26,18 @@ from sqlalchemy_history import make_versioned
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
 from pinke.i18n import tr, trf
-from pinke.models import Folder, LineItem, Project
+from pinke.models import Currency, Folder, LineItem, Project, PREFIX, SUFFIX
 from pinke.models import project_total as compute_total
 from pinke.validation import (
     ValidationError,
     require_cbs_code,
+    require_currency_code,
     require_entry_code,
     require_entry_parent,
     require_non_empty,
     require_non_negative_price,
     require_positive_quantity,
+    require_symbol_position,
     require_template_name,
 )
 
@@ -53,6 +55,16 @@ Base = declarative_base()
 
 DatabaseState = dict[str, dict[int, dict[str, object]]]
 """Snapshot of all data tables: table name -> row id -> column values."""
+
+DEFAULT_CURRENCY_CODE = "CHF"
+"""Currency code new and backfilled projects default to when available."""
+
+SEED_CURRENCIES: list[tuple[str, str, str]] = [
+    ("CHF", "", SUFFIX),
+    ("EUR", "€", SUFFIX),
+    ("USD", "$", PREFIX),
+]
+"""Currencies seeded into an empty currencies table: (code, symbol, position)."""
 
 
 class ProjectRow(Base):
@@ -72,6 +84,7 @@ class ProjectRow(Base):
     description = Column(String, nullable=False, server_default="", default="")
     folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     position = Column(Integer, nullable=True)
+    currency_code = Column(String(3), nullable=True)
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
@@ -92,6 +105,22 @@ class FolderRow(Base):
     description = Column(String, nullable=False, server_default="", default="")
     parent_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     position = Column(Integer, nullable=True)
+
+
+class CurrencyRow(Base):
+    """ORM row for the currencies table: a configurable currency.
+
+    ``code`` is the unique 3-letter code projects reference via
+    ``ProjectRow.currency_code``; ``symbol`` may be empty (amounts then show
+    the code); ``symbol_position`` is "prefix" or "suffix".
+    """
+
+    __versioned__ = {}
+    __tablename__ = "currencies"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(3), nullable=False, unique=True)
+    symbol = Column(String, nullable=False, server_default="", default="")
+    symbol_position = Column(String, nullable=False, server_default=SUFFIX, default=SUFFIX)
 
 
 class LineItemRow(Base):
@@ -162,6 +191,51 @@ class Storage:
         self._backfill_project_templates()
         self._backfill_positions()
         self._backfill_item_positions()
+        self._seed_currencies()
+        self._backfill_project_currencies()
+
+    def _seed_currencies(self) -> None:
+        """Fill an empty currencies table with the built-in seed currencies."""
+        if self._session.execute(select(func.count(CurrencyRow.id))).scalar_one():
+            return
+        for code, symbol, position in SEED_CURRENCIES:
+            self._session.add(
+                CurrencyRow(code=code, symbol=symbol, symbol_position=position)
+            )
+        self._session.commit()
+
+    def default_currency_code(self) -> str | None:
+        """The currency code new and backfilled projects default to.
+
+        CHF when it exists, else the first currency by code, else None when
+        no currency is configured at all.
+        """
+        if (
+            self._session.execute(
+                select(CurrencyRow).where(CurrencyRow.code == DEFAULT_CURRENCY_CODE)
+            ).scalars().first()
+            is not None
+        ):
+            return DEFAULT_CURRENCY_CODE
+        row = self._session.execute(
+            select(CurrencyRow).order_by(CurrencyRow.code)
+        ).scalars().first()
+        return row.code if row is not None else None
+
+    def _backfill_project_currencies(self) -> None:
+        """Assign the default currency to projects that have none."""
+        default = self.default_currency_code()
+        if default is None:
+            return
+        rows = self._session.execute(
+            select(ProjectRow).where(ProjectRow.currency_code.is_(None))
+        ).scalars()
+        changed = False
+        for row in rows:
+            row.currency_code = default
+            changed = True
+        if changed:
+            self._session.commit()
 
     def _migrate(self) -> None:
         """Add columns missing from older database versions (additive, via Alembic ops)."""
@@ -368,12 +442,17 @@ class Storage:
         location: str = "",
         description: str = "",
         folder_id: int | None = None,
+        currency_code: str | None = None,
     ) -> Project:
         self._require_open()
         name = require_non_empty(name, "project name")
         if cbs_template_id is None:
             cbs_template_id = self._builtin_template_id()
         folder_id = self._require_folder_parent(folder_id)
+        if currency_code is None:
+            currency_code = self.default_currency_code()
+        else:
+            self._require_currency(currency_code)
         row = ProjectRow(
             name=name,
             cbs_template_id=cbs_template_id,
@@ -383,6 +462,7 @@ class Storage:
             description=description,
             folder_id=folder_id,
             position=self._append_position(ProjectRow, ProjectRow.folder_id, folder_id),
+            currency_code=currency_code,
         )
         self._session.add(row)
         self._session.commit()
@@ -397,8 +477,13 @@ class Storage:
         project_manager: str = "",
         location: str = "",
         description: str = "",
+        currency_code: str | None = None,
     ) -> Project | None:
-        """Update a project's data; return None when it does not exist."""
+        """Update a project's data; return None when it does not exist.
+
+        ``currency_code`` None leaves the project's primary currency
+        unchanged; any other value must be the code of an existing currency.
+        """
         self._require_open()
         row = self._session.get(ProjectRow, project_id)
         if row is None:
@@ -409,6 +494,8 @@ class Storage:
         row.project_manager = project_manager
         row.location = location
         row.description = description
+        if currency_code is not None:
+            row.currency_code = self._require_currency(currency_code)
         self._session.commit()
         return self._to_project(row)
 
@@ -593,6 +680,7 @@ class Storage:
             description=row.description,
             folder_id=folder_id,
             position=self._append_position(ProjectRow, ProjectRow.folder_id, folder_id),
+            currency_code=row.currency_code,
         )
         self._session.add(clone)
         self._session.flush()
@@ -635,6 +723,93 @@ class Storage:
         if self_id is not None and parent_id in self._subtree_ids(self_id):
             raise ValidationError(tr("folder parent reference would create a cycle"))
         return parent_id
+
+    # -- currencies ------------------------------------------------------
+
+    def _require_currency(self, code: str) -> str:
+        """Validate a currency code reference; return the normalized code."""
+        code = require_currency_code(code)
+        if self.get_currency(code) is None:
+            raise ValidationError(tr("currency does not exist"))
+        return code
+
+    def _to_currency(self, row: CurrencyRow) -> Currency:
+        """Convert a currency row to the domain model."""
+        return Currency(
+            id=row.id,
+            code=row.code,
+            symbol=row.symbol,
+            symbol_position=row.symbol_position,
+        )
+
+    def list_currencies(self) -> list[Currency]:
+        """All configured currencies, ordered by code."""
+        self._require_open()
+        rows = self._session.execute(
+            select(CurrencyRow).order_by(CurrencyRow.code)
+        ).scalars()
+        return [self._to_currency(row) for row in rows]
+
+    def get_currency(self, code: str) -> Currency | None:
+        """The currency with the given code, or None when it does not exist."""
+        self._require_open()
+        row = self._session.execute(
+            select(CurrencyRow).where(CurrencyRow.code == code)
+        ).scalars().first()
+        return self._to_currency(row) if row is not None else None
+
+    def create_currency(
+        self, code: str, symbol: str = "", symbol_position: str = SUFFIX
+    ) -> Currency:
+        """Create a currency; reject malformed or duplicate codes."""
+        self._require_open()
+        code = require_currency_code(code)
+        symbol_position = require_symbol_position(symbol_position)
+        if self.get_currency(code) is not None:
+            raise ValidationError(
+                trf("currency code {code!r} already exists", code=code)
+            )
+        row = CurrencyRow(
+            code=code, symbol=(symbol or "").strip(), symbol_position=symbol_position
+        )
+        self._session.add(row)
+        self._session.commit()
+        return self._to_currency(row)
+
+    def update_currency(
+        self, code: str, symbol: str = "", symbol_position: str = SUFFIX
+    ) -> Currency | None:
+        """Update a currency's symbol and position; None when it does not exist.
+
+        The code itself is immutable: changing it means deleting the currency
+        and creating a new one.
+        """
+        self._require_open()
+        row = self._session.execute(
+            select(CurrencyRow).where(CurrencyRow.code == code)
+        ).scalars().first()
+        if row is None:
+            return None
+        row.symbol = (symbol or "").strip()
+        row.symbol_position = require_symbol_position(symbol_position)
+        self._session.commit()
+        return self._to_currency(row)
+
+    def delete_currency(self, code: str) -> None:
+        """Delete a currency; reject when projects still use it."""
+        self._require_open()
+        row = self._session.execute(
+            select(CurrencyRow).where(CurrencyRow.code == code)
+        ).scalars().first()
+        if row is None:
+            return
+        in_use = self._session.execute(
+            select(func.count(ProjectRow.id)).where(ProjectRow.currency_code == code)
+        ).scalar_one()
+        if in_use:
+            raise ValidationError(tr("currency is used by projects and cannot be deleted"))
+        self._session.delete(row)
+        self._session.commit()
 
     # -- line items ----------------------------------------------------
 
@@ -943,6 +1118,7 @@ class Storage:
             description=row.description,
             folder_id=row.folder_id,
             position=row.position,
+            currency_code=row.currency_code,
         )
 
     def _to_folder(self, row: FolderRow) -> Folder:
@@ -964,7 +1140,14 @@ class Storage:
         """
         self._require_open()
         state: DatabaseState = {}
-        for row_cls in (ProjectRow, LineItemRow, CbsTemplateRow, CbsEntryRow, FolderRow):
+        for row_cls in (
+            ProjectRow,
+            LineItemRow,
+            CbsTemplateRow,
+            CbsEntryRow,
+            FolderRow,
+            CurrencyRow,
+        ):
             table = row_cls.__table__
             columns = [column.name for column in table.columns]
             rows = self._session.execute(select(table)).mappings()
@@ -983,20 +1166,41 @@ class Storage:
         """
         self._require_open()
         current = self.snapshot()
-        for row_cls in (LineItemRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow):
+        for row_cls in (
+            LineItemRow,
+            CbsEntryRow,
+            ProjectRow,
+            FolderRow,
+            CbsTemplateRow,
+            CurrencyRow,
+        ):
             name = row_cls.__table__.name
             for row_id in set(current[name]) - set(state[name]):
                 row = self._session.get(row_cls, row_id)
                 if row is not None:
                     self._session.delete(row)
             self._session.flush()
-        for row_cls in (CbsTemplateRow, CbsEntryRow, FolderRow, ProjectRow, LineItemRow):
+        for row_cls in (
+            CbsTemplateRow,
+            CbsEntryRow,
+            FolderRow,
+            CurrencyRow,
+            ProjectRow,
+            LineItemRow,
+        ):
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id not in current[name]:
                     self._session.add(row_cls(**values))
             self._session.flush()
-        for row_cls in (ProjectRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow):
+        for row_cls in (
+            CurrencyRow,
+            ProjectRow,
+            LineItemRow,
+            FolderRow,
+            CbsTemplateRow,
+            CbsEntryRow,
+        ):
             name = row_cls.__table__.name
             for row_id, values in state[name].items():
                 if row_id in current[name] and current[name][row_id] != values:

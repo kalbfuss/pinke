@@ -194,3 +194,31 @@ def test_folder_operations_are_recorded(facade):
         stack.undo(wrapped.snapshot())
         depth += 1
     assert depth == 7
+
+
+def test_currency_operations_are_recorded(facade, storage):
+    """Currency mutations are recorded on the undo stack."""
+    wrapped, stack = facade
+    wrapped.create_currency("GBP", "£", "prefix")
+    wrapped.update_currency("GBP", "£", "suffix")
+    wrapped.delete_currency("GBP")
+    assert stack.can_undo()
+    depth = 0
+    while stack.can_undo():
+        storage.restore(stack.undo(wrapped.snapshot()))
+        depth += 1
+    assert depth == 3
+    assert [c.code for c in storage.list_currencies()] == ["CHF", "EUR", "USD"]
+
+
+def test_project_currency_change_is_recorded(facade, storage):
+    """Changing a project's primary currency is undoable."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    wrapped.update_project(
+        project.id, "Demo", project.cbs_template_id, currency_code="USD"
+    )
+    assert storage.get_project(project.id).currency_code == "USD"
+    target = stack.undo(wrapped.snapshot())
+    storage.restore(target)
+    assert storage.get_project(project.id).currency_code == "CHF"

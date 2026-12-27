@@ -123,6 +123,9 @@ class UndoableStorage:
             "move_folder",
             "copy_project",
             "copy_folder",
+            "create_currency",
+            "update_currency",
+            "delete_currency",
         }
     )
     """Names of the Storage methods that change data and must be recorded."""

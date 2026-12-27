@@ -1,34 +1,46 @@
-"""Modal dialogs for pinke: line items and preferences.
+"""Modal dialogs for pinke: line items, currencies, and preferences.
 
 Projects are created and edited in the detail panel below the overview
 table (``ProjectEditorPanel`` in ``pinke.app``), not in a modal dialog.
 The dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
-input, and expose their accept logic as plain methods (``add_line_item``)
-so tests can drive them without a modal event loop. All visible texts go
-through ``pinke.i18n.tr()`` and follow the active language.
+input, and expose their accept logic as plain methods (``add_line_item``,
+``save_currency``) so tests can drive them without a modal event loop. All
+visible texts go through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLineEdit,
+    QMessageBox,
+    QPushButton,
     QSpinBox,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from pinke.cbs import INDENT, entry_depths, localized_entry_label
-from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr
-from pinke.models import LineItem, Project, format_amount
+from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
+from pinke.models import Currency, LineItem, PREFIX, SUFFIX, Project, format_amount
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
-from pinke.validation import ValidationError, parse_number
+from pinke.validation import (
+    ValidationError,
+    parse_number,
+    require_currency_code,
+    require_symbol_position,
+)
 
 
 def _make_line_edit(hint: str) -> QLineEdit:
@@ -155,19 +167,212 @@ class LineItemDialog(QDialog):
             super().accept()
 
 
-class PreferencesDialog(QDialog):
-    """Modal dialog for application preferences: language and undo depth.
+def _position_label(position: str) -> str:
+    """The translated display label of a currency's symbol position."""
+    return tr("Before the amount") if position == PREFIX else tr("After the amount")
 
-    The language picker offers "System language" (the default), English,
-    and German; the spin box sets the maximum number of undo steps (0
-    disables the history). Accepting persists both choices to QSettings
-    (``i18n/language`` and ``undo/max_steps``); the caller applies them to
-    the running application.
+
+class CurrencyDialog(QDialog):
+    """Modal dialog for adding a currency or editing its symbol and position.
+
+    Without ``currency`` the dialog adds a new currency on accept; with
+    ``currency`` it is prefilled and updates that currency (the code is
+    read-only — changing it means delete + re-add). Accept validates through
+    the shared rules and the storage, keeps the dialog open with an error
+    message on invalid input, and exposes the logic as ``save_currency`` so
+    tests can drive it without a modal event loop.
     """
 
-    def __init__(self, settings: QSettings, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        storage: Storage,
+        parent: QWidget | None = None,
+        currency: Currency | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.currency = currency
+        self.saved_currency: Currency | None = None
+        self.setWindowTitle(
+            tr("Edit currency") if currency is not None else tr("Add currency")
+        )
+
+        self.code_input = _make_line_edit(tr("Code"))
+        self.symbol_input = _make_line_edit(tr("Symbol"))
+        self.position_combo = QComboBox()
+        self.position_combo.addItem(tr("Before the amount"), userData=PREFIX)
+        self.position_combo.addItem(tr("After the amount"), userData=SUFFIX)
+        self.error_label = make_error_label()
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        form = QFormLayout()
+        form.addRow(tr("Code"), self.code_input)
+        form.addRow(tr("Symbol"), self.symbol_input)
+        form.addRow(tr("Symbol position"), self.position_combo)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addWidget(self.buttons)
+
+        if currency is not None:
+            self.code_input.setText(currency.code)
+            self.code_input.setReadOnly(True)
+            self.symbol_input.setText(currency.symbol)
+            index = self.position_combo.findData(currency.symbol_position)
+            if index >= 0:
+                self.position_combo.setCurrentIndex(index)
+
+    def save_currency(self) -> Currency | None:
+        """Validate the fields and create/update the currency in storage.
+
+        Returns the saved currency, or None when validation failed (the
+        error message is shown in the dialog's error label).
+        """
+        try:
+            code = require_currency_code(self.code_input.text())
+            position = require_symbol_position(str(self.position_combo.currentData()))
+            if self.currency is None:
+                saved = self.storage.create_currency(
+                    code, self.symbol_input.text(), position
+                )
+            else:
+                saved = self.storage.update_currency(
+                    self.currency.code, self.symbol_input.text(), position
+                )
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return None
+        self.saved_currency = saved
+        self.error_label.setText("")
+        return saved
+
+    def accept(self) -> None:
+        """Save the currency, then close; stay open on validation errors."""
+        if self.save_currency() is not None:
+            super().accept()
+
+
+class CurrenciesTab(QWidget):
+    """Preferences tab listing the configured currencies with add/edit/delete.
+
+    The tab operates directly on the storage (currency edits are data
+    changes, immediately effective and undoable, unlike the QSettings
+    preferences of the General tab). Delete asks for confirmation; storage
+    validation errors (e.g. a currency still used by projects) appear in the
+    error label.
+    """
+
+    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self._currencies: list[Currency] = []
+
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(
+            [tr("Code"), tr("Symbol"), tr("Symbol position")]
+        )
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.verticalHeader().setVisible(False)
+
+        self.add_button = QPushButton(tr("Add currency"))
+        self.edit_button = QPushButton(tr("Edit currency"))
+        self.delete_button = QPushButton(tr("Delete currency"))
+        self.add_button.clicked.connect(self._add)
+        self.edit_button.clicked.connect(self._edit)
+        self.delete_button.clicked.connect(self._delete)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.add_button)
+        buttons.addWidget(self.edit_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+
+        self.error_label = make_error_label()
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.table)
+        layout.addLayout(buttons)
+        layout.addWidget(self.error_label)
+
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Reload the currency list from storage into the table."""
+        self._currencies = self.storage.list_currencies()
+        self.table.setRowCount(len(self._currencies))
+        for row, currency in enumerate(self._currencies):
+            self.table.setItem(row, 0, QTableWidgetItem(currency.code))
+            self.table.setItem(row, 1, QTableWidgetItem(currency.symbol))
+            self.table.setItem(
+                row, 2, QTableWidgetItem(_position_label(currency.symbol_position))
+            )
+        self.error_label.setText("")
+
+    def _selected_currency(self) -> Currency | None:
+        """The currency of the selected row, or None when nothing is selected."""
+        row = self.table.currentRow()
+        if 0 <= row < len(self._currencies):
+            return self._currencies[row]
+        return None
+
+    def _add(self) -> None:
+        """Open the add dialog and reload the table on success."""
+        dialog = CurrencyDialog(self.storage, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.refresh()
+
+    def _edit(self) -> None:
+        """Open the edit dialog for the selected currency."""
+        currency = self._selected_currency()
+        if currency is None:
+            self.error_label.setText(tr("select a currency first"))
+            return
+        dialog = CurrencyDialog(self.storage, self, currency)
+        if dialog.exec() == QDialog.Accepted:
+            self.refresh()
+
+    def _delete(self) -> None:
+        """Delete the selected currency after confirmation."""
+        currency = self._selected_currency()
+        if currency is None:
+            self.error_label.setText(tr("select a currency first"))
+            return
+        answer = QMessageBox.question(
+            self,
+            tr("Delete currency"),
+            trf('Delete currency "{code}"?', code=currency.code),
+            QMessageBox.Yes | QMessageBox.Cancel,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            self.storage.delete_currency(currency.code)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        self.refresh()
+
+
+class PreferencesDialog(QDialog):
+    """Tabbed dialog for application preferences.
+
+    The "General" tab offers the language picker ("System language" the
+    default, English, German) and the maximum undo steps; accepting persists
+    both to QSettings (``i18n/language`` and ``undo/max_steps``) and the
+    caller applies them to the running application. The "Currencies" tab
+    manages the configured currencies directly in the storage (see
+    ``CurrenciesTab``).
+    """
+
+    def __init__(
+        self, settings: QSettings, storage: Storage, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.settings = settings
+        self.storage = storage
         self.setWindowTitle(tr("Preferences"))
 
         self.language_combo = QComboBox()
@@ -181,17 +386,25 @@ class PreferencesDialog(QDialog):
         self.undo_steps_spin.setRange(0, 999)
         self.undo_steps_spin.setValue(self._saved_undo_steps())
 
+        general = QWidget()
+        form = QFormLayout(general)
+        form.addRow(tr("Language"), self.language_combo)
+        form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
+
+        self.currencies_tab = CurrenciesTab(storage, self)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(general, tr("General"))
+        self.tabs.addTab(self.currencies_tab, tr("Currencies"))
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
 
-        form = QFormLayout()
-        form.addRow(tr("Language"), self.language_combo)
-        form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
+        layout.addWidget(self.tabs)
         layout.addWidget(self.buttons)
 
     def _saved_undo_steps(self) -> int:

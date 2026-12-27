@@ -83,7 +83,7 @@ from pinke.i18n import (
     tr,
     trf,
 )
-from pinke.models import Folder, LineItem, Project, format_amount, line_total
+from pinke.models import Currency, Folder, LineItem, Project, format_amount, line_total
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.storage import DatabaseState, Storage
 from pinke.undo import (
@@ -172,13 +172,26 @@ def retranslate_table(table: QTableWidget) -> None:
         )
 
 
-def set_table_rows(table: QTableWidget, rows: list[tuple]) -> None:
-    """Replace all rows of a table widget; cells aligned per column type."""
+def set_table_rows(
+    table: QTableWidget, rows: list[tuple], currency: Currency | None = None
+) -> None:
+    """Replace all rows of a table widget; cells aligned per column type.
+
+    Float cells are money amounts and are rendered with ``format_amount``
+    (with the given currency when provided); all other values are shown as
+    their string form. Keeping raw floats in the rows lets the clickable
+    column sorting order by the numeric value instead of parsing the
+    formatted text.
+    """
     table.setUpdatesEnabled(False)
     table.setRowCount(len(rows))
     for row_index, row in enumerate(rows):
         for column, value in enumerate(row):
-            cell = QTableWidgetItem(str(value))
+            if isinstance(value, float):
+                text = format_amount(value, currency)
+            else:
+                text = str(value)
+            cell = QTableWidgetItem(text)
             cell.setTextAlignment(column_alignment(table, column))
             table.setItem(row_index, column, cell)
     table.setUpdatesEnabled(True)
@@ -962,12 +975,14 @@ class ProjectEditorPanel(QWidget):
 
         self.name_label = QLabel()
         self.template_label = QLabel()
+        self.currency_label = QLabel()
         self.sponsor_label = QLabel()
         self.manager_label = QLabel()
         self.location_label = QLabel()
         for label in (
             self.name_label,
             self.template_label,
+            self.currency_label,
             self.sponsor_label,
             self.manager_label,
             self.location_label,
@@ -975,6 +990,7 @@ class ProjectEditorPanel(QWidget):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
         self.template_combo = QComboBox()
+        self.currency_combo = QComboBox()
         self.sponsor_input = QLineEdit()
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
@@ -991,6 +1007,7 @@ class ProjectEditorPanel(QWidget):
         form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
         form.addRow(self.template_label, self.template_combo)
+        form.addRow(self.currency_label, self.currency_combo)
         form.addRow(self.sponsor_label, self.sponsor_input)
         form.addRow(self.manager_label, self.manager_input)
         form.addRow(self.location_label, self.location_input)
@@ -1011,12 +1028,14 @@ class ProjectEditorPanel(QWidget):
         layout.addLayout(buttons)
 
         self._load_templates()
+        self._load_currencies()
         self.retranslate()
 
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.name_label.setText(tr("Name"))
         self.template_label.setText(tr("CBS template"))
+        self.currency_label.setText(tr("Currency"))
         self.sponsor_label.setText(tr("Sponsor"))
         self.manager_label.setText(tr("Project manager"))
         self.location_label.setText(tr("Location"))
@@ -1043,6 +1062,20 @@ class ProjectEditorPanel(QWidget):
         data = self.template_combo.currentData()
         return int(data) if data is not None else None
 
+    def _load_currencies(self) -> None:
+        """Fill the currency picker from the configured currencies."""
+        self.currency_combo.clear()
+        for currency in self.storage.list_currencies():
+            label = currency.code
+            if currency.symbol:
+                label = f"{currency.code} ({currency.symbol})"
+            self.currency_combo.addItem(label, userData=currency.code)
+
+    def selected_currency_code(self) -> str | None:
+        """The code of the picked currency, or None when the picker is empty."""
+        data = self.currency_combo.currentData()
+        return str(data) if data is not None else None
+
     def show_new(self, folder_id: int | None = None) -> None:
         """Switch to create mode: empty fields, built-in template, no Delete.
 
@@ -1061,6 +1094,11 @@ class ProjectEditorPanel(QWidget):
         ):
             field.clear()
         self._load_templates()
+        self._load_currencies()
+        default = self.storage.default_currency_code()
+        index = self.currency_combo.findData(default)
+        if index >= 0:
+            self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(False)
         self.set_error("")
 
@@ -1078,6 +1116,10 @@ class ProjectEditorPanel(QWidget):
         index = self.template_combo.findData(project.cbs_template_id)
         if index >= 0:
             self.template_combo.setCurrentIndex(index)
+        self._load_currencies()
+        index = self.currency_combo.findData(project.currency_code)
+        if index >= 0:
+            self.currency_combo.setCurrentIndex(index)
         self.delete_button.setVisible(True)
         self.set_error("")
 
@@ -1090,6 +1132,7 @@ class ProjectEditorPanel(QWidget):
             "project_manager": self.manager_input.text(),
             "location": self.location_input.text(),
             "description": self.description_edit.toPlainText(),
+            "currency_code": self.selected_currency_code(),
         }
 
     def set_error(self, text: str) -> None:
@@ -1331,8 +1374,15 @@ class ProjectListScreen(QWidget):
             for kind, _name, cells, obj in self.sort.ordered(entries):
                 item = QTreeWidgetItem()
                 item.setIcon(0, kind_icon(kind))
+                currency = None
+                if kind == "project" and obj.currency_code:
+                    currency = self.storage.get_currency(obj.currency_code)
                 for column, value in enumerate(cells):
-                    item.setText(column, str(value))
+                    if isinstance(value, float):
+                        text = format_amount(value, currency)
+                    else:
+                        text = str(value)
+                    item.setText(column, text)
                     item.setTextAlignment(column, column_alignment(self.tree, column))
                 item.setData(0, Qt.ItemDataRole.UserRole, (kind, obj.id))
                 if parent_item is None:
@@ -1368,13 +1418,18 @@ class ProjectListScreen(QWidget):
         ):
             self._close_panels()  # the panel's folder no longer exists
 
-    def _project_cells(self, project: Project) -> tuple[str, str, str]:
-        """The tree row cells of a project: name, template name, total."""
+    def _project_cells(self, project: Project) -> tuple[str, str, float]:
+        """The tree row cells of a project: name, template name, raw total.
+
+        The total stays a raw float so the header-click sorting orders by
+        the numeric value; the build loop renders it with the project's
+        primary currency.
+        """
         template = self.storage.get_template(project.cbs_template_id)
         return (
             project.name,
             template.name if template else "",
-            format_amount(self.storage.project_total(project.id)),
+            float(self.storage.project_total(project.id)),
         )
 
     def _reindex_rows(self) -> None:
@@ -1921,9 +1976,17 @@ class ProjectDetailScreen(QWidget):
 
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
-        self.total_label.setText(trf("Total: {amount}", amount=format_amount(0)))
+        self.total_label.setText(
+            trf("Total: {amount}", amount=format_amount(0, self._currency()))
+        )
         retranslate_table(self.items_table)
         self.refresh()
+
+    def _currency(self) -> Currency | None:
+        """The bound project's primary currency, or None when unbound/unset."""
+        if self.project is None or not self.project.currency_code:
+            return None
+        return self.storage.get_currency(self.project.currency_code)
 
     def open_project(self, project: Project) -> None:
         """Bind this tab to a project and show its line items."""
@@ -1937,23 +2000,29 @@ class ProjectDetailScreen(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        """Rebuild the line-item table and the total from storage."""
+        """Rebuild the line-item table and the total from storage.
+
+        The price cells carry raw floats; ``set_table_rows`` renders them
+        with the project's currency, and the column sorting orders by the
+        raw numeric value.
+        """
         if self.project is None:
             return
+        currency = self._currency()
         items = self.storage.line_items_for_project(self.project.id)
         rows = [
             (
                 item.cbs_code,
                 item.description,
                 f"{item.quantity:g}",
-                format_amount(item.unit_price),
-                format_amount(line_total(item)),
+                item.unit_price,
+                line_total(item),
             )
             for item in items
         ]
         rows, self._item_ids = self.sort.apply(rows, [item.id for item in items])
         self._syncing = True
-        set_table_rows(self.items_table, rows)
+        set_table_rows(self.items_table, rows, currency)
         if self._selected_item_id not in self._item_ids:
             self._selected_item_id = None
         else:
@@ -1962,7 +2031,9 @@ class ProjectDetailScreen(QWidget):
         self.total_label.setText(
             trf(
                 "Total: {amount}",
-                amount=format_amount(self.storage.project_total(self.project.id)),
+                amount=format_amount(
+                    self.storage.project_total(self.project.id), currency
+                ),
             )
         )
 
@@ -2665,7 +2736,7 @@ class MainWindow(QMainWindow):
 
     def _open_preferences(self) -> None:
         """Open the Preferences dialog; apply language and undo limit at once."""
-        dialog = PreferencesDialog(self.settings, self)
+        dialog = PreferencesDialog(self.settings, self.storage, self)
         if dialog.exec() == QDialog.Accepted:
             self.undo_stack.set_max_steps(
                 self._settings_int(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)

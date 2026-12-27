@@ -337,7 +337,7 @@ def test_overview_lists_projects_as_tree(window):
     assert isinstance(tree, QTreeWidget)
     assert tree.selectionBehavior() == QAbstractItemView.SelectRows
     assert tree_headers(tree) == ["Name", "CBS", "Total"]
-    assert tree_row(tree, 0) == ["Demo", builtin.name, "0.00"]
+    assert tree_row(tree, 0) == ["Demo", builtin.name, "0.00 CHF"]
 
 
 def test_overview_shows_total_column(window):
@@ -354,8 +354,8 @@ def test_overview_shows_total_column(window):
         tree_row(tree, r)[0]: tree_row(tree, r)
         for r in range(len(tree_items(tree)))
     }
-    assert rows["Demo"][2] == "131.50"
-    assert rows["Empty"][2] == "0.00"
+    assert rows["Demo"][2] == "131.50 CHF"
+    assert rows["Empty"][2] == "0.00 CHF"
 
 
 def test_overview_totals_update_when_tab_is_shown(window):
@@ -365,10 +365,10 @@ def test_overview_totals_update_when_tab_is_shown(window):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
     detail.refresh()
     # the overview still shows the stale total until it is displayed again
-    assert tree_row(window.overview.tree, 0)[2] == "0.00"
+    assert tree_row(window.overview.tree, 0)[2] == "0.00 CHF"
 
     window.show_overview()
-    assert tree_row(window.overview.tree, 0)[2] == "100.00"
+    assert tree_row(window.overview.tree, 0)[2] == "100.00 CHF"
 
 
 def test_overview_double_click_opens_project_tab(window):
@@ -701,7 +701,7 @@ def test_detail_add_item_via_dialog(window, monkeypatch):
     project = make_project(window)
     detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
-    assert detail.total_label.text() == "Total: 0.00"
+    assert detail.total_label.text() == "Total: 0.00 CHF"
 
     def fill_a(dialog):
         dialog.desc_input.setText("a")
@@ -710,7 +710,7 @@ def test_detail_add_item_via_dialog(window, monkeypatch):
 
     fake_dialog_exec(monkeypatch, LineItemDialog, fill_a)
     trigger_action(window, "Add item")
-    assert detail.total_label.text() == "Total: 100.00"
+    assert detail.total_label.text() == "Total: 100.00 CHF"
     assert detail.items_table.rowCount() == 1
     assert table_row(detail.items_table, 0)[1] == "a"
 
@@ -721,7 +721,7 @@ def test_detail_add_item_via_dialog(window, monkeypatch):
 
     fake_dialog_exec(monkeypatch, LineItemDialog, fill_b)
     detail.add_item()
-    assert detail.total_label.text() == "Total: 131.50"
+    assert detail.total_label.text() == "Total: 131.50 CHF"
     assert detail.items_table.rowCount() == 2
 
 
@@ -738,7 +738,7 @@ def test_detail_add_item_invalid_input_adds_nothing(window, monkeypatch):
     detail.add_item()
     assert window.storage.line_items_for_project(project.id) == []
     assert detail.items_table.rowCount() == 0
-    assert detail.total_label.text() == "Total: 0.00"
+    assert detail.total_label.text() == "Total: 0.00 CHF"
 
 
 def test_detail_line_items_rendered_as_table(window):
@@ -756,8 +756,8 @@ def test_detail_line_items_rendered_as_table(window):
     code, desc, qty, price, total = table_row(table, 0)
     assert desc == "a"
     assert qty == "2"
-    assert price == "50.00"
-    assert total == "100.00"
+    assert price == "50.00 CHF"
+    assert total == "100.00 CHF"
     assert code == "2"
 
 
@@ -774,7 +774,7 @@ def test_detail_delete_acts_on_selected_row(window):
 
     trigger_action(window, "Delete")
     assert len(window.storage.line_items_for_project(project.id)) == 1
-    assert detail.total_label.text() == "Total: 31.50"
+    assert detail.total_label.text() == "Total: 31.50 CHF"
     assert detail._selected_item_id is None
 
     # Delete without a selection shows an error
@@ -825,7 +825,7 @@ def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
     assert items[0].description == "edited"
     assert items[0].quantity == 1
     assert items[0].unit_price == 99.0
-    assert detail.total_label.text() == "Total: 99.00"
+    assert detail.total_label.text() == "Total: 99.00 CHF"
     assert table_row(detail.items_table, 0)[1] == "edited"
 
 
@@ -1310,7 +1310,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Einzelpreis",
         "Gesamt",
     ]
-    assert detail.total_label.text() == "Gesamt: 0,00"  # German decimal comma
+    assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
     assert action_texts(win) == [
         "Position hinzufügen",
         "Löschen",
@@ -1375,7 +1375,7 @@ def test_language_switch_retranslates_open_tabs(window, monkeypatch):
     menu_action(window, "File", "Preferences…").trigger()
 
     assert table_headers(detail.items_table)[0] == "CBS-Code"
-    assert detail.total_label.text() == "Gesamt: 0,00"  # German decimal comma
+    assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
     assert table_headers(window.cbs_overview.templates_table) == ["Vorlage", "Art"]
     assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
     assert window.tabs.tabText(window.tabs.indexOf(window.cbs_overview)) == "CBS-Vorlagen"
@@ -1618,7 +1618,7 @@ def test_undo_refreshes_open_project_tab(window):
 
     window.undo()
     assert detail.items_table.rowCount() == 0
-    assert detail.total_label.text() == "Total: 0.00"
+    assert detail.total_label.text() == "Total: 0.00 CHF"
 
 
 def test_redo_closes_tabs_of_newly_deleted_projects(window):
@@ -2510,3 +2510,92 @@ def test_overview_row_icons_survive_refresh(window, qapp):
     project_item = tree_item(window, "project", project.id)
     assert icon_image(folder_item.icon(0)) == icon_image(kind_icon("folder"))
     assert icon_image(project_item.icon(0)) == icon_image(kind_icon("project"))
+
+
+def test_project_panel_offers_a_currency_picker(window):
+    """The project panel lists the configured currencies, defaulting to CHF."""
+    trigger_action(window, "Add project")
+    panel = window.overview.panel
+    codes = [
+        panel.currency_combo.itemData(i) for i in range(panel.currency_combo.count())
+    ]
+    assert codes == ["CHF", "EUR", "USD"]
+    assert panel.selected_currency_code() == "CHF"
+    assert panel.currency_label.text() == "Currency"
+
+
+def test_project_panel_saves_the_picked_currency(window):
+    """Saving the panel stores the picked primary currency."""
+    trigger_action(window, "Add project")
+    panel = window.overview.panel
+    panel.name_input.setText("Demo")
+    index = panel.currency_combo.findData("USD")
+    panel.currency_combo.setCurrentIndex(index)
+    panel.save_button.click()
+    project = window.storage.list_projects()[0]
+    assert project.currency_code == "USD"
+
+
+def test_project_panel_shows_the_projects_currency(window):
+    """Editing a project preselects its stored primary currency."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, currency_code="EUR"
+    )
+    select_entry(window, "project", project.id)
+    panel = window.overview.panel
+    assert panel.selected_currency_code() == "EUR"
+
+
+def test_overview_total_uses_the_projects_currency(window):
+    """The overview Total column renders each project's own currency."""
+    usd = make_project(window, "Dollar")
+    window.storage.update_project(
+        usd.id, usd.name, usd.cbs_template_id, currency_code="USD"
+    )
+    eur = make_project(window, "Euro")
+    window.storage.update_project(
+        eur.id, eur.name, eur.cbs_template_id, currency_code="EUR"
+    )
+    for project in (usd, eur):
+        window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    window.overview.refresh()
+
+    rows = {
+        tree_row(window.overview.tree, r)[0]: tree_row(window.overview.tree, r)
+        for r in range(len(tree_items(window.overview.tree)))
+    }
+    assert rows["Dollar"][2] == "$100.00"
+    assert rows["Euro"][2] == "100.00 €"
+
+
+def test_detail_screen_amounts_use_the_projects_currency(window):
+    """The detail tab renders line items and total with the project currency."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, currency_code="USD"
+    )
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    project = window.storage.get_project(project.id)
+    detail = open_project_tab(window, project)
+    detail.refresh()
+
+    assert detail.total_label.text() == "Total: $100.00"
+    row = table_row(detail.items_table, 0)
+    assert row[3] == "$50.00"
+    assert row[4] == "$100.00"
+
+
+def test_detail_screen_amounts_follow_a_currency_change(window):
+    """Changing the primary currency re-renders the detail tab's amounts."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 1, 10.0, "2")
+    detail = open_project_tab(window, project)
+    assert detail.total_label.text() == "Total: 10.00 CHF"
+
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, currency_code="EUR"
+    )
+    detail.project = window.storage.get_project(project.id)
+    detail.refresh()
+    assert detail.total_label.text() == "Total: 10.00 €"

@@ -34,3 +34,36 @@ def test_format_amount_german_locale():
         assert format_amount(0) == "0,00"
     finally:
         set_language("en")
+
+
+def test_format_amount_with_suffix_symbol():
+    """A currency symbol after the amount is separated by a space."""
+    from pinke.models import Currency, SUFFIX
+
+    eur = Currency(code="EUR", symbol="€", symbol_position=SUFFIX)
+    assert format_amount(100, eur) == "100.00 €"
+    assert format_amount(0, eur) == "0.00 €"
+
+
+def test_format_amount_with_prefix_symbol():
+    """A currency symbol before the amount is written without a space."""
+    from pinke.models import Currency, PREFIX
+
+    usd = Currency(code="USD", symbol="$", symbol_position=PREFIX)
+    assert format_amount(100, usd) == "$100.00"
+
+
+def test_format_amount_currency_without_symbol_falls_back_to_code():
+    """A currency without a symbol renders its 3-letter code instead."""
+    from pinke.models import Currency, PREFIX, SUFFIX
+
+    chf_suffix = Currency(code="CHF", symbol="", symbol_position=SUFFIX)
+    assert format_amount(100, chf_suffix) == "100.00 CHF"
+    chf_prefix = Currency(code="CHF", symbol="", symbol_position=PREFIX)
+    assert format_amount(100, chf_prefix) == "CHF 100.00"
+
+
+def test_format_amount_without_currency_stays_plain():
+    """Without a currency the amount keeps its plain format."""
+    assert format_amount(100) == "100.00"
+    assert format_amount(100, None) == "100.00"

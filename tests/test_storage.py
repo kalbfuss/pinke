@@ -575,7 +575,14 @@ def test_snapshot_captures_all_data_tables(storage):
     """A snapshot holds every data table keyed by row id and column."""
     project = storage.create_project("Demo")
     state = storage.snapshot()
-    assert set(state) == {"projects", "line_items", "cbs_templates", "cbs_entries", "folders"}
+    assert set(state) == {
+        "projects",
+        "line_items",
+        "cbs_templates",
+        "cbs_entries",
+        "folders",
+        "currencies",
+    }
     assert state["projects"][project.id]["name"] == "Demo"
     assert state["cbs_entries"]  # the built-in seed is included
 
@@ -954,3 +961,162 @@ def test_migration_from_pre_position_database(tmp_path):
         assert project.position == 0
     finally:
         s.close()
+
+
+def test_currencies_are_seeded_on_first_start(storage):
+    """A fresh database starts with CHF, EUR, and USD."""
+    currencies = {c.code: c for c in storage.list_currencies()}
+    assert set(currencies) == {"CHF", "EUR", "USD"}
+    assert currencies["CHF"].symbol == ""
+    assert currencies["CHF"].symbol_position == "suffix"
+    assert currencies["EUR"].symbol == "€"
+    assert currencies["EUR"].symbol_position == "suffix"
+    assert currencies["USD"].symbol == "$"
+    assert currencies["USD"].symbol_position == "prefix"
+
+
+def test_new_projects_default_to_chf(storage):
+    """A project created without a currency gets the default CHF."""
+    project = storage.create_project("Demo")
+    assert project.currency_code == "CHF"
+    assert storage.default_currency_code() == "CHF"
+
+
+def test_project_currency_can_be_set_and_changed(storage):
+    """Projects store an explicit currency; update with None keeps it."""
+    project = storage.create_project("Demo", currency_code="USD")
+    assert project.currency_code == "USD"
+    updated = storage.update_project(project.id, "Demo", project.cbs_template_id)
+    assert updated.currency_code == "USD"  # None leaves it unchanged
+    updated = storage.update_project(
+        project.id, "Demo", project.cbs_template_id, currency_code="EUR"
+    )
+    assert updated.currency_code == "EUR"
+
+
+def test_project_currency_must_exist(storage):
+    """Creating or updating with an unknown currency code is rejected."""
+    with pytest.raises(ValidationError):
+        storage.create_project("Demo", currency_code="XXX")
+    project = storage.create_project("Demo")
+    with pytest.raises(ValidationError):
+        storage.update_project(
+            project.id, "Demo", project.cbs_template_id, currency_code="XXX"
+        )
+
+
+def test_currency_crud(storage):
+    """Currencies can be created, read, updated, and deleted."""
+    created = storage.create_currency("GBP", "£", "prefix")
+    assert created.code == "GBP"
+    assert storage.get_currency("GBP").symbol == "£"
+    updated = storage.update_currency("GBP", "£", "suffix")
+    assert updated.symbol_position == "suffix"
+    storage.delete_currency("GBP")
+    assert storage.get_currency("GBP") is None
+    storage.delete_currency("GBP")  # deleting a missing currency is a no-op
+
+
+def test_currency_code_must_be_unique_and_well_formed(storage):
+    """Duplicate and malformed currency codes are rejected."""
+    with pytest.raises(ValidationError):
+        storage.create_currency("CHF")
+    with pytest.raises(ValidationError):
+        storage.create_currency("CH")
+    with pytest.raises(ValidationError):
+        storage.create_currency("GBP", "£", "middle")
+
+
+def test_currency_in_use_cannot_be_deleted(storage):
+    """Deleting a currency that projects use is rejected."""
+    storage.create_project("Demo", currency_code="EUR")
+    with pytest.raises(ValidationError):
+        storage.delete_currency("EUR")
+    assert storage.get_currency("EUR") is not None
+
+
+def test_copied_projects_keep_their_currency(storage):
+    """Copy and duplicate carry the project's primary currency over."""
+    folder = storage.create_folder("F")
+    project = storage.create_project("Demo", folder_id=folder.id, currency_code="USD")
+    clone = storage.copy_project(project.id, None)
+    assert clone.currency_code == "USD"
+    folder_clone = storage.copy_folder(folder.id, None)
+    copied = [p for p in storage.list_projects() if p.folder_id == folder_clone.id]
+    assert [p.currency_code for p in copied] == ["USD"]
+
+
+def test_project_currency_is_backfilled_on_startup(tmp_path):
+    """Projects without a currency get the default when the DB is reopened."""
+    import sqlite3
+
+    db = tmp_path / "backfill_currency.db"
+    s = Storage(db)
+    try:
+        project = s.create_project("Demo")
+    finally:
+        s.close()
+    conn = sqlite3.connect(db)
+    conn.execute("UPDATE projects SET currency_code = NULL")
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        assert s.get_project(project.id).currency_code == "CHF"
+    finally:
+        s.close()
+
+
+def test_migration_from_pre_currency_database(tmp_path):
+    """A database without currencies gains the table, column, and defaults."""
+    import sqlite3
+
+    db = tmp_path / "old_currency.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
+        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
+        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
+        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',"
+        " folder_id INTEGER REFERENCES folders (id), position INTEGER);"
+        "CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES folders (id), position INTEGER);"
+        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
+        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
+        " cbs_code TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
+        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
+        " UNIQUE (template_id, code));"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+        "INSERT INTO projects (name, cbs_template_id) VALUES ('Old', 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        assert [c.code for c in s.list_currencies()] == ["CHF", "EUR", "USD"]
+        project = s.list_projects()[0]
+        assert project.currency_code == "CHF"
+    finally:
+        s.close()
+
+
+def test_snapshot_restore_roundtrip_with_currencies(storage):
+    """Snapshots include currencies; restoring undoes currency edits."""
+    storage.create_project("Demo", currency_code="CHF")
+    before = storage.snapshot()
+    storage.create_currency("GBP", "£", "prefix")
+    storage.update_currency("EUR", "EUR", "prefix")
+    storage.restore(before)
+    assert [c.code for c in storage.list_currencies()] == ["CHF", "EUR", "USD"]
+    assert storage.get_currency("EUR").symbol == "€"
+    assert storage.get_currency("EUR").symbol_position == "suffix"
