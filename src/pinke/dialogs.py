@@ -1,12 +1,13 @@
-"""Modal dialogs for pinke: line items, currencies, columns, and preferences.
+"""Modal dialogs for pinke: currencies, columns, and preferences.
 
-Projects are created and edited in the detail panel below the overview
-table (``ProjectEditorPanel`` in ``pinke.app``), not in a modal dialog.
-The dialogs validate through the shared rules in ``pinke.validation`` and the
+Projects and line items are created and edited in the detail panels next to
+the overview table and the line-item table (``ProjectEditorPanel`` and
+``LineItemEditorPanel`` in ``pinke.app``), not in modal dialogs. The
+dialogs validate through the shared rules in ``pinke.validation`` and the
 ``Storage`` methods, keep themselves open with an error message on invalid
-input, and expose their accept logic as plain methods (``add_line_item``,
-``save_currency``) so tests can drive them without a modal event loop. All
-visible texts go through ``pinke.i18n.tr()`` and follow the active language.
+input, and expose their accept logic as plain methods (``save_currency``)
+so tests can drive them without a modal event loop. All visible texts go
+through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
@@ -31,15 +32,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.cbs import INDENT, entry_depths, localized_entry_label
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
-from pinke.models import Currency, LineItem, PREFIX, SUFFIX, Project, format_amount
+from pinke.models import Currency, PREFIX, SUFFIX
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
 from pinke.validation import (
     ValidationError,
-    parse_number,
     require_currency_code,
     require_symbol_position,
 )
@@ -158,123 +157,6 @@ class ColumnsDialog(QDialog):
             self.list.item(row).data(Qt.ItemDataRole.UserRole)
             for row in range(self.list.count())
         ]
-
-
-class LineItemDialog(QDialog):
-    """Modal dialog for adding a line item to a project or editing an existing one.
-
-    Without ``item`` the dialog adds a new line item on accept; with ``item``
-    it is prefilled with that item's values and updates it on accept.
-    """
-
-    def __init__(
-        self,
-        storage: Storage,
-        project: Project,
-        parent: QWidget | None = None,
-        item: LineItem | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.storage = storage
-        self.project = project
-        self.item = item
-        self.created_item: LineItem | None = None
-        self.setWindowTitle(tr("Edit item") if item is not None else tr("Add item"))
-
-        self.desc_input = _make_line_edit(tr("Description"))
-        self.code_combo = QComboBox()
-        self.qty_input = _make_line_edit(tr("Qty"))
-        self.price_input = _make_line_edit(tr("Price"))
-        self.error_label = make_error_label(self)
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Cancel
-        )
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-
-        form = QFormLayout()
-        form.addRow(tr("Description"), self.desc_input)
-        form.addRow(tr("CBS code"), self.code_combo)
-        form.addRow(tr("Qty"), self.qty_input)
-        form.addRow(tr("Unit price"), self.price_input)
-        layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(self.error_label)
-        layout.addWidget(self.buttons)
-
-        self._load_codes()
-        if item is not None:
-            self._fill_fields(item)
-
-    def _fill_fields(self, item: LineItem) -> None:
-        """Prefill the dialog fields with an existing line item's values."""
-        self.desc_input.setText(item.description)
-        self.qty_input.setText(f"{item.quantity:g}")
-        self.price_input.setText(format_amount(item.unit_price))
-        index = self.code_combo.findData(item.cbs_code)
-        if index >= 0:
-            self.code_combo.setCurrentIndex(index)
-
-    def _load_codes(self) -> None:
-        """Fill the CBS code picker with the project template's entries."""
-        template = self.storage.get_template(self.project.cbs_template_id)
-        entries = self.storage.entries_for_template(template.id) if template else []
-        depths = entry_depths(entries)
-        self.code_combo.clear()
-        for entry in entries:
-            self.code_combo.addItem(
-                INDENT * depths.get(entry.id, 0)
-                + localized_entry_label(template, entry),
-                userData=entry.code,
-            )
-        if self.code_combo.count():
-            self.code_combo.setCurrentIndex(0)
-
-    def selected_code(self) -> str:
-        """The CBS code of the picked entry, or "" when the picker is empty."""
-        data = self.code_combo.currentData()
-        return data if data is not None else ""
-
-    def save(self) -> LineItem | None:
-        """Add or update the line item from the dialog fields.
-
-        Returns the saved line item, or None after showing the validation
-        error in the dialog's error label.
-        """
-        try:
-            quantity = parse_number(self.qty_input.text(), "quantity")
-            price = parse_number(self.price_input.text(), "unit price")
-            if self.item is None:
-                item = self.storage.add_line_item(
-                    self.project.id,
-                    self.desc_input.text(),
-                    quantity,
-                    price,
-                    self.selected_code(),
-                )
-            else:
-                item = self.storage.update_line_item(
-                    self.item.id,
-                    self.desc_input.text(),
-                    quantity,
-                    price,
-                    self.selected_code(),
-                )
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return None
-        if item is None:
-            self.error_label.setText(tr("line item does not exist"))
-            return None
-        self.error_label.setText("")
-        return item
-
-    def accept(self) -> None:
-        """Close with Accept only when the line item was saved successfully."""
-        item = self.save()
-        if item is not None:
-            self.created_item = item
-            super().accept()
 
 
 def _position_label(position: str) -> str:

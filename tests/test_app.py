@@ -28,7 +28,7 @@ from pinke.app import (
     ProjectDetailScreen,
     kind_icon,
 )
-from pinke.dialogs import ColumnsDialog, LineItemDialog, PreferencesDialog
+from pinke.dialogs import ColumnsDialog, PreferencesDialog
 from pinke.i18n import GERMAN, LANGUAGE_SETTING_KEY, set_language
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 
@@ -720,48 +720,50 @@ def test_detail_has_no_input_row(window):
         assert not hasattr(detail, attribute)
 
 
-def test_detail_add_item_via_dialog(window, monkeypatch):
+def test_detail_add_item_via_panel(window):
+    """Add item opens the panel in create mode; Save adds the line item."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
     assert detail.total_label.text() == "Total: 0.00 CHF"
 
-    def fill_a(dialog):
-        dialog.desc_input.setText("a")
-        dialog.qty_input.setText("2")
-        dialog.price_input.setText("50")
-
-    fake_dialog_exec(monkeypatch, LineItemDialog, fill_a)
     trigger_action(window, "Add item")
+    panel = detail.panel
+    assert not panel.isHidden() and panel.creating
+    panel.details_input.setText("a")
+    panel.qty_input.setText("2")
+    panel.price_input.setText("50")
+    panel.save_button.click()
     assert detail.total_label.text() == "Total: 100.00 CHF"
     assert detail.items_table.rowCount() == 1
-    assert table_row(detail.items_table, 0)[1] == "a"
+    assert table_row(detail.items_table, 0)[2] == "a"
+    assert not panel.creating  # switches to edit mode after saving
 
-    def fill_b(dialog):
-        dialog.desc_input.setText("b")
-        dialog.qty_input.setText("3")
-        dialog.price_input.setText("10.5")
-
-    fake_dialog_exec(monkeypatch, LineItemDialog, fill_b)
-    detail.add_item()
+    trigger_action(window, "Add item")
+    panel.details_input.setText("b")
+    panel.qty_input.setText("3")
+    panel.price_input.setText("10.5")
+    panel.save_button.click()
     assert detail.total_label.text() == "Total: 131.50 CHF"
     assert detail.items_table.rowCount() == 2
 
 
-def test_detail_add_item_invalid_input_adds_nothing(window, monkeypatch):
+def test_detail_add_item_invalid_input_adds_nothing(window):
+    """Invalid panel input shows an error, keeps the panel open, adds nothing."""
     project = make_project(window)
     detail = open_project_tab(window, project)
 
-    def fill(dialog):
-        dialog.desc_input.setText("bad")
-        dialog.qty_input.setText("0")
-        dialog.price_input.setText("1")
-
-    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
     detail.add_item()
+    panel = detail.panel
+    panel.details_input.setText("bad")
+    panel.qty_input.setText("0")
+    panel.price_input.setText("1")
+    panel.save_button.click()
     assert window.storage.line_items_for_project(project.id) == []
     assert detail.items_table.rowCount() == 0
     assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert "greater than zero" in panel.error_label.text()
+    assert not panel.isHidden()  # the panel stays open on invalid input
 
 
 def test_detail_line_items_rendered_as_table(window):
@@ -774,10 +776,18 @@ def test_detail_line_items_rendered_as_table(window):
     table = detail.items_table
     assert isinstance(table, QTableWidget)
     assert table.selectionBehavior() == QAbstractItemView.SelectRows
-    assert table_headers(table) == ["CBS code", "Description", "Qty", "Unit price", "Total"]
+    assert table_headers(table) == [
+        "CBS code",
+        "Description",
+        "Details",
+        "Qty",
+        "Unit price",
+        "Total",
+    ]
     assert table.rowCount() == 1
-    code, desc, qty, price, total = table_row(table, 0)
-    assert desc == "a"
+    code, cbs_title, details, qty, price, total = table_row(table, 0)
+    assert details == "a"
+    assert cbs_title == "Building"  # the CBS entry's title from the template
     assert qty == "2"
     assert price == "50.00 CHF"
     assert total == "100.00 CHF"
@@ -823,27 +833,32 @@ def test_table_column_alignment(window):
         assert align_of(overview.topLevelItem(0).textAlignment(column)) == expected
 
     items = detail.items_table
-    for column, expected in enumerate(["left", "left", "right", "right", "right"]):
+    for column, expected in enumerate(
+        ["left", "left", "left", "right", "right", "right"]
+    ):
         assert align_of(items.horizontalHeaderItem(column).textAlignment()) == expected
         assert align_of(items.item(0, column).textAlignment()) == expected
 
 
-def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
-    """Double-clicking a line-item row opens the edit dialog and applies changes."""
+def test_detail_selecting_row_opens_edit_panel(window):
+    """Selecting a line-item row opens the panel prefilled with its values."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
     detail.refresh()
 
-    def fill(dialog):
-        assert dialog.windowTitle() == "Edit item"
-        assert dialog.desc_input.text() == "a"  # prefilled with the item's values
-        dialog.desc_input.setText("edited")
-        dialog.qty_input.setText("1")
-        dialog.price_input.setText("99")
+    detail.items_table.selectRow(0)
+    panel = detail.panel
+    assert not panel.isHidden() and not panel.creating
+    assert panel.item_id is not None
+    assert panel.details_input.text() == "a"  # prefilled with the item's values
+    assert panel.qty_input.text() == "2"
+    assert panel.selected_code() == "2"
 
-    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
-    detail.items_table.cellDoubleClicked.emit(0, 0)
+    panel.details_input.setText("edited")
+    panel.qty_input.setText("1")
+    panel.price_input.setText("99")
+    panel.save_button.click()
 
     items = window.storage.line_items_for_project(project.id)
     assert len(items) == 1
@@ -851,7 +866,54 @@ def test_detail_double_click_opens_edit_dialog(window, monkeypatch):
     assert items[0].quantity == 1
     assert items[0].unit_price == 99.0
     assert detail.total_label.text() == "Total: 99.00 CHF"
-    assert table_row(detail.items_table, 0)[1] == "edited"
+    assert table_row(detail.items_table, 0)[2] == "edited"
+
+
+def test_detail_panel_close_hides_and_click_reopens(window):
+    """Close hides the panel; clicking the row again reopens it."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
+
+    detail.items_table.selectRow(0)
+    panel = detail.panel
+    assert not panel.isHidden()
+    panel.close_button.click()
+    assert panel.isHidden()
+    detail.items_table.cellClicked.emit(0, 0)
+    assert not panel.isHidden()
+
+
+def test_detail_panel_delete_removes_item(window):
+    """Delete in the panel removes the line item and hides the panel."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    detail.refresh()
+
+    detail.items_table.selectRow(0)
+    panel = detail.panel
+    panel.delete_button.click()
+    assert window.storage.line_items_for_project(project.id) == []
+    assert panel.isHidden()
+    assert detail.total_label.text() == "Total: 0.00 CHF"
+
+
+def test_detail_panel_allows_empty_details(window):
+    """The Details field is optional; saving without it succeeds."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+
+    detail.add_item()
+    panel = detail.panel
+    panel.qty_input.setText("2")
+    panel.price_input.setText("50")
+    panel.save_button.click()
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].description == ""
+    assert panel.error_label.text() == ""
 
 
 def test_tables_stretch_to_full_width(window, qapp):
@@ -876,8 +938,12 @@ def test_tables_stretch_to_full_width(window, qapp):
         for column in range(table.columnCount()):
             assert header.sectionResizeMode(column) == QHeaderView.Interactive
         total = sum(header.sectionSize(c) for c in range(table.columnCount()))
-        # the overview tree reserves a strip for its gear button
-        strip = COLUMNS_BUTTON_STRIP if isinstance(table, QTreeWidget) else 0
+        # the overview tree and the items table reserve a strip for their gear button
+        strip = (
+            COLUMNS_BUTTON_STRIP
+            if isinstance(table, QTreeWidget) or table is detail.items_table
+            else 0
+        )
         assert abs(total - (header.width() - strip)) <= 2
 
 
@@ -1156,7 +1222,7 @@ def test_overview_sort_by_total_keeps_row_mapping(window):
     assert window.overview._selected == ("project", p_high.id)
 
 
-def test_line_items_sort_numeric_and_keep_row_mapping(window, monkeypatch):
+def test_line_items_sort_numeric_and_keep_row_mapping(window):
     """Qty sorts numerically (2 before 10); selection/edit/delete follow the sort."""
     project = make_project(window)
     detail = open_project_tab(window, project)
@@ -1167,30 +1233,32 @@ def test_line_items_sort_numeric_and_keep_row_mapping(window, monkeypatch):
     header = table.horizontalHeader()
 
     # natural order is insertion order
-    assert [table_row(table, r)[1] for r in range(2)] == ["ten", "two"]
+    assert [table_row(table, r)[2] for r in range(2)] == ["ten", "two"]
 
-    header.sectionClicked.emit(2)  # Qty ascending: numeric, so 2 before 10
-    assert [table_row(table, r)[1] for r in range(2)] == ["two", "ten"]
+    header.sectionClicked.emit(3)  # Qty ascending: numeric, so 2 before 10
+    assert [table_row(table, r)[2] for r in range(2)] == ["two", "ten"]
     assert header.sortIndicatorOrder() == Qt.AscendingOrder
 
     items = window.storage.line_items_for_project(project.id)  # insertion order
     table.selectRow(0)  # visual row 0 is "two" after sorting
     assert detail._selected_item_id == items[1].id
 
-    # double-click edits the item of the sorted row
-    def fill(dialog):
-        assert dialog.desc_input.text() == "two"
-        dialog.desc_input.setText("TWO")
-
-    fake_dialog_exec(monkeypatch, LineItemDialog, fill)
-    table.cellDoubleClicked.emit(0, 0)
-    descriptions = {i.description for i in window.storage.line_items_for_project(project.id)}
+    # the panel edits the item of the sorted row
+    panel = detail.panel
+    assert panel.details_input.text() == "two"
+    panel.details_input.setText("TWO")
+    panel.save_button.click()
+    descriptions = {
+        i.description for i in window.storage.line_items_for_project(project.id)
+    }
     assert descriptions == {"ten", "TWO"}
 
     # toolbar Delete removes the selected sorted row's item
     table.selectRow(0)
     trigger_action(window, "Delete")
-    remaining = [i.description for i in window.storage.line_items_for_project(project.id)]
+    remaining = [
+        i.description for i in window.storage.line_items_for_project(project.id)
+    ]
     assert remaining == ["ten"]
 
 
@@ -1201,14 +1269,14 @@ def test_sort_survives_data_refresh(window):
     window.storage.add_line_item(project.id, "b", 2, 1.0, "2")
     detail.refresh()
     header = detail.items_table.horizontalHeader()
-    header.sectionClicked.emit(1)  # Description ascending
+    header.sectionClicked.emit(2)  # Details ascending
 
     window.storage.add_line_item(project.id, "a", 1, 1.0, "2")
     detail.refresh()
     table = detail.items_table
-    assert [table_row(table, r)[1] for r in range(2)] == ["a", "b"]
+    assert [table_row(table, r)[2] for r in range(2)] == ["a", "b"]
     assert header.isSortIndicatorShown()
-    assert header.sortIndicatorSection() == 1
+    assert header.sortIndicatorSection() == 2
 
 
 def test_cbs_templates_sort_and_selection(window):
@@ -1340,6 +1408,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert table_headers(detail.items_table) == [
         "CBS-Code",
         "Beschreibung",
+        "Details",
         "Menge",
         "Einzelpreis",
         "Gesamt",
@@ -2625,8 +2694,8 @@ def test_detail_screen_amounts_use_the_projects_currency(window):
 
     assert detail.total_label.text() == "Total: $100.00"
     row = table_row(detail.items_table, 0)
-    assert row[3] == "$50.00"
-    assert row[4] == "$100.00"
+    assert row[4] == "$50.00"
+    assert row[5] == "$100.00"
 
 
 def test_detail_screen_amounts_follow_a_currency_change(window):
@@ -2979,6 +3048,118 @@ def test_sorting_works_on_a_moved_column(window, qapp):
     header.sectionClicked.emit(TOTAL_COLUMN)
     assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
     assert header.sortIndicatorSection() == TOTAL_COLUMN
+
+
+def items_header(detail):
+    """The line-item table's header view."""
+    return detail.items_table.horizontalHeader()
+
+
+def test_items_default_columns_show_all_six(window):
+    """All six line-item columns are visible by default; CBS code is first."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    header = items_header(detail)
+    hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
+    assert hidden == []
+    assert header.visualIndex(0) == 0  # CBS code first
+
+
+def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
+    """Accepting the dialog hides a column, stores it, and survives a restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+
+    def fill(dialog):
+        items = {
+            dialog.list.item(row).text(): dialog.list.item(row)
+            for row in range(dialog.list.count())
+        }
+        code_item = items["CBS code"]
+        assert code_item.checkState() == Qt.Checked
+        code_item.setCheckState(Qt.Unchecked)
+        assert code_item.checkState() == Qt.Checked  # the locked column stays checked
+        items["Details"].setCheckState(Qt.Unchecked)
+
+    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
+    detail.column_config.button.click()
+
+    header = items_header(detail)
+    assert header.isSectionHidden(2)  # Details hidden
+    assert not header.isSectionHidden(1)  # Description shown
+    assert settings.value("columns/project-itemsVisible") == (
+        "code,description,qty,price,total"
+    )
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    header2 = items_header(detail2)
+    assert header2.isSectionHidden(2)
+    assert not header2.isSectionHidden(1)
+
+
+def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A dragged items-column order is restored; CBS code stays first."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+    win.show()
+    qapp.processEvents()
+    header = items_header(detail)
+    header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # CBS code still first
+    assert win.settings.value("columns/project-itemsOrder") == (
+        "code,total,description,details,qty,price"
+    )
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    header2 = items_header(detail2)
+    assert header2.visualIndex(5) == 1  # Total still second
+    assert header2.visualIndex(0) == 0  # CBS code still first
+
+
+def test_items_locked_column_cannot_be_moved_from_first(window, qapp):
+    """CBS code stays first when dragged away or another column moves forward."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    header = items_header(detail)
+    header.moveSection(header.visualIndex(0), 3)  # CBS code dragged away
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # pulled back to the front
+
+    header.moveSection(header.visualIndex(2), 0)  # Details dragged to the front
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # CBS code still first
+    assert header.visualIndex(2) == 1  # Details directly after it
+
+
+def test_item_panel_labels_follow_the_active_language(window):
+    """The line-item panel's labels are translated to German."""
+    set_language(GERMAN)
+    try:
+        project = make_project(window)
+        detail = open_project_tab(window, project)
+        detail.add_item()
+        panel = detail.panel
+        assert panel.code_label.text() == "CBS-Code"
+        assert panel.details_label.text() == "Details"
+        assert panel.qty_label.text() == "Menge"
+        assert panel.price_label.text() == "Einzelpreis"
+        assert panel.save_button.text() == "Speichern"
+        assert panel.delete_button.text() == "Löschen"
+    finally:
+        set_language("en")
 
 
 def test_columns_dialog_reorders_and_persists(window, monkeypatch):

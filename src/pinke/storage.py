@@ -825,7 +825,7 @@ class Storage:
         project = self.get_project(project_id)
         if project is None:
             raise ValidationError(tr("project does not exist"))
-        description = require_non_empty(description, "description")
+        description = (description or "").strip()
         quantity = require_positive_quantity(float(quantity))
         unit_price = require_non_negative_price(float(unit_price))
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
@@ -852,7 +852,7 @@ class Storage:
         row = self._session.get(LineItemRow, item_id)
         if row is None:
             return None
-        description = require_non_empty(description, "description")
+        description = (description or "").strip()
         quantity = require_positive_quantity(float(quantity))
         unit_price = require_non_negative_price(float(unit_price))
         project = self.get_project(row.project_id)

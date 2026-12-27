@@ -7,8 +7,9 @@ toolbar rebuilt for the active tab, and a tab widget as the central workspace:
 a permanent project overview tab plus one closable tab per open project or CBS
 template. The project overview is a ``QTreeWidget`` grouping projects in
 folders; the other tables are ``QTableWidget`` with whole-row selection and
-stretched columns. Toolbar actions act on the selected row. Creation
-dialogs live in
+stretched columns. Toolbar actions act on the selected row. Projects,
+folders, and line items are created and edited in detail panels next to
+their tables; the modal dialogs (currencies, columns, preferences) live in
 ``pinke.dialogs``.
 """
 from __future__ import annotations
@@ -72,7 +73,7 @@ from pinke.cbs import (
     localized_entry_label,
     localized_entry_title,
 )
-from pinke.dialogs import ColumnsDialog, LineItemDialog, PreferencesDialog
+from pinke.dialogs import ColumnsDialog, PreferencesDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
     SYSTEM,
@@ -92,7 +93,7 @@ from pinke.undo import (
     UndoableStorage,
     UndoStack,
 )
-from pinke.validation import ValidationError
+from pinke.validation import ValidationError, parse_number
 
 DB_FILENAME = "pinke.db"
 TOP_LEVEL_LABEL = "top level"
@@ -116,25 +117,43 @@ header state. Locked columns (Name) are always visible.
 DEFAULT_OVERVIEW_COLUMNS = ("name", "sponsor", "manager", "location", "total")
 """Column keys visible when no configuration is stored."""
 
-OVERVIEW_VISIBLE_SETTING_KEY = "columns/overviewVisible"
-"""QSettings key of the configured visible overview column keys."""
-
-OVERVIEW_ORDER_SETTING_KEY = "columns/overviewOrder"
-"""QSettings key of the configured overview column order (visual, all keys)."""
-
 OVERVIEW_COLUMN_INDEX = {
     key: index for index, (key, _label, _locked) in enumerate(OVERVIEW_COLUMNS)
 }
 """Map of overview column key to its stable logical index."""
-
-NAME_COLUMN_INDEX = OVERVIEW_COLUMN_INDEX["name"]
-"""Logical index of the Name column, which always stays first."""
 
 TOTAL_COLUMN_INDEX = OVERVIEW_COLUMN_INDEX["total"]
 """Fixed index of the Total column in the overview tree."""
 
 COLUMNS_BUTTON_STRIP = 26
 """Pixel strip reserved at the header's right end for the columns button."""
+
+ITEM_COLUMNS: list[tuple[str, str, bool]] = [
+    ("code", "CBS code", True),
+    ("description", "Description", False),
+    ("details", "Details", False),
+    ("qty", "Qty", False),
+    ("price", "Unit price", False),
+    ("total", "Total", False),
+]
+"""Line-item table columns as (key, header msgid, locked) in display order.
+
+The table always has all columns with stable indices; visibility is pure
+header state. The locked CBS-code column is always visible and first (the
+analog of the overview's Name). ``description`` is the CBS entry's title
+from the project's template; ``details`` is the line item's own text.
+"""
+
+DEFAULT_ITEM_COLUMNS = ("code", "description", "details", "qty", "price", "total")
+"""Column keys visible when no configuration is stored."""
+
+ITEM_COLUMN_INDEX = {
+    key: index for index, (key, _label, _locked) in enumerate(ITEM_COLUMNS)
+}
+"""Map of line-item column key to its stable logical index."""
+
+ITEM_PANEL_WIDTH_SETTING_KEY = "itemPanel/width"
+"""QSettings key of the persisted line-item detail panel width."""
 
 
 def _default_data_dir() -> str:
@@ -853,6 +872,254 @@ class ColumnWidths(QObject):
         self.settings.setValue(self._settings_key(), widths)
 
 
+class ColumnConfig(QObject):
+    """Configurable column visibility and order for one table or tree.
+
+    Generalizes the overview's column machinery for reuse on any
+    ``QTableWidget``/``QTreeWidget`` with a registry of
+    ``(key, header msgid, locked)`` columns. The visible keys persist
+    under ``columns/<key>Visible``, the visual order of all keys under
+    ``columns/<key>Order``; the column widths live in a ``ColumnWidths``
+    under ``columns/<key>``, persisted by column identity. A gear button
+    at the header's right end opens the ``ColumnsDialog``; dragging header
+    sections reorders the columns, with the locked column (e.g. Name)
+    always kept first. Hiding the sorted column clears the passed
+    ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
+    dialog application so the owning screen can rebuild its rows.
+    """
+
+    def __init__(
+        self,
+        table: QTableWidget | QTreeWidget,
+        settings: QSettings,
+        key: str,
+        columns: list[tuple[str, str, bool]],
+        sort: TableSort | TreeSort | None = None,
+        default_visible: tuple[str, ...] | None = None,
+        on_change: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(table)
+        self.table = table
+        self.settings = settings
+        self.key = key
+        self.columns = columns
+        self.sort = sort
+        self._on_change = on_change
+        self._default_visible = tuple(
+            default_visible or [column_key for column_key, _label, _locked in columns]
+        )
+        self._index = {
+            column_key: index
+            for index, (column_key, _label, _locked) in enumerate(columns)
+        }
+        self._locked_key = next(
+            (column_key for column_key, _label, locked in columns if locked), None
+        )
+        self._moving_locked = False
+        self._applying = False
+        header = self._header()
+        header.setSectionsMovable(True)
+        # order and visibility before ColumnWidths validates the saved widths
+        self._apply_column_order()
+        self._apply_column_visibility()
+        self.column_widths = ColumnWidths(
+            table,
+            settings,
+            key,
+            right_strip=COLUMNS_BUTTON_STRIP,
+            column_keys=[column_key for column_key, _label, _locked in columns],
+        )
+        header.sectionMoved.connect(self._on_section_moved)
+        self.button = QToolButton(table)
+        self.button.setIcon(make_glyph_icon("⚙", 16))
+        self.button.clicked.connect(self.open_dialog)
+        table.installEventFilter(self)
+        self._place_button()
+
+    def _header(self) -> QHeaderView:
+        """The header view of the table or tree."""
+        if isinstance(self.table, QTreeWidget):
+            return self.table.header()
+        return self.table.horizontalHeader()
+
+    def _visible_setting_key(self) -> str:
+        """The QSettings key of the configured visible column keys."""
+        return f"columns/{self.key}Visible"
+
+    def _order_setting_key(self) -> str:
+        """The QSettings key of the configured column order (visual, all keys)."""
+        return f"columns/{self.key}Order"
+
+    def _setting_parts(self, raw: object) -> list[str]:
+        """Normalize a QSettings value to a list of strings."""
+        if isinstance(raw, (list, tuple)):
+            return [str(part) for part in raw]
+        return str(raw).split(",")
+
+    def visible_keys(self) -> list[str]:
+        """The configured visible column keys; the locked key is always included.
+
+        Unknown keys are dropped; an absent or unusable setting falls back
+        to the default column set.
+        """
+        raw = self.settings.value(self._visible_setting_key())
+        if raw is None:
+            return list(self._default_visible)
+        parts = self._setting_parts(raw)
+        keys = [
+            column_key
+            for column_key, _label, _locked in self.columns
+            if column_key in parts
+        ]
+        if self._locked_key is not None and self._locked_key not in keys:
+            keys.insert(0, self._locked_key)
+        return keys or list(self._default_visible)
+
+    def order_keys(self) -> list[str]:
+        """The persisted column order: known keys, deduplicated, locked first.
+
+        Missing keys append in registry order; an absent setting yields the
+        registry order.
+        """
+        known = [column_key for column_key, _label, _locked in self.columns]
+        raw = self.settings.value(self._order_setting_key())
+        if raw is None:
+            return known
+        keys: list[str] = []
+        for part in self._setting_parts(raw):
+            column_key = part.strip()
+            if column_key in known and column_key not in keys:
+                keys.append(column_key)
+        keys += [column_key for column_key in known if column_key not in keys]
+        if self._locked_key is not None:
+            keys.remove(self._locked_key)
+            keys.insert(0, self._locked_key)
+        return keys
+
+    def _apply_column_order(self) -> None:
+        """Move the header sections into the persisted visual order.
+
+        Sections are placed left to right; already-placed sections are not
+        disturbed. Runs at construction before the ``sectionMoved`` listener
+        is connected.
+        """
+        header = self._header()
+        for visual, column_key in enumerate(self.order_keys()):
+            logical = self._index[column_key]
+            header.moveSection(header.visualIndex(logical), visual)
+
+    def _apply_column_visibility(self) -> None:
+        """Show/hide the header sections per the configured visible columns.
+
+        Runs inside the ``ColumnWidths`` update pause when it exists, so
+        the transient section resize signals of ``setSectionHidden`` are
+        never treated as user drags. Hiding the sorted column resets the
+        sorting to the manual order.
+        """
+        visible = set(self.visible_keys())
+        header = self._header()
+        widths = getattr(self, "column_widths", None)
+        if widths is not None:
+            widths.begin_update()
+        try:
+            for index, (column_key, _label, _locked) in enumerate(self.columns):
+                header.setSectionHidden(index, column_key not in visible)
+        finally:
+            if widths is not None:
+                widths.end_update()
+        if (
+            self.sort is not None
+            and self.sort.column is not None
+            and header.isSectionHidden(self.sort.column)
+        ):
+            self.sort.clear()  # a hidden sort column resets to manual order
+
+    def _save_column_order(self) -> None:
+        """Persist the visual order of all columns, including hidden ones."""
+        header = self._header()
+        logicals = sorted(
+            range(header.count()), key=lambda column: header.visualIndex(column)
+        )
+        keys = [self.columns[column][0] for column in logicals]
+        self.settings.setValue(self._order_setting_key(), ",".join(keys))
+
+    def _on_section_moved(
+        self, logical: int, old_visual: int, new_visual: int
+    ) -> None:
+        """Keep the locked column first, persist the order, re-lay out widths.
+
+        When the locked column is not first (dragged away, or another column
+        dragged to the front), it is moved back to visual position 0; the
+        ``_moving_locked`` guard ignores the nested ``sectionMoved`` emission
+        of that correction move, and ``_applying`` ignores the programmatic
+        moves of a dialog application.
+        """
+        if self._moving_locked or self._applying:
+            return
+        header = self._header()
+        if self._locked_key is not None:
+            locked = self._index[self._locked_key]
+            if header.visualIndex(locked) != 0:
+                self._moving_locked = True
+                try:
+                    header.moveSection(header.visualIndex(locked), 0)
+                finally:
+                    self._moving_locked = False
+        self._save_column_order()
+        self.column_widths.refresh_layout()
+
+    def open_dialog(self) -> None:
+        """Open the column dialog, persist visibility and order, and apply both."""
+        dialog = ColumnsDialog(
+            self.columns,
+            self.visible_keys(),
+            self.order_keys(),
+            self.table,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return
+        self.settings.setValue(
+            self._visible_setting_key(), ",".join(dialog.visible_keys())
+        )
+        self.settings.setValue(
+            self._order_setting_key(), ",".join(dialog.ordered_keys())
+        )
+        self._apply_column_configuration()
+
+    def _apply_column_configuration(self) -> None:
+        """Apply the persisted order and visibility after a dialog change.
+
+        The ``_applying`` guard keeps the programmatic section moves from
+        triggering the ``sectionMoved`` handler (which would re-save
+        intermediate orders); the layout is refreshed once at the end.
+        """
+        self._applying = True
+        try:
+            self._apply_column_order()
+            self._apply_column_visibility()
+        finally:
+            self._applying = False
+        self.column_widths.refresh_layout()
+        if self._on_change is not None:
+            self._on_change()
+
+    def _place_button(self) -> None:
+        """Keep the columns button at the right end of the header row."""
+        self.button.setFixedSize(
+            COLUMNS_BUTTON_STRIP - 2, max(18, self._header().height())
+        )
+        self.button.move(self.table.width() - self.button.width() - 2, 0)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Reposition the columns button when the table is resized."""
+        if watched is self.table and event.type() == QEvent.Type.Resize:
+            self._place_button()
+        return super().eventFilter(watched, event)
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to the button tooltip."""
+        self.button.setToolTip(tr("Configure columns"))
+
 
 def _as_bool(value) -> bool:
     """Interpret a QSettings value as bool (INI roundtrips may yield strings)."""
@@ -1466,6 +1733,153 @@ class FolderEditorPanel(QWidget):
         self.shown.emit()
 
 
+class LineItemEditorPanel(QWidget):
+    """Editable detail panel for a line item: CBS code, details, quantity, price.
+
+    Oriented at ``ProjectEditorPanel``: pure presentation and user input;
+    the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
+    numeric texts, and calls the storage. Two modes: creating a new line
+    item (``show_new``) and editing an existing one (``show_item``). The
+    CBS code picker lists the project template's entries with indented
+    labels. All texts go through ``tr()`` and follow the active language.
+    """
+
+    shown = Signal()
+    """Emitted from showEvent; the screen uses it to restore the panel width."""
+
+    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.creating = True
+        """True in create mode, False when editing an existing line item."""
+        self.item_id: int | None = None
+        """The edited line item's id in edit mode, None in create mode."""
+
+        # Created first so the default tab order (creation order) matches the
+        # visual order: the close symbol sits topmost in the panel.
+        self.close_button = QToolButton()
+        self.close_button.setText("×")
+        self.close_button.setAutoRaise(True)
+        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
+
+        self.code_label = QLabel()
+        self.details_label = QLabel()
+        self.qty_label = QLabel()
+        self.price_label = QLabel()
+        for label in (
+            self.code_label,
+            self.details_label,
+            self.qty_label,
+            self.price_label,
+        ):
+            label.setWordWrap(True)  # longer translations wrap, not clip
+        self.code_combo = QComboBox()
+        self.details_input = QLineEdit()
+        self.qty_input = QLineEdit()
+        self.price_input = QLineEdit()
+        self.error_label = make_error_label()
+
+        self.save_button = QPushButton()
+        self.delete_button = QPushButton()
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
+        form.addRow(self.code_label, self.code_combo)
+        form.addRow(self.details_label, self.details_input)
+        form.addRow(self.qty_label, self.qty_input)
+        form.addRow(self.price_label, self.price_input)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
+        layout.addWidget(self.error_label)
+        layout.addLayout(buttons)
+        layout.addStretch(1)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.code_label.setText(tr("CBS code"))
+        self.details_label.setText(tr("Details"))
+        self.qty_label.setText(tr("Qty"))
+        self.price_label.setText(tr("Unit price"))
+        self.save_button.setText(tr("Save"))
+        self.delete_button.setText(tr("Delete"))
+        self.close_button.setToolTip(tr("Close"))
+
+    def _load_codes(self, project: Project) -> None:
+        """Fill the CBS code picker with the project template's entries."""
+        template = self.storage.get_template(project.cbs_template_id)
+        entries = self.storage.entries_for_template(template.id) if template else []
+        depths = entry_depths(entries)
+        self.code_combo.clear()
+        for entry in entries:
+            self.code_combo.addItem(
+                INDENT * depths.get(entry.id, 0)
+                + localized_entry_label(template, entry),
+                userData=entry.code,
+            )
+        if self.code_combo.count():
+            self.code_combo.setCurrentIndex(0)
+
+    def selected_code(self) -> str:
+        """The CBS code of the picked entry, or "" when the picker is empty."""
+        data = self.code_combo.currentData()
+        return str(data) if data is not None else ""
+
+    def show_new(self, project: Project) -> None:
+        """Switch to create mode: empty fields, first CBS code, no Delete."""
+        self.creating = True
+        self.item_id = None
+        self.details_input.clear()
+        self.qty_input.clear()
+        self.price_input.clear()
+        self._load_codes(project)
+        self.delete_button.setVisible(False)
+        self.set_error("")
+
+    def show_item(self, project: Project, item: LineItem) -> None:
+        """Switch to edit mode and fill the fields with the item's data."""
+        self.creating = False
+        self.item_id = item.id
+        self.details_input.setText(item.description)
+        self.qty_input.setText(f"{item.quantity:g}")
+        self.price_input.setText(format_amount(item.unit_price))
+        self._load_codes(project)
+        index = self.code_combo.findData(item.cbs_code)
+        if index >= 0:
+            self.code_combo.setCurrentIndex(index)
+        self.delete_button.setVisible(True)
+        self.set_error("")
+
+    def field_values(self) -> dict[str, object]:
+        """The raw field texts plus the selected CBS code.
+
+        The numeric texts are parsed by the owning screen (controller
+        coordination), not here.
+        """
+        return {
+            "description": self.details_input.text(),
+            "quantity": self.qty_input.text(),
+            "unit_price": self.price_input.text(),
+            "cbs_code": self.selected_code(),
+        }
+
+    def set_error(self, text: str) -> None:
+        """Show a validation message in the panel's error label."""
+        self.error_label.setText(text)
+
+    def showEvent(self, event) -> None:
+        """Emit ``shown`` so the screen can restore the panel width."""
+        super().showEvent(event)
+        self.shown.emit()
+
+
 class ProjectListScreen(QWidget):
     """Project overview tab: folders and projects as a tree, panels right.
 
@@ -1496,26 +1910,18 @@ class ProjectListScreen(QWidget):
             numeric_columns=(TOTAL_COLUMN_INDEX,),
         )
         self.sort = TreeSort(self.tree, on_change=self.refresh)
-        header = self.tree.header()
-        header.setSectionsMovable(True)
-        self._moving_name = False
-        self._applying_columns = False
-        # order and visibility before ColumnWidths validates the saved widths
-        self._apply_column_order()
-        self._apply_column_visibility()
-        self.column_widths = ColumnWidths(
+        self.column_config = ColumnConfig(
             self.tree,
             window.settings,
             "overview",
-            right_strip=COLUMNS_BUTTON_STRIP,
-            column_keys=[key for key, _label, _locked in OVERVIEW_COLUMNS],
+            OVERVIEW_COLUMNS,
+            sort=self.sort,
+            default_visible=DEFAULT_OVERVIEW_COLUMNS,
+            on_change=self.refresh,
         )
-        header.sectionMoved.connect(self._on_section_moved)
-        self.columns_button = QToolButton(self.tree)
-        self.columns_button.setIcon(make_glyph_icon("⚙", 16))
-        self.columns_button.clicked.connect(self._open_columns_dialog)
-        self.tree.installEventFilter(self)
-        self._place_columns_button()
+        # aliases kept for call sites and tests
+        self.columns_button = self.column_config.button
+        self.column_widths = self.column_config.column_widths
         self.tree.itemSelectionChanged.connect(self._on_selection)
         self.tree.itemClicked.connect(self._on_item_clicked)
         self.tree.itemDoubleClicked.connect(self._on_double_click)
@@ -1569,166 +1975,10 @@ class ProjectListScreen(QWidget):
         self.title_label.setText(tr("Projects"))
         self.empty_label.setText(tr("No projects yet"))
         retranslate_tree(self.tree)
-        self.columns_button.setToolTip(tr("Configure columns"))
+        self.column_config.retranslate()
         self.panel.retranslate()
         self.folder_panel.retranslate()
         self.refresh()
-
-    def _visible_column_keys(self) -> list[str]:
-        """The configured visible column keys; Name is always included first.
-
-        Unknown keys are dropped; an absent or unusable setting falls back
-        to the default column set.
-        """
-        raw = self.window.settings.value(OVERVIEW_VISIBLE_SETTING_KEY)
-        if raw is None:
-            return list(DEFAULT_OVERVIEW_COLUMNS)
-        if isinstance(raw, (list, tuple)):
-            parts = [str(part) for part in raw]
-        else:
-            parts = str(raw).split(",")
-        keys = [key for key, _label, _locked in OVERVIEW_COLUMNS if key in parts]
-        if "name" not in keys:
-            keys.insert(0, "name")
-        return keys or list(DEFAULT_OVERVIEW_COLUMNS)
-
-    def _apply_column_visibility(self) -> None:
-        """Show/hide the header sections per the configured visible columns.
-
-        Runs before ``ColumnWidths`` exists at construction time and inside
-        its update pause at runtime, so the transient section resize signals
-        of ``setSectionHidden`` are never treated as user drags. Hiding the
-        sorted column resets the sorting to the manual order. The caller
-        refreshes the tree.
-        """
-        visible = set(self._visible_column_keys())
-        header = self.tree.header()
-        widths = getattr(self, "column_widths", None)
-        if widths is not None:
-            widths.begin_update()
-        try:
-            for index, (key, _label, _locked) in enumerate(OVERVIEW_COLUMNS):
-                header.setSectionHidden(index, key not in visible)
-        finally:
-            if widths is not None:
-                widths.end_update()
-        if self.sort.column is not None and header.isSectionHidden(self.sort.column):
-            self.sort.clear()  # a hidden sort column resets to manual order
-
-    def _column_order_keys(self) -> list[str]:
-        """The persisted column order: known keys, deduplicated, Name first.
-
-        Missing keys append in registry order; an absent setting yields the
-        registry order.
-        """
-        known = [key for key, _label, _locked in OVERVIEW_COLUMNS]
-        raw = self.window.settings.value(OVERVIEW_ORDER_SETTING_KEY)
-        if raw is None:
-            return known
-        if isinstance(raw, (list, tuple)):
-            parts = [str(part) for part in raw]
-        else:
-            parts = str(raw).split(",")
-        keys: list[str] = []
-        for part in parts:
-            key = part.strip()
-            if key in known and key not in keys:
-                keys.append(key)
-        keys += [key for key in known if key not in keys]
-        keys.remove("name")
-        keys.insert(0, "name")
-        return keys
-
-    def _apply_column_order(self) -> None:
-        """Move the header sections into the persisted visual order.
-
-        Sections are placed left to right; already-placed sections are not
-        disturbed. Runs at construction before the ``sectionMoved`` listener
-        is connected.
-        """
-        header = self.tree.header()
-        for visual, key in enumerate(self._column_order_keys()):
-            logical = OVERVIEW_COLUMN_INDEX[key]
-            header.moveSection(header.visualIndex(logical), visual)
-
-    def _save_column_order(self) -> None:
-        """Persist the visual order of all columns, including hidden ones."""
-        header = self.tree.header()
-        logicals = sorted(
-            range(header.count()), key=lambda column: header.visualIndex(column)
-        )
-        keys = [OVERVIEW_COLUMNS[column][0] for column in logicals]
-        self.window.settings.setValue(OVERVIEW_ORDER_SETTING_KEY, ",".join(keys))
-
-    def _on_section_moved(self, logical: int, old_visual: int, new_visual: int) -> None:
-        """Keep Name first, persist the new order, and re-lay out the widths.
-
-        When the Name column is not first (dragged away, or another column
-        dragged to the front), it is moved back to visual position 0; the
-        ``_moving_name`` guard ignores the nested ``sectionMoved`` emission
-        of that correction move, and ``_applying_columns`` ignores the
-        programmatic moves of a dialog application.
-        """
-        if self._moving_name or self._applying_columns:
-            return
-        header = self.tree.header()
-        if header.visualIndex(NAME_COLUMN_INDEX) != 0:
-            self._moving_name = True
-            try:
-                header.moveSection(header.visualIndex(NAME_COLUMN_INDEX), 0)
-            finally:
-                self._moving_name = False
-        self._save_column_order()
-        self.column_widths.refresh_layout()
-
-    def _open_columns_dialog(self) -> None:
-        """Open the column dialog, persist visibility and order, and apply both."""
-        dialog = ColumnsDialog(
-            OVERVIEW_COLUMNS,
-            self._visible_column_keys(),
-            self._column_order_keys(),
-            self,
-        )
-        if dialog.exec() != QDialog.Accepted:
-            return
-        self.window.settings.setValue(
-            OVERVIEW_VISIBLE_SETTING_KEY, ",".join(dialog.visible_keys())
-        )
-        self.window.settings.setValue(
-            OVERVIEW_ORDER_SETTING_KEY, ",".join(dialog.ordered_keys())
-        )
-        self._apply_column_configuration()
-
-    def _apply_column_configuration(self) -> None:
-        """Apply the persisted order and visibility after a dialog change.
-
-        The ``_applying_columns`` guard keeps the programmatic section moves
-        from triggering the ``sectionMoved`` handler (which would re-save
-        intermediate orders); the layout is refreshed once at the end.
-        """
-        self._applying_columns = True
-        try:
-            self._apply_column_order()
-            self._apply_column_visibility()
-        finally:
-            self._applying_columns = False
-        self.column_widths.refresh_layout()
-        self.refresh()
-
-    def _place_columns_button(self) -> None:
-        """Keep the columns button at the right end of the tree's header row."""
-        self.columns_button.setFixedSize(
-            COLUMNS_BUTTON_STRIP - 2, max(18, self.tree.header().height())
-        )
-        self.columns_button.move(
-            self.tree.width() - self.columns_button.width() - 2, 0
-        )
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Reposition the columns button when the tree is resized."""
-        if watched is self.tree and event.type() == QEvent.Type.Resize:
-            self._place_columns_button()
-        return super().eventFilter(watched, event)
 
     def refresh(self) -> None:
         """Rebuild the tree from storage, keeping selection and expansion state."""
@@ -2331,10 +2581,12 @@ class ProjectListScreen(QWidget):
 
 
 class ProjectDetailScreen(QWidget):
-    """Project detail tab: line items table, the total, selection-based delete.
+    """Project detail tab: line items table with a detail panel right of it.
 
-    New line items are captured in the Add item dialog (``pinke.dialogs``);
-    there is no input row below the table.
+    Selecting a row opens the editable line-item panel (create mode via the
+    toolbar's Add item); the panel's left edge is draggable and an adjusted
+    width is persisted. The table's column visibility and order are
+    configurable via the header's gear button, like the project overview.
     """
 
     title_changed = Signal(str)
@@ -2357,21 +2609,59 @@ class ProjectDetailScreen(QWidget):
 
         self.total_label = QLabel("")
         self.items_table = make_table(
-            ["CBS code", "Description", "Qty", "Unit price", "Total"],
-            numeric_columns=(2, 3, 4),
+            [label for _key, label, _locked in ITEM_COLUMNS],
+            numeric_columns=(
+                ITEM_COLUMN_INDEX["qty"],
+                ITEM_COLUMN_INDEX["price"],
+                ITEM_COLUMN_INDEX["total"],
+            ),
         )
-        self.column_widths = ColumnWidths(
-            self.items_table, window.settings, "project-items"
-        )
-        self.items_table.itemSelectionChanged.connect(self._on_selection)
-        self.items_table.cellDoubleClicked.connect(self._on_double_click)
         self.sort = TableSort(self.items_table, on_change=self.refresh)
+        self.column_config = ColumnConfig(
+            self.items_table,
+            window.settings,
+            "project-items",
+            ITEM_COLUMNS,
+            sort=self.sort,
+            default_visible=DEFAULT_ITEM_COLUMNS,
+            on_change=self.refresh,
+        )
+        # alias kept for call sites and tests
+        self.column_widths = self.column_config.column_widths
+        self.items_table.itemSelectionChanged.connect(self._on_selection)
+        self.items_table.cellClicked.connect(self._on_item_clicked)
         self.error_label = make_error_label()
+
+        self.panel = LineItemEditorPanel(self.storage, self)
+        self.panel_container = QWidget()
+        container_layout = QVBoxLayout(self.panel_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.addWidget(self.panel)
+        self.panel.hide()
+        self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.panel_container.hide()
+        self.panel.save_button.clicked.connect(self._save_item_panel)
+        self.panel.delete_button.clicked.connect(self._delete_panel_item)
+        self.panel.close_button.clicked.connect(self._close_panel)
+
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.items_table)
+        self.splitter.addWidget(self.panel_container)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+        self.splitter.splitterMoved.connect(self._on_panel_width_moved)
+        self._panel_width_timer = QTimer(self)
+        self._panel_width_timer.setSingleShot(True)
+        self._panel_width_timer.timeout.connect(self._apply_pending_panel_width)
+        self.panel.shown.connect(lambda: self._panel_width_timer.start(0))
+        self._pending_panel_width = self._saved_panel_width() or DEFAULT_PANEL_WIDTH
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
         layout.addWidget(self.total_label)
-        layout.addWidget(self.items_table)
+        layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
 
         self.retranslate()
@@ -2382,6 +2672,8 @@ class ProjectDetailScreen(QWidget):
             trf("Total: {amount}", amount=format_amount(0, self._currency()))
         )
         retranslate_table(self.items_table)
+        self.column_config.retranslate()
+        self.panel.retranslate()
         self.refresh()
 
     def _currency(self) -> Currency | None:
@@ -2394,6 +2686,7 @@ class ProjectDetailScreen(QWidget):
         """Bind this tab to a project and show its line items."""
         self.project = project
         self._selected_item_id = None
+        self._close_panel()
         self.title_label.setText(project.name)
         template = self.storage.get_template(project.cbs_template_id)
         self.template_label.setText(template.name if template else "")
@@ -2406,15 +2699,24 @@ class ProjectDetailScreen(QWidget):
 
         The price cells carry raw floats; ``set_table_rows`` renders them
         with the project's currency, and the column sorting orders by the
-        raw numeric value.
+        raw numeric value. The Description column shows the localized title
+        of the CBS template entry matching the item's code.
         """
         if self.project is None:
             return
         currency = self._currency()
         items = self.storage.line_items_for_project(self.project.id)
+        template = self.storage.get_template(self.project.cbs_template_id)
+        entries = (
+            self.storage.entries_for_template(template.id) if template else []
+        )
+        titles = {
+            entry.code: localized_entry_title(template, entry) for entry in entries
+        }
         rows = [
             (
                 item.cbs_code,
+                titles.get(item.cbs_code, ""),
                 item.description,
                 f"{item.quantity:g}",
                 item.unit_price,
@@ -2438,13 +2740,44 @@ class ProjectDetailScreen(QWidget):
                 ),
             )
         )
+        if (
+            not self.panel.creating
+            and self.panel.item_id is not None
+            and self._find_item(self.panel.item_id) is None
+        ):
+            self._close_panel()  # the panel's line item no longer exists
 
     def _on_selection(self) -> None:
         if self._syncing:
             return
         selected = self.items_table.selectedItems()
-        if selected:
-            self.select_row(selected[0].row())
+        if not selected:
+            return
+        row = selected[0].row()
+        if 0 <= row < len(self._item_ids):
+            self._selected_item_id = self._item_ids[row]
+            self.error_label.setText("")
+            self._show_panel_for(self._selected_item_id)
+
+    def _on_item_clicked(self, row: int, column: int) -> None:
+        """Show the detail panel for the clicked row, even if already selected."""
+        if 0 <= row < len(self._item_ids):
+            self._selected_item_id = self._item_ids[row]
+            self._show_panel_for(self._selected_item_id)
+
+    def _show_panel_for(self, item_id: int) -> None:
+        """Open the line-item panel in edit mode for the given item."""
+        item = self._find_item(item_id)
+        if item is None or self.project is None:
+            return
+        self.panel.show_item(self.project, item)
+        self.panel.show()
+        self.panel_container.show()
+
+    def _close_panel(self) -> None:
+        """Hide the line-item panel and its container."""
+        self.panel.hide()
+        self.panel_container.hide()
 
     def select_row(self, row_index: int) -> None:
         """Select a line-item row by its index in the table."""
@@ -2467,30 +2800,70 @@ class ProjectDetailScreen(QWidget):
         return self._find_item(self._selected_item_id)
 
     def add_item(self) -> None:
-        """Open the Add item dialog; refresh table and total after adding."""
+        """Open the line-item panel in create mode for this project."""
         if self.project is None:
             return
-        dialog = LineItemDialog(self.storage, self.project, self)
-        if dialog.exec() == QDialog.Accepted:
-            self.error_label.setText("")
-            self.refresh()
+        self._selected_item_id = None
+        self.items_table.clearSelection()
+        self.error_label.setText("")
+        self.panel.show_new(self.project)
+        self.panel.show()
+        self.panel_container.show()
+        self.panel.details_input.setFocus()
 
-    def edit_item(self, item: LineItem) -> None:
-        """Open the edit dialog for a line item; refresh table and total on accept."""
+    def _save_item_panel(self) -> None:
+        """Create or update the line item from the panel's fields.
+
+        The numeric texts are parsed here (controller coordination); the
+        panel itself is pure presentation. Validation errors show in the
+        panel's error label and keep it open.
+        """
         if self.project is None:
             return
-        dialog = LineItemDialog(self.storage, self.project, self, item=item)
-        if dialog.exec() == QDialog.Accepted:
-            self.error_label.setText("")
-            self.refresh()
-
-    def _on_double_click(self, row: int, column: int) -> None:
-        """Open the edit dialog for the double-clicked line-item row."""
-        if not (0 <= row < len(self._item_ids)):
+        values = self.panel.field_values()
+        try:
+            quantity = parse_number(str(values["quantity"]), "quantity")
+            price = parse_number(str(values["unit_price"]), "unit price")
+            if self.panel.creating:
+                item = self.storage.add_line_item(
+                    self.project.id,
+                    str(values["description"]),
+                    quantity,
+                    price,
+                    str(values["cbs_code"]),
+                )
+            else:
+                item = self.storage.update_line_item(
+                    self.panel.item_id,
+                    str(values["description"]),
+                    quantity,
+                    price,
+                    str(values["cbs_code"]),
+                )
+        except ValidationError as exc:
+            self.panel.set_error(str(exc))
             return
-        item = self._find_item(self._item_ids[row])
-        if item is not None:
-            self.edit_item(item)
+        if item is None:
+            self.panel.set_error(tr("line item does not exist"))
+            return
+        self.panel.set_error("")
+        self.error_label.setText("")
+        self._selected_item_id = item.id
+        self.refresh()
+        self._show_panel_for(item.id)
+
+    def _delete_panel_item(self) -> None:
+        """Delete the panel's line item (no confirmation, like the toolbar)."""
+        if self.panel.creating or self.panel.item_id is None:
+            return
+        item = self._find_item(self.panel.item_id)
+        if item is None:
+            return
+        self.storage.delete_line_item(item.id)
+        self._selected_item_id = None
+        self.error_label.setText("")
+        self._close_panel()
+        self.refresh()
 
     def delete_line_item(self, item: LineItem) -> None:
         """Delete a line item and refresh the table and total."""
@@ -2505,6 +2878,47 @@ class ProjectDetailScreen(QWidget):
             return
         self.delete_line_item(item)
         self._selected_item_id = None
+        self._close_panel()
+
+    def showEvent(self, event) -> None:
+        """Retry the pending panel-width restore when the screen is shown."""
+        super().showEvent(event)
+        if self._pending_panel_width is not None:
+            self._panel_width_timer.start(0)
+
+    def _saved_panel_width(self) -> int | None:
+        """The persisted panel width, or None when absent or invalid."""
+        raw = self.window.settings.value(ITEM_PANEL_WIDTH_SETTING_KEY)
+        if raw is None:
+            return None
+        try:
+            width = int(str(raw))
+        except ValueError:
+            return None
+        return width if width >= PANEL_MINIMUM_WIDTH else None
+
+    def _on_panel_width_moved(self, pos: int, index: int) -> None:
+        """Persist the panel width when the user drags its left edge."""
+        width = self.panel_container.width()
+        if width > 0:
+            self.window.settings.setValue(ITEM_PANEL_WIDTH_SETTING_KEY, width)
+
+    def _apply_pending_panel_width(self) -> None:
+        """Apply the saved/default panel width once the layout has settled.
+
+        Runs on a zero timer after the panel's show event: at show time the
+        splitter may still carry stale geometry, and ``setSizes`` only scales
+        proportionally before it has its real size. Does nothing while the
+        panel is hidden; a later show event retries. The splitter itself
+        remembers the width across hide/show cycles, so the pending width
+        clears after the first successful apply.
+        """
+        if self._pending_panel_width is None or not self.panel_container.isVisible():
+            return
+        width = self._pending_panel_width
+        self._pending_panel_width = None
+        total = self.splitter.width() - self.splitter.handleWidth()
+        self.splitter.setSizes([max(0, total - width), width])
 
 
 class CbsManagerScreen(QWidget):
@@ -3148,7 +3562,7 @@ class MainWindow(QMainWindow):
             self.apply_language()
 
     def _new_project(self) -> None:
-        """Show the overview and open the Add project dialog."""
+        """Show the overview and open the project panel in create mode."""
         self.show_overview()
         self.overview.add_project()
 
