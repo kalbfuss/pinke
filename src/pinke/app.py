@@ -119,7 +119,18 @@ DEFAULT_OVERVIEW_COLUMNS = ("name", "sponsor", "manager", "location", "total")
 OVERVIEW_VISIBLE_SETTING_KEY = "columns/overviewVisible"
 """QSettings key of the configured visible overview column keys."""
 
-TOTAL_COLUMN_INDEX = [key for key, _label, _locked in OVERVIEW_COLUMNS].index("total")
+OVERVIEW_ORDER_SETTING_KEY = "columns/overviewOrder"
+"""QSettings key of the configured overview column order (visual, all keys)."""
+
+OVERVIEW_COLUMN_INDEX = {
+    key: index for index, (key, _label, _locked) in enumerate(OVERVIEW_COLUMNS)
+}
+"""Map of overview column key to its stable logical index."""
+
+NAME_COLUMN_INDEX = OVERVIEW_COLUMN_INDEX["name"]
+"""Logical index of the Name column, which always stays first."""
+
+TOTAL_COLUMN_INDEX = OVERVIEW_COLUMN_INDEX["total"]
 """Fixed index of the Total column in the overview tree."""
 
 COLUMNS_BUTTON_STRIP = 26
@@ -522,11 +533,15 @@ class ColumnWidths(QObject):
     part of undo/redo.
 
     Hidden header sections are skipped everywhere: widths are persisted for
-    the visible columns only (positionally aligned, so a changed column set
-    invalidates the saved list and falls back to the stretch capture), the
-    last VISIBLE column absorbs or yields space, and user resizes of hidden
-    columns are ignored. ``right_strip`` reserves pixels at the header's
-    right end (for a corner button) that the absorbing column never fills.
+    the visible columns only, the last VISIBLE column in visual order
+    absorbs or yields space, and user resizes of hidden columns are ignored.
+    ``right_strip`` reserves pixels at the header's right end (for a corner
+    button) that the absorbing column never fills.
+
+    With ``column_keys`` the widths are persisted by column identity as
+    "key:width" pairs, so a width stays with its column across reordering
+    and restarts; without them the legacy positional format (aligned with
+    the visible columns in visual order) is kept.
     """
 
     CELL_PADDING = 12  # pixels around the measured text width
@@ -537,12 +552,14 @@ class ColumnWidths(QObject):
         settings: QSettings,
         key: str,
         right_strip: int = 0,
+        column_keys: list[str] | None = None,
     ) -> None:
         super().__init__(table)
         self.table = table
         self.settings = settings
         self.key = key
         self._right_strip = right_strip
+        self._column_keys = column_keys
         self._header = (
             table.header()
             if isinstance(table, QTreeWidget)
@@ -575,12 +592,14 @@ class ColumnWidths(QObject):
         return f"columns/{self.key}"
 
     def _visible_columns(self) -> list[int]:
-        """The indices of the non-hidden header sections, in order."""
-        return [
+        """The visible column indices in visual order (left to right)."""
+        header = self._header
+        columns = [
             column
-            for column in range(self._header.count())
-            if not self._header.isSectionHidden(column)
+            for column in range(header.count())
+            if not header.isSectionHidden(column)
         ]
+        return sorted(columns, key=lambda column: header.visualIndex(column))
 
     def begin_update(self) -> None:
         """Pause resize handling while the view reconfigures its sections."""
@@ -591,8 +610,17 @@ class ColumnWidths(QObject):
         self._applying = False
         self._invalidate_minimums()
 
-    def _saved_widths(self) -> list[int] | None:
-        """The persisted non-last column widths, or None when absent/invalid."""
+    def refresh_layout(self) -> None:
+        """Invalidate the cached minimums and schedule a layout pass."""
+        self._invalidate_minimums()
+
+    def _saved_widths(self) -> list[int] | dict[str, int] | None:
+        """The persisted column widths, or None when absent/invalid.
+
+        With ``column_keys`` the widths are stored by column identity as
+        "key:width" pairs; otherwise positionally, aligned with the visible
+        columns in visual order (the last visible column is not persisted).
+        """
         raw = self.settings.value(self._settings_key())
         if raw is None:
             return None
@@ -600,6 +628,8 @@ class ColumnWidths(QObject):
             text = ",".join(str(part) for part in raw)
         else:
             text = str(raw)
+        if self._column_keys is not None:
+            return self._parse_keyed_widths(text)
         try:
             widths = [int(part.strip()) for part in text.split(",") if part.strip()]
         except ValueError:
@@ -609,17 +639,42 @@ class ColumnWidths(QObject):
             return None
         return widths
 
-    def _switch_and_apply(self, widths: list[int]) -> None:
+    def _parse_keyed_widths(self, text: str) -> dict[str, int] | None:
+        """Parse "key:width" pairs; None when any pair is malformed."""
+        widths: dict[str, int] = {}
+        for part in text.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            key, sep, value = part.partition(":")
+            if not sep or key not in self._column_keys:
+                return None
+            try:
+                width = int(value.strip())
+            except ValueError:
+                return None
+            if width <= 0:
+                return None
+            widths[key] = width
+        return widths or None
+
+    def _switch_and_apply(self, widths: list[int] | dict[str, int]) -> None:
         """Switch to interactive mode, apply widths, lay out — without a save.
 
-        The widths align positionally with the visible columns; a shorter
-        list (saved widths) leaves the last visible column to the layout.
+        Keyed widths apply to their column's logical index (a hidden column
+        keeps the width for when it is shown); a positional list aligns with
+        the visible columns in visual order, a shorter list leaving the last
+        visible column to the layout.
         """
         self._applying = True
         try:
             self._header.setSectionResizeMode(QHeaderView.Interactive)
-            for column, width in zip(self._visible_columns(), widths):
-                self._header.resizeSection(column, width)
+            if isinstance(widths, dict):
+                for key, width in widths.items():
+                    self._header.resizeSection(self._column_keys.index(key), width)
+            else:
+                for column, width in zip(self._visible_columns(), widths):
+                    self._header.resizeSection(column, width)
         finally:
             self._applying = False
         self._relayout()
@@ -721,13 +776,24 @@ class ColumnWidths(QObject):
                 return
             self._capture_requested = False
             self._captured = True
-            widths = [
-                max(self._header.sectionSize(column), self._minimum(column))
-                for column in self._visible_columns()
-            ]
-            self._switch_and_apply(widths)
+            self._switch_and_apply(self._capture_widths())
         else:
             self._relayout()
+
+    def _capture_widths(self) -> list[int] | dict[str, int]:
+        """The current visible column widths, clamped at the content minimums."""
+        visible = self._visible_columns()
+        if self._column_keys is not None:
+            return {
+                self._column_keys[column]: max(
+                    self._header.sectionSize(column), self._minimum(column)
+                )
+                for column in visible
+            }
+        return [
+            max(self._header.sectionSize(column), self._minimum(column))
+            for column in visible
+        ]
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Request the initial capture and a layout pass on header resizes.
@@ -769,11 +835,21 @@ class ColumnWidths(QObject):
         self._save()
 
     def _save(self) -> None:
-        """Write the current visible non-last column widths to the settings."""
-        widths = [
-            self._header.sectionSize(column)
-            for column in self._visible_columns()[:-1]
-        ]
+        """Write the visible non-last column widths to the settings.
+
+        The last column in visual order is layout-controlled and not
+        persisted. With ``column_keys`` the widths are stored by column
+        identity as "key:width" pairs.
+        """
+        visible = self._visible_columns()
+        if self._column_keys is not None:
+            pairs = [
+                f"{self._column_keys[column]}:{self._header.sectionSize(column)}"
+                for column in visible[:-1]
+            ]
+            self.settings.setValue(self._settings_key(), ",".join(pairs))
+            return
+        widths = [self._header.sectionSize(column) for column in visible[:-1]]
         self.settings.setValue(self._settings_key(), widths)
 
 
@@ -1420,11 +1496,20 @@ class ProjectListScreen(QWidget):
             numeric_columns=(TOTAL_COLUMN_INDEX,),
         )
         self.sort = TreeSort(self.tree, on_change=self.refresh)
-        # header visibility before ColumnWidths validates the saved widths
+        header = self.tree.header()
+        header.setSectionsMovable(True)
+        self._moving_name = False
+        # order and visibility before ColumnWidths validates the saved widths
+        self._apply_column_order()
         self._apply_column_visibility()
         self.column_widths = ColumnWidths(
-            self.tree, window.settings, "overview", right_strip=COLUMNS_BUTTON_STRIP
+            self.tree,
+            window.settings,
+            "overview",
+            right_strip=COLUMNS_BUTTON_STRIP,
+            column_keys=[key for key, _label, _locked in OVERVIEW_COLUMNS],
         )
+        header.sectionMoved.connect(self._on_section_moved)
         self.columns_button = QToolButton(self.tree)
         self.columns_button.setIcon(make_glyph_icon("⚙", 16))
         self.columns_button.clicked.connect(self._open_columns_dialog)
@@ -1528,6 +1613,71 @@ class ProjectListScreen(QWidget):
                 widths.end_update()
         if self.sort.column is not None and header.isSectionHidden(self.sort.column):
             self.sort.clear()  # a hidden sort column resets to manual order
+
+    def _column_order_keys(self) -> list[str]:
+        """The persisted column order: known keys, deduplicated, Name first.
+
+        Missing keys append in registry order; an absent setting yields the
+        registry order.
+        """
+        known = [key for key, _label, _locked in OVERVIEW_COLUMNS]
+        raw = self.window.settings.value(OVERVIEW_ORDER_SETTING_KEY)
+        if raw is None:
+            return known
+        if isinstance(raw, (list, tuple)):
+            parts = [str(part) for part in raw]
+        else:
+            parts = str(raw).split(",")
+        keys: list[str] = []
+        for part in parts:
+            key = part.strip()
+            if key in known and key not in keys:
+                keys.append(key)
+        keys += [key for key in known if key not in keys]
+        keys.remove("name")
+        keys.insert(0, "name")
+        return keys
+
+    def _apply_column_order(self) -> None:
+        """Move the header sections into the persisted visual order.
+
+        Sections are placed left to right; already-placed sections are not
+        disturbed. Runs at construction before the ``sectionMoved`` listener
+        is connected.
+        """
+        header = self.tree.header()
+        for visual, key in enumerate(self._column_order_keys()):
+            logical = OVERVIEW_COLUMN_INDEX[key]
+            header.moveSection(header.visualIndex(logical), visual)
+
+    def _save_column_order(self) -> None:
+        """Persist the visual order of all columns, including hidden ones."""
+        header = self.tree.header()
+        logicals = sorted(
+            range(header.count()), key=lambda column: header.visualIndex(column)
+        )
+        keys = [OVERVIEW_COLUMNS[column][0] for column in logicals]
+        self.window.settings.setValue(OVERVIEW_ORDER_SETTING_KEY, ",".join(keys))
+
+    def _on_section_moved(self, logical: int, old_visual: int, new_visual: int) -> None:
+        """Keep Name first, persist the new order, and re-lay out the widths.
+
+        When the Name column is not first (dragged away, or another column
+        dragged to the front), it is moved back to visual position 0; the
+        ``_moving_name`` guard ignores the nested ``sectionMoved`` emission
+        of that correction move.
+        """
+        if self._moving_name:
+            return
+        header = self.tree.header()
+        if header.visualIndex(NAME_COLUMN_INDEX) != 0:
+            self._moving_name = True
+            try:
+                header.moveSection(header.visualIndex(NAME_COLUMN_INDEX), 0)
+            finally:
+                self._moving_name = False
+        self._save_column_order()
+        self.column_widths.refresh_layout()
 
     def _open_columns_dialog(self) -> None:
         """Open the column dialog, persist the choice, and apply it."""

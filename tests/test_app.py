@@ -2878,3 +2878,98 @@ def test_overview_sorts_by_a_metadata_column(window):
     tree = window.overview.tree
     tree.header().sectionClicked.emit(2)  # Sponsor ascending
     assert [tree_row(tree, r)[0] for r in range(2)] == ["P2", "P1"]
+
+
+def test_reordering_moves_the_column_with_its_data(window, qapp):
+    """Moving a header section moves the column with its cells."""
+    project = make_project(window)
+    window.storage.update_project(
+        project.id, project.name, project.cbs_template_id, sponsor="ACME"
+    )
+    window.overview.refresh()
+    tree = window.overview.tree
+    header = tree.header()
+    header.moveSection(header.visualIndex(2), 1)  # Sponsor to visual position 1
+    qapp.processEvents()
+    assert header.visualIndex(2) == 1
+    assert header.visualIndex(1) == 2  # CBS shifted right
+    # the data stays with the logical column, now displayed second
+    assert tree_row(tree, 0)[2] == "ACME"
+    assert window.settings.value("columns/overviewOrder") == (
+        "name,sponsor,cbs,manager,location,total"
+    )
+
+
+def test_name_column_cannot_be_moved_from_first(window, qapp):
+    """Name stays first when dragged away or when another column is dragged forward."""
+    header = window.overview.tree.header()
+    header.moveSection(header.visualIndex(0), 3)  # Name dragged away
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # pulled back to the front
+
+    header.moveSection(header.visualIndex(2), 0)  # Sponsor dragged to the front
+    qapp.processEvents()
+    assert header.visualIndex(0) == 0  # Name still first
+    assert header.visualIndex(2) == 1  # Sponsor directly after it
+
+
+def test_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A dragged column order is restored on the next start."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    win.show()
+    qapp.processEvents()
+    header = win.overview.tree.header()
+    header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
+    qapp.processEvents()
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    header2 = win2.overview.tree.header()
+    assert header2.visualIndex(5) == 1  # Total still second
+    assert header2.visualIndex(0) == 0  # Name still first
+
+
+def test_column_widths_follow_the_column_identity(tmp_path, qtbot, qapp):
+    """A resized column keeps its width across reordering and a restart."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win)
+    win.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header = win.overview.tree.header()
+    header.resizeSection(2, 333)  # Sponsor (logical column 2)
+    qapp.processEvents()
+    assert "sponsor:333" in str(settings.value("columns/overview"))
+    header.moveSection(header.visualIndex(2), 1)  # reorder after resizing
+    qapp.processEvents()
+    win.close()
+
+    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    qtbot.addWidget(win2)
+    win2.show()
+    qapp.processEvents()
+    qapp.processEvents()
+    header2 = win2.overview.tree.header()
+    assert header2.visualIndex(2) == 1  # order restored
+    assert header2.sectionSize(2) == 333  # width followed the identity
+
+
+def test_sorting_works_on_a_moved_column(window, qapp):
+    """Sorting by a moved column still uses that column's values."""
+    high = make_project(window, "High")
+    low = make_project(window, "Low")
+    window.storage.add_line_item(high.id, "x", 2, 50.0, "2")
+    window.storage.add_line_item(low.id, "x", 1, 10.0, "2")
+    window.overview.refresh()
+    tree = window.overview.tree
+    header = tree.header()
+    header.moveSection(header.visualIndex(TOTAL_COLUMN), 1)  # Total second
+    qapp.processEvents()
+
+    header.sectionClicked.emit(TOTAL_COLUMN)
+    assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
+    assert header.sortIndicatorSection() == TOTAL_COLUMN
