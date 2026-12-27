@@ -2,7 +2,8 @@
 import os
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -2361,3 +2362,101 @@ def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
     for _ in range(3):
         qapp.processEvents()
     assert visible_names(win2) == ["C", "A", "B"]
+
+
+def test_drop_event_never_reports_a_move_action(window, qapp):
+    """A drop is accepted as a copy, never as a move.
+
+    Regression test: QAbstractItemView.startDrag removes the dragged rows
+    from the view when a drag completes with MoveAction on the view
+    itself (clearOrRemove). Because the screen rebuilds the tree from
+    storage on every drop, that removal deleted the just-rebuilt row of
+    the moved entry — the entry disappeared from the tree until the next
+    restart while the data stayed intact. The tree therefore restricts
+    the drag to CopyAction and forces the drop action to CopyAction even
+    when a move is proposed (Shift held).
+    """
+    folder = make_folder(window, "F")
+    project = make_project(window, "P")
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    tree = window.overview.tree
+    assert tree.defaultDropAction() == Qt.DropAction.CopyAction
+
+    tree._dragged = ("project", project.id)
+    target = tree_item(window, "folder", folder.id)
+    pos = tree.visualItemRect(target).center()
+    event = QDropEvent(
+        QPointF(pos),
+        Qt.DropAction.CopyAction | Qt.DropAction.MoveAction,
+        QMimeData(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ShiftModifier,  # proposes a move
+    )
+    assert event.proposedAction() == Qt.DropAction.MoveAction
+    tree.dropEvent(event)
+
+    assert event.isAccepted()
+    assert event.dropAction() == Qt.DropAction.CopyAction
+    # the drop was executed and the entry is still in tree and storage
+    assert window.storage.get_project(project.id).folder_id == folder.id
+    assert ("project", project.id) in window.overview._items
+    assert tree.indexFromItem(tree_item(window, "project", project.id)).isValid()
+
+
+def test_drag_move_event_forces_copy_action(window, qapp):
+    """Drag moves accept valid targets as copies and ignore invalid ones."""
+    folder = make_folder(window, "F")
+    project = make_project(window, "P")
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    tree = window.overview.tree
+    tree._dragged = ("project", project.id)
+    actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
+
+    # over the folder (valid target), Shift proposing a move
+    pos = tree.visualItemRect(tree_item(window, "folder", folder.id)).center()
+    event = QDragMoveEvent(
+        QPointF(pos),
+        actions,
+        QMimeData(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ShiftModifier,
+    )
+    tree.dragMoveEvent(event)
+    assert event.isAccepted()
+    assert event.dropAction() == Qt.DropAction.CopyAction
+
+    # a folder dragged onto a project is invalid: the move is ignored
+    tree._dragged = ("folder", folder.id)
+    pos = tree.visualItemRect(tree_item(window, "project", project.id)).center()
+    event = QDragMoveEvent(
+        QPointF(pos), actions, QMimeData(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    )
+    tree.dragMoveEvent(event)
+    assert not event.isAccepted()
+
+
+def test_indicator_position_edge_zones(window, qapp):
+    """Edge zones of a row mean above/below, the middle means onto it."""
+    folder = make_folder(window, "F")
+    make_project(window, "P")
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    tree = window.overview.tree
+    item = tree_item(window, "project", window.storage.list_projects()[0].id)
+    rect = tree.visualItemRect(item)
+    x = rect.center().x()
+
+    top = tree._indicator_position(QPoint(x, rect.top() + 1))
+    middle = tree._indicator_position(rect.center())
+    bottom = tree._indicator_position(QPoint(x, rect.bottom() - 1))
+    empty = tree._indicator_position(QPoint(x, tree.viewport().height() - 2))
+
+    assert top == QAbstractItemView.DropIndicatorPosition.AboveItem
+    assert middle == QAbstractItemView.DropIndicatorPosition.OnItem
+    assert bottom == QAbstractItemView.DropIndicatorPosition.BelowItem
+    assert empty == QAbstractItemView.DropIndicatorPosition.OnViewport

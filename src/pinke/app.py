@@ -28,7 +28,15 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -173,12 +181,28 @@ class OverviewTree(QTreeWidget):
     show a forbidden cursor and no indicator); ``dropEvent`` delegates to
     the screen's ``handle_drop`` and accepts the event without calling
     super, because the screen rebuilds the tree from storage.
+
+    The drag only ever reports ``CopyAction``, never ``MoveAction``: after
+    a drop that ``QAbstractItemView.startDrag`` sees completed with
+    ``MoveAction`` on the view itself, Qt removes the dragged rows from
+    the view (``clearOrRemove``) — which would delete the just-rebuilt,
+    freshly selected row and make the moved entry disappear from the
+    tree until the next restart. All move semantics live in the screen
+    (storage plus rebuild), so the view-level drag is a pure gesture.
+
+    The drop indicator position is computed here (``_indicator_position``)
+    and painted here (``paintEvent``): Qt only recomputes its own
+    indicator inside the base ``dragMoveEvent``, which this subclass
+    replaces, so relying on ``dropIndicatorPosition()`` would freeze it
+    at its initial value and misread edge drops (above/below a row)
+    as drops onto the row.
     """
 
     def __init__(self, screen, headers: list[str], numeric_columns: tuple[int, ...] = ()):
         super().__init__()
         self.screen = screen
         self._dragged: tuple[str, int] | None = None
+        self._drop_indicator: tuple[object, object] = (None, None)
         self.header_keys = list(headers)
         self.setColumnCount(len(headers))
         self.setHeaderLabels([tr(header) for header in headers])
@@ -196,40 +220,101 @@ class OverviewTree(QTreeWidget):
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDrop)
-        self.setDefaultDropAction(Qt.MoveAction)
+        self.setDefaultDropAction(Qt.DropAction.CopyAction)
 
     def startDrag(self, supportedActions) -> None:
-        """Record the dragged entry, then let Qt run the drag."""
+        """Record the dragged entry, then let Qt run the drag.
+
+        The supported actions are restricted to ``CopyAction`` so the drag
+        can never complete as a move (see the class docstring).
+        """
         item = self.currentItem()
         self._dragged = (
             item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
         )
-        super().startDrag(supportedActions)
+        super().startDrag(Qt.DropAction.CopyAction)
+
+    def _indicator_position(self, pos) -> QAbstractItemView.DropIndicatorPosition:
+        """The drop indicator position at a viewport position.
+
+        The top and bottom edge zones of a row (a quarter of its height)
+        mean above/below that row, the middle means onto the item, and
+        empty space means the viewport. Computed here because Qt never
+        updates ``dropIndicatorPosition()`` while this subclass replaces
+        the base ``dragMoveEvent`` (see the class docstring).
+        """
+        item = self.itemAt(pos)
+        if item is None:
+            return QAbstractItemView.DropIndicatorPosition.OnViewport
+        rect = self.visualItemRect(item)
+        margin = max(2, rect.height() // 4)
+        if pos.y() - rect.top() < margin:
+            return QAbstractItemView.DropIndicatorPosition.AboveItem
+        if rect.bottom() - pos.y() < margin:
+            return QAbstractItemView.DropIndicatorPosition.BelowItem
+        return QAbstractItemView.DropIndicatorPosition.OnItem
+
+    def _show_drop_indicator(self, item, indicator) -> None:
+        """Remember the current drop indicator and repaint if it changed."""
+        state = (item, indicator)
+        if state != self._drop_indicator:
+            self._drop_indicator = state
+            self.viewport().update()
 
     def dragMoveEvent(self, event) -> None:
         """Show the drop indicator only over valid targets."""
-        target = self.screen.drop_target(
-            self._dragged,
-            self.itemAt(event.position().toPoint()),
-            self.dropIndicatorPosition(),
-        )
+        pos = event.position().toPoint()
+        item = self.itemAt(pos)
+        indicator = self._indicator_position(pos)
+        target = self.screen.drop_target(self._dragged, item, indicator)
         if self._dragged is None or target is None:
+            self._show_drop_indicator(None, None)
             event.ignore()
             return
-        event.acceptProposedAction()
+        self._show_drop_indicator(item, indicator)
+        # never let the drag report a move, not even with Shift held
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+
+    def dragLeaveEvent(self, event) -> None:
+        """Clear the drop indicator when the drag leaves the tree."""
+        self._show_drop_indicator(None, None)
+        super().dragLeaveEvent(event)
 
     def dropEvent(self, event) -> None:
         """Execute the drop via the screen; the tree is rebuilt from storage."""
         if self._dragged is None:
             event.ignore()
             return
-        self.screen.handle_drop(
-            self._dragged,
-            self.itemAt(event.position().toPoint()),
-            self.dropIndicatorPosition(),
-        )
+        pos = event.position().toPoint()
+        dragged = self._dragged
+        item = self.itemAt(pos)
+        indicator = self._indicator_position(pos)
+        # clear before handle_drop rebuilds the tree and deletes the items
         self._dragged = None
-        event.acceptProposedAction()
+        self._drop_indicator = (None, None)
+        self.screen.handle_drop(dragged, item, indicator)
+        # accept as a copy so Qt does not remove the rebuilt row (see class)
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+
+    def paintEvent(self, event) -> None:
+        """Paint the tree and the drop indicator of an ongoing drag."""
+        super().paintEvent(event)
+        item, indicator = self._drop_indicator
+        if item is None or indicator is None:
+            return
+        if indicator == QAbstractItemView.DropIndicatorPosition.OnViewport:
+            return
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(self.palette().highlight().color(), 2))
+        rect = self.visualItemRect(item)
+        if indicator == QAbstractItemView.DropIndicatorPosition.OnItem:
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        elif indicator == QAbstractItemView.DropIndicatorPosition.AboveItem:
+            painter.drawLine(rect.topLeft(), rect.topRight())
+        else:  # BelowItem
+            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
 
 
 def retranslate_tree(tree: QTreeWidget) -> None:
