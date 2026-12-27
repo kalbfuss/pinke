@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-27 17:20+0000\n"
+"POT-Creation-Date: 2026-12-27 17:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -87,8 +87,8 @@ msgid "New folder"
 msgstr ""
 
 #: src/pinke/app.py:506 src/pinke/app.py:531 src/pinke/app.py:554
-#: src/pinke/app.py:564 src/pinke/panels.py:209 src/pinke/panels.py:384
-#: src/pinke/panels.py:478
+#: src/pinke/app.py:564 src/pinke/panels.py:219 src/pinke/panels.py:394
+#: src/pinke/panels.py:657
 msgid "Delete"
 msgstr ""
 
@@ -124,7 +124,7 @@ msgstr ""
 msgid "Add item"
 msgstr ""
 
-#: src/pinke/app.py:544 src/pinke/dialogs.py:441
+#: src/pinke/app.py:544 src/pinke/dialogs.py:443
 msgid "Exchange rates"
 msgstr ""
 
@@ -144,8 +144,8 @@ msgstr ""
 msgid "Add"
 msgstr ""
 
-#: src/pinke/app.py:559 src/pinke/panels.py:208 src/pinke/panels.py:383
-#: src/pinke/panels.py:477
+#: src/pinke/app.py:559 src/pinke/panels.py:218 src/pinke/panels.py:393
+#: src/pinke/panels.py:656
 msgid "Save"
 msgstr ""
 
@@ -262,7 +262,7 @@ msgstr ""
 msgid "Currencies"
 msgstr ""
 
-#: src/pinke/dialogs.py:483
+#: src/pinke/dialogs.py:490
 #, python-brace-format
 msgid "Buy/sell price of 1 unit of each currency in {currency}"
 msgstr ""
@@ -295,7 +295,7 @@ msgstr ""
 msgid "Project"
 msgstr ""
 
-#: src/pinke/i18n.py:189
+#: src/pinke/i18n.py:189 src/pinke/panels.py:655
 msgid "Total"
 msgstr ""
 
@@ -307,52 +307,48 @@ msgstr ""
 msgid "Kind"
 msgstr ""
 
-#: src/pinke/i18n.py:193 src/pinke/panels.py:472
+#: src/pinke/i18n.py:193 src/pinke/panels.py:648
 msgid "CBS code"
 msgstr ""
 
-#: src/pinke/i18n.py:195 src/pinke/panels.py:473
-msgid "Details"
-msgstr ""
-
-#: src/pinke/i18n.py:196 src/pinke/panels.py:474
+#: src/pinke/i18n.py:195 src/pinke/panels.py:651
 msgid "Qty"
 msgstr ""
 
-#: src/pinke/i18n.py:197 src/pinke/panels.py:475
+#: src/pinke/i18n.py:196 src/pinke/panels.py:652
 msgid "Unit price"
 msgstr ""
 
-#: src/pinke/i18n.py:198 src/pinke/panels.py:202 src/pinke/panels.py:476
+#: src/pinke/i18n.py:197 src/pinke/panels.py:212 src/pinke/panels.py:653
 msgid "Currency"
 msgstr ""
 
-#: src/pinke/i18n.py:199
+#: src/pinke/i18n.py:198 src/pinke/panels.py:654
 msgid "Total in local currency"
 msgstr ""
 
-#: src/pinke/i18n.py:200
+#: src/pinke/i18n.py:199
 msgid "buy price"
 msgstr ""
 
-#: src/pinke/i18n.py:201
+#: src/pinke/i18n.py:200
 msgid "sell price"
 msgstr ""
 
-#: src/pinke/i18n.py:203
+#: src/pinke/i18n.py:202
 msgid "Buy price"
 msgstr ""
 
-#: src/pinke/i18n.py:204
+#: src/pinke/i18n.py:203
 msgid "Sell price"
 msgstr ""
 
-#: src/pinke/i18n.py:206
+#: src/pinke/i18n.py:205
 #, python-brace-format
 msgid "template name {name!r} already exists"
 msgstr ""
 
-#: src/pinke/i18n.py:207
+#: src/pinke/i18n.py:206
 #, python-brace-format
 msgid "code {code!r} already exists in this template"
 msgstr ""
@@ -362,7 +358,8 @@ msgid "No projects yet"
 msgstr ""
 
 #: src/pinke/overview.py:445 src/pinke/overview.py:596
-#: src/pinke/overview.py:623 src/pinke/storage.py:989 src/pinke/storage.py:1166
+#: src/pinke/overview.py:623 src/pinke/storage.py:989 src/pinke/storage.py:1168
+#: src/pinke/storage.py:1187
 msgid "project does not exist"
 msgstr ""
 
@@ -401,60 +398,68 @@ msgstr ""
 msgid "clipboard is empty"
 msgstr ""
 
-#: src/pinke/panels.py:199 src/pinke/panels.py:380
+#: src/pinke/panels.py:209 src/pinke/panels.py:390
 msgid "Name"
 msgstr ""
 
-#: src/pinke/panels.py:200
+#: src/pinke/panels.py:210
 msgid "Folder"
 msgstr ""
 
-#: src/pinke/panels.py:201
+#: src/pinke/panels.py:211
 msgid "CBS template"
 msgstr ""
 
-#: src/pinke/panels.py:203
+#: src/pinke/panels.py:213
 msgid "Sponsor"
 msgstr ""
 
-#: src/pinke/panels.py:204
+#: src/pinke/panels.py:214
 msgid "Project manager"
 msgstr ""
 
-#: src/pinke/panels.py:205
+#: src/pinke/panels.py:215
 msgid "Location"
 msgstr ""
 
-#: src/pinke/panels.py:206 src/pinke/panels.py:381
+#: src/pinke/panels.py:216 src/pinke/panels.py:391
 msgid "Short description"
 msgstr ""
 
-#: src/pinke/panels.py:207
+#: src/pinke/panels.py:217
 msgid "Project name"
 msgstr ""
 
-#: src/pinke/panels.py:210 src/pinke/panels.py:385 src/pinke/panels.py:479
+#: src/pinke/panels.py:220 src/pinke/panels.py:395 src/pinke/panels.py:658
 msgid "Close"
 msgstr ""
 
-#: src/pinke/panels.py:382
+#: src/pinke/panels.py:392
 msgid "Folder name"
 msgstr ""
 
-#: src/pinke/project_detail.py:162 src/pinke/project_detail.py:276
+#: src/pinke/panels.py:649
+msgid "Search CBS codes"
+msgstr ""
+
+#: src/pinke/panels.py:650
+msgid "Details"
+msgstr ""
+
+#: src/pinke/project_detail.py:162 src/pinke/project_detail.py:275
 #, python-brace-format
 msgid "Total: {amount}"
 msgstr ""
 
-#: src/pinke/project_detail.py:263
+#: src/pinke/project_detail.py:262
 msgid "CBS code is not a lowest-level entry"
 msgstr ""
 
-#: src/pinke/project_detail.py:469
+#: src/pinke/project_detail.py:471
 msgid "line item does not exist"
 msgstr ""
 
-#: src/pinke/project_detail.py:499
+#: src/pinke/project_detail.py:501
 msgid "select a line item first"
 msgstr ""
 
@@ -483,35 +488,35 @@ msgstr ""
 msgid "currency is still in use and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1169
+#: src/pinke/storage.py:1190
 msgid "currency is the project's primary currency"
 msgstr ""
 
-#: src/pinke/storage.py:1171
+#: src/pinke/storage.py:1192
 msgid "currency is not used by line items of this project"
 msgstr ""
 
-#: src/pinke/storage.py:1226
+#: src/pinke/storage.py:1247
 msgid "built-in CBS template cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1242
+#: src/pinke/storage.py:1263
 msgid "template does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:1305
+#: src/pinke/storage.py:1326
 msgid "entry does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:1494
+#: src/pinke/storage.py:1515
 msgid "project has no CBS template"
 msgstr ""
 
-#: src/pinke/storage.py:1497
+#: src/pinke/storage.py:1518
 msgid "project's CBS template does not exist"
 msgstr ""
 
-#: src/pinke/ui_columns.py:686
+#: src/pinke/ui_columns.py:685
 msgid "Configure columns"
 msgstr ""
 

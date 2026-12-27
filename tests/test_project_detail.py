@@ -435,28 +435,92 @@ def test_detail_panel_legacy_code_must_be_reassigned(window):
     assert "lowest-level" in panel.error_label.text()
     assert window.storage.line_items_for_project(project.id)[0].cbs_code == "01"
 
-    panel.code_combo.setCurrentIndex(panel.code_combo.findData("011"))
+    panel._select_code("011")
     panel.save_button.click()
     assert window.storage.line_items_for_project(project.id)[0].cbs_code == "011"
     assert panel.error_label.text() == ""
 
 
-def test_detail_panel_code_picker_offers_only_lowest_level_entries(window):
-    """The panel's CBS code combo lists only childless template entries."""
+def _template_entries(window, project):
+    template = window.storage.get_template(project.cbs_template_id)
+    return window.storage.entries_for_template(template.id)
+
+
+def _combo_codes(combo):
+    return [combo.itemData(index) for index in range(combo.count())]
+
+
+def test_detail_panel_code_picker_opens_at_first_level(window):
+    """The picker's model shows only the template's first-level entries."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    combo = detail.panel.code_combo
+    entries = _template_entries(window, project)
+    roots = {e.code for e in entries if e.parent_id is None}
+    assert set(_combo_codes(combo)) == roots  # first level only
+    assert "01" not in _combo_codes(combo) and "011" not in _combo_codes(combo)
+    # reopening the dropdown resets to the first level
+    combo._level = next(e.id for e in entries if e.code == "01")
+    combo._populate()
+    combo.showPopup()
+    combo.hidePopup()
+    assert set(_combo_codes(combo)) == roots
+
+
+def test_detail_panel_code_picker_drills_down_on_click(window):
+    """Clicking an entry with children opens the next level; a leaf selects its code."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    combo = panel.code_combo
+    entries = _template_entries(window, project)
+    id_of = {e.code: e.id for e in entries}
+
+    combo.activated.emit(_combo_codes(combo).index("0"))  # root "0" has children
+    codes = _combo_codes(combo)
+    assert set(codes) == {e.code for e in entries if e.parent_id == id_of["0"]}
+    assert "011" not in codes  # one level deeper only
+
+    combo.activated.emit(codes.index("01"))  # "01" has children too
+    codes = _combo_codes(combo)
+    assert set(codes) == {e.code for e in entries if e.parent_id == id_of["01"]}
+    assert "011" in codes
+
+    combo.activated.emit(codes.index("011"))  # lowest-level entry: select its code
+    assert panel.selected_code() == "011"
+
+
+def test_detail_panel_code_picker_search_filters_by_code_and_description(window):
+    """The search field filters candidate lowest-level entries by code/description."""
     from pinke.cbs import leaf_entry_codes
 
     project = make_project(window)
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
-    codes = [
-        panel.code_combo.itemData(index)
-        for index in range(panel.code_combo.count())
-    ]
-    template = window.storage.get_template(project.cbs_template_id)
-    entries = window.storage.entries_for_template(template.id)
-    assert set(codes) == leaf_entry_codes(entries)
-    assert "2" not in codes and "01" not in codes  # higher levels excluded
+    combo = panel.code_combo
+    entries = _template_entries(window, project)
+    leaves = leaf_entry_codes(entries)
+
+    panel.code_search.setText("011")  # by code
+    assert _combo_codes(combo) == ["011"]
+
+    panel.code_search.setText("land acquisition")  # by description (English title)
+    assert "011" in _combo_codes(combo)
+    texts = [combo.itemText(i) for i in range(combo.count())]
+    assert any("Land acquisition" in text for text in texts)
+    # only lowest-level entries are candidates
+    assert set(_combo_codes(combo)) <= leaves
+
+    panel.code_search.setText("land")  # ancestor description ("Land parcel") matches, too
+    assert "011" in _combo_codes(combo)  # via own title "Land acquisition"
+    assert set(_combo_codes(combo)) <= leaves
+
+    panel.code_search.clear()  # clearing restores the level view
+    roots = {e.code for e in entries if e.parent_id is None}
+    assert set(_combo_codes(combo)) == roots
 
 
 def test_detail_panel_code_picker_retranslates_on_language_switch(window):
@@ -467,6 +531,7 @@ def test_detail_panel_code_picker_retranslates_on_language_switch(window):
     detail.refresh()
     select_item_row(detail, 0)
     panel = detail.panel
+    panel.code_search.setText("011")  # code search works in every language
     texts = [panel.code_combo.itemText(i) for i in range(panel.code_combo.count())]
     assert any("Land acquisition" in text for text in texts)
 

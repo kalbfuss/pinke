@@ -86,12 +86,12 @@ the toolbar applies to the selected line-item row.
 
 ### Requirement: Edit line items in a detail panel
 The system SHALL show an editable line-item detail panel beside the items
-tree, oriented at the project detail panel: fields CBS code, Details,
-Qty, and Unit price, Save and Delete buttons, a close symbol in its
-top-right corner, and a user-adjustable persisted width. The CBS code
-picker SHALL offer only lowest-level entries of the project's template.
-The panel SHALL support a create mode (Add item action) and an edit mode
-(row selection), and SHALL replace the former modal line-item dialog.
+tree, oriented at the project detail panel: a CBS code picker with a
+search field at its top edge, fields Details, Qty, and Unit price, Save
+and Delete buttons, a close symbol in its top-right corner, and a
+user-adjustable persisted width. The panel SHALL support a create mode
+(Add item action) and an edit mode (row selection), and SHALL replace the
+former modal line-item dialog.
 
 #### Scenario: Selecting a row opens the panel
 - **WHEN** the user selects a line-item row
@@ -283,3 +283,32 @@ whenever the project's exchange-rate table changes while the panel is open.
 #### Scenario: Fields are read-only
 - **WHEN** the user tries to edit the "Total in local currency" or "Total" field
 - **THEN** the field does not accept input
+
+### Requirement: Drill down the CBS code picker level by level
+The line-item panel's CBS code picker SHALL offer only lowest-level entries
+of the project's CBS template as selectable codes. When the picker's
+dropdown is opened, only the first-level entries SHALL be listed; clicking
+an entry with children SHALL open the next level below that entry and keep
+the dropdown open; clicking a lowest-level entry SHALL select its code.
+
+#### Scenario: Dropdown opens at the first level
+- **WHEN** the user opens the CBS code picker's dropdown
+- **THEN** only the first-level entries of the project's CBS template are listed
+
+#### Scenario: Clicking an entry opens the next level
+- **WHEN** the user clicks an entry with children in the CBS code picker's dropdown
+- **THEN** the dropdown shows that entry's children (the next level) and stays open
+
+#### Scenario: Clicking a lowest-level entry selects its code
+- **WHEN** the user clicks a lowest-level entry in the CBS code picker's dropdown
+- **THEN** the entry's code is selected and the dropdown closes
+
+### Requirement: Search the CBS code picker
+The CBS code picker SHALL have a search field at its top edge. Typing SHALL
+filter the candidate lowest-level entries by CBS code and by the entries'
+descriptions in the CBS template (including ancestor descriptions); clearing
+the field SHALL restore the level view.
+
+#### Scenario: Search filters by code and description
+- **WHEN** the user types into the picker's search field
+- **THEN** only lowest-level entries whose code or description (or an ancestor's description) contains the text are listed

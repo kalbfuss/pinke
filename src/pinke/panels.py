@@ -14,7 +14,16 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from pinke.cbs import INDENT, entry_depths, leaf_entry_codes, localized_entry_label
+from pinke.cbs import (
+    INDENT,
+    CbsEntry,
+    CbsTemplate,
+    entry_depths,
+    leaf_entry_codes,
+    localized_entry_label,
+    localized_entry_title,
+    sort_entries_tree,
+)
 from pinke.i18n import tr
 from pinke.models import Folder, LineItem, Project, format_amount
 from pinke.validation import ValidationError, parse_number
@@ -413,6 +422,145 @@ class FolderEditorPanel(EditorPanelBase):
         }
 
 
+class CbsCodeCombo(QComboBox):
+    """CBS code picker with a search filter and level-by-level drill-down.
+
+    ``set_entries()`` loads the project template's entries. Without search
+    text the model shows one level of the template: the first level when the
+    dropdown opens (``showPopup()`` resets to it), otherwise the children of
+    the last activated entry. Activating an entry with children drills into
+    the next level and keeps the dropdown open; activating a lowest-level
+    entry selects its code. ``set_search_text()`` filters the candidate
+    lowest-level entries by code and description (an entry also matches when
+    one of its ancestors matches). The selected code (``current_code()``) is
+    tracked separately from the model rows, so repopulating the level
+    view never loses the selection.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._template: CbsTemplate | None = None
+        self._entries: list[CbsEntry] = []
+        self._by_id: dict[int, CbsEntry] = {}
+        self._children: dict[int | None, list[CbsEntry]] = {}
+        self._leaf_ids: set[int] = set()
+        self._depths: dict[int, int] = {}
+        self._rows: list[CbsEntry] = []
+        """The entry behind each model row."""
+        self._level: int | None = None  # parent entry id; None = first level
+        self._search = ""
+        self._current_code: str | None = None
+        self.activated.connect(self._on_activated)
+
+    def set_entries(
+        self, template: CbsTemplate | None, entries: list[CbsEntry]
+    ) -> None:
+        """Load the template's entries and show the first level."""
+        self._template = template
+        self._entries = list(entries)
+        self._by_id = {
+            entry.id: entry for entry in self._entries if entry.id is not None
+        }
+        self._children = {}
+        for entry in sort_entries_tree(self._entries):
+            parent = entry.parent_id if entry.parent_id in self._by_id else None
+            self._children.setdefault(parent, []).append(entry)
+        parent_ids = {
+            entry.parent_id for entry in self._entries if entry.parent_id is not None
+        }
+        self._leaf_ids = {
+            entry.id
+            for entry in self._entries
+            if entry.id is not None and entry.id not in parent_ids
+        }
+        self._depths = entry_depths(self._entries)
+        self._level = None
+        self._current_code = None
+        self._populate()
+
+    def set_search_text(self, text: str) -> None:
+        """Filter the candidate lowest-level entries by code/description."""
+        self._search = text.strip()
+        self._populate()
+
+    def current_code(self) -> str | None:
+        """The selected CBS code, independent of the currently shown level."""
+        return self._current_code
+
+    def set_current_code(self, code: str) -> None:
+        """Select a code; it stays selected even outside the shown level."""
+        self._current_code = code or None
+        self.setCurrentIndex(self.findData(code) if code else -1)
+
+    def showPopup(self) -> None:
+        """Open the dropdown at the first level when no search is active."""
+        if not self._search:
+            self._level = None
+            self._populate()
+        super().showPopup()
+
+    def _on_activated(self, index: int) -> None:
+        """Drill into the activated entry's children, or select a leaf code."""
+        if not (0 <= index < len(self._rows)):
+            return
+        entry = self._rows[index]
+        if entry.id in self._children:
+            # has children: open the next level; a parent is not a selectable code
+            self._level = entry.id
+            self._populate()
+            super().showPopup()  # reopen at the new level
+        else:
+            self._current_code = entry.code  # lowest-level entry: select its code
+
+    def _populate(self) -> None:
+        """Rebuild the model for the current search text or level."""
+        self.clear()
+        self._rows = []
+        if self._search:
+            shown = [
+                entry
+                for entry in self._entries
+                if entry.id in self._leaf_ids and self._matches(entry)
+            ]
+        else:
+            shown = self._children.get(self._level, [])
+        for entry in shown:
+            self.addItem(
+                INDENT * self._depths.get(entry.id, 0) + self._label(entry),
+                userData=entry.code,
+            )
+            self._rows.append(entry)
+        if self._current_code:
+            self.setCurrentIndex(self.findData(self._current_code))
+        else:
+            self.setCurrentIndex(-1)
+
+    def _label(self, entry: CbsEntry) -> str:
+        """The display text of an entry (code plus localized title)."""
+        if self._template is None:
+            return entry.code
+        return localized_entry_label(self._template, entry)
+
+    def _matches(self, entry: CbsEntry) -> bool:
+        """Whether the entry's or an ancestor's code/description contains the search."""
+        needle = self._search.lower()
+        current: CbsEntry | None = entry
+        while current is not None:
+            title = (
+                localized_entry_title(self._template, current)
+                if self._template is not None
+                else current.description
+            )
+            if needle in current.code.lower() or needle in title.lower():
+                return True
+            current = (
+                self._by_id.get(current.parent_id)
+                if current.parent_id is not None
+                else None
+            )
+        return False
+
+
 class LineItemEditorPanel(EditorPanelBase):
     """Editable detail panel for a line item: CBS code, details, quantity, price, currency.
 
@@ -420,8 +568,9 @@ class LineItemEditorPanel(EditorPanelBase):
     the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
     numeric texts, and calls the storage. Two modes: creating a new line
     item (``show_new``) and editing an existing one (``show_item``). The
-    CBS code picker lists the project template's entries with indented
-    labels. All texts go through ``tr()`` and follow the active language.
+    CBS code picker (``CbsCodeCombo``) offers a search field at its top
+    edge and drills down the template's levels. All texts go through
+    ``tr()`` and follow the active language.
     """
 
     def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
@@ -449,7 +598,8 @@ class LineItemEditorPanel(EditorPanelBase):
             self.total_default_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
-        self.code_combo = QComboBox()
+        self.code_search = QLineEdit()
+        self.code_combo = CbsCodeCombo()
         self.details_input = QLineEdit()
         self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
@@ -459,9 +609,15 @@ class LineItemEditorPanel(EditorPanelBase):
         self.total_default_input = QLineEdit()
         self.total_default_input.setReadOnly(True)
 
+        code_widget = QWidget()
+        code_layout = QVBoxLayout(code_widget)
+        code_layout.setContentsMargins(0, 0, 0, 0)
+        code_layout.addWidget(self.code_search)
+        code_layout.addWidget(self.code_combo)
+
         form_widget = QWidget()
         form = QFormLayout(form_widget)
-        form.addRow(self.code_label, self.code_combo)
+        form.addRow(self.code_label, code_widget)
         form.addRow(self.details_label, self.details_input)
         form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
@@ -476,6 +632,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.add_action_buttons(layout)
         layout.addStretch(1)
 
+        self.code_search.textChanged.connect(self.code_combo.set_search_text)
         self.qty_input.textChanged.connect(self.update_totals)
         self.price_input.textChanged.connect(self.update_totals)
         self.currency_combo.currentIndexChanged.connect(self.update_totals)
@@ -485,6 +642,7 @@ class LineItemEditorPanel(EditorPanelBase):
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.code_label.setText(tr("CBS code"))
+        self.code_search.setPlaceholderText(tr("Search CBS codes"))
         self.details_label.setText(tr("Details"))
         self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
@@ -500,55 +658,25 @@ class LineItemEditorPanel(EditorPanelBase):
             self._load_codes(self.project)
             self._select_code(selected)
 
-    def _load_codes(self, project: Project) -> None:
-        """Fill the CBS code picker with the template's lowest-level entries."""
+    def _load_codes(self, project: Project) -> list:
+        """Load the template's entries into the CBS code picker (first level shown)."""
         template = self.storage.get_template(project.cbs_template_id)
         entries = self.storage.entries_for_template(template.id) if template else []
-        leaves = leaf_entry_codes(entries)
-        depths = entry_depths(entries)
-        self.code_combo.clear()
-        for entry in entries:
-            if entry.code not in leaves:
-                continue
-            self.code_combo.addItem(
-                INDENT * depths.get(entry.id, 0)
-                + localized_entry_label(template, entry),
-                userData=entry.code,
-            )
-        if self.code_combo.count():
-            self.code_combo.setCurrentIndex(0)
+        self.code_combo.set_entries(template, entries)
+        return entries
 
     def selected_code(self) -> str:
-        """The CBS code of the picked entry, or "" when the picker is empty."""
-        data = self.code_combo.currentData()
-        return str(data) if data is not None else ""
+        """The selected CBS code, or "" when nothing is selected."""
+        return self.code_combo.current_code() or ""
 
     def _select_code(self, code: str) -> None:
-        """Select a code in the picker, adding it as an extra entry if missing.
+        """Select a code in the picker, even when it is not in the shown level.
 
-        A legacy code outside the lowest-level picker stays selected so
+        A legacy code outside the lowest-level entries stays selected so
         saving without reassignment fails validation with the leaf-rule
         error and prompts the user to pick a lowest-level entry.
         """
-        index = self.code_combo.findData(code)
-        if index < 0:
-            template = (
-                self.storage.get_template(self.project.cbs_template_id)
-                if self.project is not None
-                else None
-            )
-            entries = (
-                self.storage.entries_for_template(template.id) if template else []
-            )
-            entry = next((e for e in entries if e.code == code), None)
-            label = (
-                localized_entry_label(template, entry)
-                if entry is not None
-                else code
-            )
-            self.code_combo.addItem(label, userData=code)
-            index = self.code_combo.count() - 1
-        self.code_combo.setCurrentIndex(index)
+        self.code_combo.set_current_code(code)
 
     def show_new(self, project: Project) -> None:
         """Switch to create mode: empty fields, first CBS code, no Delete."""
@@ -558,7 +686,14 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_input.clear()
         self.qty_input.clear()
         self.price_input.clear()
-        self._load_codes(project)
+        self.code_search.clear()
+        entries = self._load_codes(project)
+        leaves = leaf_entry_codes(entries)
+        first_leaf = next(
+            (e.code for e in sort_entries_tree(entries) if e.code in leaves), None
+        )
+        if first_leaf is not None:
+            self._select_code(first_leaf)
         fill_currency_combo(self.currency_combo, self.storage)
         code = project.currency_code or self.storage.default_currency_code()
         index = self.currency_combo.findData(code)
@@ -581,6 +716,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.details_input.setText(item.description)
         self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
+        self.code_search.clear()
         self._load_codes(project)
         self._select_code(item.cbs_code)
         fill_currency_combo(self.currency_combo, self.storage)
