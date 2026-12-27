@@ -39,3 +39,6 @@ testpaths = ["tests"]
 # The suite parallelizes across cores via pytest-xdist (~40 s instead of
 # ~160 s sequential); use -n 0 when debugging a single test.
 addopts = "-n auto"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+]

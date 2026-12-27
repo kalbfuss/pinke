@@ -1,4 +1,5 @@
 """Tests for the project overview screen: tree, folders, drag and drop, panels, columns."""
+import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import QAbstractItemView, QDialog, QHeaderView, QTreeWidget
@@ -29,6 +30,8 @@ from ui_helpers import (
     icon_image,
     pick_folder,
     overview_header,
+    seeded_db_copy,
+    restart_window,
 )
 
 def test_overview_lists_projects_as_tree(window):
@@ -238,6 +241,7 @@ def test_additional_fields_shown_as_configurable_columns(window):
     assert row[4] == "Bern"
 
 
+@pytest.mark.slow
 def test_detail_panel_texts_follow_the_active_language(window):
     """Panel labels and buttons are translated to German."""
     set_language(GERMAN)
@@ -259,6 +263,7 @@ def test_detail_panel_texts_follow_the_active_language(window):
         window.overview.retranslate()
 
 
+@pytest.mark.slow
 def test_detail_panel_sits_right_of_the_tree(window, qapp):
     """The detail panel is laid out to the right of the overview tree."""
     make_project(window)
@@ -274,10 +279,11 @@ def test_detail_panel_sits_right_of_the_tree(window, qapp):
     assert container.geometry().bottom() > tree.geometry().top()
 
 
+@pytest.mark.slow
 def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted description height is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
     select_tree_row(win.overview.tree, 0)
@@ -290,10 +296,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     panel.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("projectPanel/descriptionHeight")))
     assert abs(saved - panel.splitter.widget(0).height()) <= 2
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)  # opening the panel triggers the restore
     win2.show()
     for _ in range(3):
@@ -380,10 +383,11 @@ def test_panel_width_minimum_is_kept(window, qapp):
     assert screen.panel.width() >= 240
 
 
+@pytest.mark.slow
 def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted panel width is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
     select_tree_row(win.overview.tree, 0)
@@ -396,10 +400,7 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     screen.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("projectPanel/width")))
     assert abs(saved - screen.panel.width()) <= 2
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
@@ -474,7 +475,7 @@ def test_column_widths_become_interactive_after_first_layout(window, qapp):
 def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
     """A dragged column width is saved and restored on the next start."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     win.show()
     qapp.processEvents()
@@ -482,10 +483,7 @@ def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
     header = win.overview.tree.header()
     header.resizeSection(0, 333)  # same signal path as a user drag
     qapp.processEvents()
-    win.close()  # closeEvent syncs the settings
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     win2.show()
     qapp.processEvents()
     qapp.processEvents()
@@ -508,7 +506,7 @@ def test_invalid_saved_column_widths_are_ignored(tmp_path, qtbot, qapp):
     """Malformed saved widths fall back to the stretch capture."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     settings.setValue("columns/overview", "not-a-width")
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     win.show()
     qapp.processEvents()
@@ -605,6 +603,7 @@ def test_overview_toolbar_has_folder_actions(window):
         assert texts.count(label) == 1
 
 
+@pytest.mark.slow
 def test_folder_panel_creates_folder(window, qapp):
     """New folder opens the folder panel; Save creates the folder."""
     overview = window.overview
@@ -625,6 +624,7 @@ def test_folder_panel_creates_folder(window, qapp):
     assert not panel.creating and panel.folder_id == folders[0].id  # edit mode
 
 
+@pytest.mark.slow
 def test_folder_panel_rejects_empty_name(window):
     """Saving a folder with an empty name shows an error and creates nothing."""
     overview = window.overview
@@ -636,6 +636,7 @@ def test_folder_panel_rejects_empty_name(window):
     assert window.storage.list_folders() == []
 
 
+@pytest.mark.slow
 def test_nested_folders_and_projects_form_a_hierarchy(window, qapp):
     """Folders contain projects and further folders in the tree."""
     window.show()
@@ -970,6 +971,7 @@ def test_folder_operations_are_undoable(window, qapp):
     assert [f.name for f in window.storage.list_folders()] == ["Phase 1"]
 
 
+@pytest.mark.slow
 def test_folder_panel_texts_follow_the_active_language(window):
     """The folder panel labels and buttons are translated to German."""
     set_language(GERMAN)
@@ -986,10 +988,11 @@ def test_folder_panel_texts_follow_the_active_language(window):
         window.overview.retranslate()
 
 
+@pytest.mark.slow
 def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted folder description height is saved and restored."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     folder = make_folder(win, "Folder")
     select_entry(win, "folder", folder.id)
@@ -1002,10 +1005,7 @@ def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qap
     panel.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("folderPanel/descriptionHeight")))
     assert abs(saved - panel.splitter.widget(0).height()) <= 2
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     select_entry(win2, "folder", folder.id)  # opening the panel triggers the restore
     win2.show()
     for _ in range(3):
@@ -1160,7 +1160,7 @@ def test_undo_of_a_drop(window):
 def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
     """The drag'n'drop order is persisted and displayed after a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     a = make_folder(win, "A")
     make_folder(win, "B")
@@ -1171,10 +1171,7 @@ def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
         QAbstractItemView.AboveItem,
     )
     assert visible_names(win) == ["C", "A", "B"]
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
@@ -1288,6 +1285,7 @@ def test_kind_icon_distinguishes_entry_kinds(qapp):
     assert icon_image(folder_icon) != icon_image(project_icon)
 
 
+@pytest.mark.slow
 def test_overview_rows_show_kind_icons(window, qapp):
     """Folder rows carry the folder icon, project rows the project icon."""
     folder = make_folder(window, "F")
@@ -1335,6 +1333,7 @@ def test_project_panel_offers_a_currency_picker(window):
     assert panel.currency_label.text() == "Currency"
 
 
+@pytest.mark.slow
 def test_project_panel_saves_the_picked_currency(window):
     """Saving the panel stores the picked primary currency."""
     trigger_action(window, "Add project")
@@ -1347,6 +1346,7 @@ def test_project_panel_saves_the_picked_currency(window):
     assert project.currency_code == "USD"
 
 
+@pytest.mark.slow
 def test_project_panel_shows_the_projects_currency(window):
     """Editing a project preselects its stored primary currency."""
     project = make_project(window)
@@ -1380,6 +1380,7 @@ def test_overview_total_uses_the_projects_currency(window):
     assert rows["Euro"][TOTAL_COLUMN] == "100.00 €"
 
 
+@pytest.mark.slow
 def test_project_panel_folder_picker_lists_the_hierarchy(window):
     """The picker lists the top level and all folders, indented by depth."""
     root = make_folder(window, "A")
@@ -1520,7 +1521,7 @@ def test_columns_button_sits_at_the_header_right(window):
 def test_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
     """Accepting the dialog hides the column, stores it, and survives a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
 
     def fill(dialog):
@@ -1542,10 +1543,7 @@ def test_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch)
     assert header.isSectionHidden(4)  # Location hidden
     assert not header.isSectionHidden(1)  # CBS shown
     assert settings.value("columns/overviewVisible") == "name,cbs,sponsor,manager,total"
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     header2 = win2.overview.tree.header()
     assert header2.isSectionHidden(4)
     assert not header2.isSectionHidden(1)
@@ -1564,7 +1562,7 @@ def test_name_column_stays_visible_without_a_saved_choice(tmp_path, qtbot):
     """A stored configuration without Name still shows Name first."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     settings.setValue("columns/overviewVisible", "cbs,total")
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     header = win.overview.tree.header()
     hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
@@ -1644,17 +1642,14 @@ def test_name_column_cannot_be_moved_from_first(window, qapp):
 def test_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     """A dragged column order is restored on the next start."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     win.show()
     qapp.processEvents()
     header = win.overview.tree.header()
     header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
     qapp.processEvents()
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     header2 = win2.overview.tree.header()
     assert header2.visualIndex(5) == 1  # Total still second
     assert header2.visualIndex(0) == 0  # Name still first
@@ -1663,7 +1658,7 @@ def test_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
 def test_column_widths_follow_the_column_identity(tmp_path, qtbot, qapp):
     """A resized column keeps its width across reordering and a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     win.show()
     qapp.processEvents()
@@ -1674,10 +1669,7 @@ def test_column_widths_follow_the_column_identity(tmp_path, qtbot, qapp):
     assert "sponsor:333" in str(settings.value("columns/overview"))
     header.moveSection(header.visualIndex(2), 1)  # reorder after resizing
     qapp.processEvents()
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     win2.show()
     qapp.processEvents()
     qapp.processEvents()

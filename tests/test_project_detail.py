@@ -1,4 +1,5 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
+import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QAbstractItemView, QTreeWidget
 from pinke.app import MainWindow
@@ -16,6 +17,8 @@ from ui_helpers import (
     open_project_tab,
     fake_dialog_exec,
     items_header,
+    seeded_db_copy,
+    restart_window,
 )
 
 def test_detail_has_no_input_row(window):
@@ -529,10 +532,11 @@ def test_items_default_columns_show_all_six(window):
     assert header.visualIndex(0) == 0  # CBS code first
 
 
+@pytest.mark.slow
 def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
     """Accepting the dialog hides a column, stores it, and survives a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     project = make_project(win)
     detail = open_project_tab(win, project)
@@ -557,20 +561,18 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
     assert settings.value("columns/project-itemsVisible") == (
         "code,description,qty,price,total"
     )
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
     assert header2.isSectionHidden(2)
     assert not header2.isSectionHidden(1)
 
 
+@pytest.mark.slow
 def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     """A dragged items-column order is restored; CBS code stays first."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     project = make_project(win)
     detail = open_project_tab(win, project)
@@ -583,10 +585,7 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     assert win.settings.value("columns/project-itemsOrder") == (
         "code,total,description,details,qty,price"
     )
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "app.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
     assert header2.visualIndex(5) == 1  # Total still second

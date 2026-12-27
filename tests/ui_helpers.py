@@ -1,14 +1,52 @@
 """Shared helpers for the UI tests, imported by the test modules as ``ui_helpers``."""
+import shutil
+import tempfile
+from pathlib import Path
+
 from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from pinke.app import MainWindow
 from pinke.i18n import LANGUAGE_SETTING_KEY
+from pinke.storage import Storage
 
 OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "Total"]
 
 
 TOTAL_COLUMN = 5
+
+_SEEDED_DB_PATH: Path | None = None
+
+
+def seeded_db_copy(tmp_path, name="app.db"):
+    """Copy a once-initialized database to a fresh per-test path.
+
+    The template database is initialized lazily with the real ``Storage``
+    on first use per process, so its initial state is identical to a fresh
+    database: schema, built-in template, and currencies. Copying avoids
+    repeating the expensive seed work for every test while keeping each
+    test's database isolated. An existing destination is left untouched so
+    that reopening a persisted database keeps working.
+    """
+    global _SEEDED_DB_PATH
+    if _SEEDED_DB_PATH is None:
+        directory = Path(tempfile.mkdtemp(prefix="pinke-test-seed-"))
+        _SEEDED_DB_PATH = directory / "seed.db"
+        Storage(_SEEDED_DB_PATH).close()
+    destination = Path(tmp_path) / name
+    if not destination.exists():
+        shutil.copyfile(_SEEDED_DB_PATH, destination)
+    return destination
+
+
+def restart_window(win, qtbot):
+    """Close a window and reopen it on the same database and settings files."""
+    db_path = win.storage.path
+    settings = win.settings
+    win.close()
+    reopened = MainWindow(str(db_path), settings=settings)
+    qtbot.addWidget(reopened)
+    return reopened
 
 
 def menu_action(win, menu_name, label):
@@ -157,7 +195,7 @@ def make_window(tmp_path, qtbot, preference=None):
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     if preference is not None:
         settings.setValue(LANGUAGE_SETTING_KEY, preference)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path)), settings=settings)
     qtbot.addWidget(win)
     return win
 

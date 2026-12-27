@@ -34,6 +34,8 @@ from ui_helpers import (
     language_menu_action,
     click_language_menu_action,
     checked_language_values,
+    seeded_db_copy,
+    restart_window,
 )
 
 def test_build_shows_permanent_overview_tab(window):
@@ -250,7 +252,7 @@ def test_tables_stretch_to_full_width(window, qapp):
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
     """Views no-op gracefully when no project is selected."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(tmp_path / "bare.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "bare.db")), settings=settings)
     qtbot.addWidget(win)
     detail = ProjectDetailScreen(win)
     detail.refresh()
@@ -278,7 +280,7 @@ def test_close_closes_storage(window, qapp):
 
 
 def test_first_start_uses_larger_default_size(tmp_path, qapp, qtbot):
-    win = MainWindow(str(tmp_path / "a.db"), settings=make_settings(tmp_path))
+    win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=make_settings(tmp_path))
     qtbot.addWidget(win)
     assert win.width() == DEFAULT_WINDOW_WIDTH
     assert win.height() == DEFAULT_WINDOW_HEIGHT
@@ -286,33 +288,28 @@ def test_first_start_uses_larger_default_size(tmp_path, qapp, qtbot):
 
 def test_window_size_is_restored(tmp_path, qapp, qtbot):
     settings = make_settings(tmp_path)
-    win = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=settings)
     qtbot.addWidget(win)
     available = win.screen().availableGeometry()
     width = max(200, available.width() // 2)
     height = max(200, available.height() // 2)
     win.resize(width, height)
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "a.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     assert win2.width() == width
     assert win2.height() == height
 
 
 def test_maximized_state_is_restored(tmp_path, qapp, qtbot):
     settings = make_settings(tmp_path)
-    win = MainWindow(str(tmp_path / "a.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=settings)
     qtbot.addWidget(win)
     win.showMaximized()
     assert win.isMaximized()
-    win.close()
-
-    win2 = MainWindow(str(tmp_path / "a.db"), settings=settings)
-    qtbot.addWidget(win2)
+    win2 = restart_window(win, qtbot)
     assert win2.isMaximized()
 
 
+@pytest.mark.slow
 def test_german_ui_labels(tmp_path, qapp, qtbot):
     """With German saved, menus, tabs, tables, and toolbar speak German."""
     win = make_window(tmp_path, qtbot, preference="de")
@@ -457,6 +454,7 @@ def test_saved_german_preference_yields_german_ui_on_construction(tmp_path, qapp
     assert win.overview.title_label.text() == "Projekte"
 
 
+@pytest.mark.slow
 def test_system_preference_follows_system_locale(tmp_path, qapp, qtbot, monkeypatch):
     """The "system" preference resolves via the (stubbed) system locale."""
 
@@ -731,7 +729,7 @@ def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
     """A saved limit is applied when a new window opens."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     settings.setValue(UNDO_STEPS_SETTING_KEY, 7)
-    win = MainWindow(str(tmp_path / "app.db"), settings=settings)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     assert win.undo_stack.max_steps == 7
 

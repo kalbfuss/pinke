@@ -2,6 +2,7 @@ import pytest
 
 from pinke.storage import Storage
 from pinke.validation import ValidationError
+from ui_helpers import seeded_db_copy
 
 
 def test_create_and_list_projects(storage):
@@ -69,9 +70,10 @@ def test_update_project_rejects_empty_name(storage):
     assert storage.get_project(p.id).name == "Demo"
 
 
+@pytest.mark.slow
 def test_project_fields_persist_across_reopen(tmp_path):
     """The additional fields survive a storage reopen."""
-    db = tmp_path / "app.db"
+    db = seeded_db_copy(tmp_path)
     s1 = Storage(db)
     p = s1.create_project("Demo", sponsor="ACME", location="Berlin")
     s1.close()
@@ -187,6 +189,7 @@ def test_builtin_template_seeded_on_fresh_db(storage):
     assert "2" in templates[0].codes()
 
 
+@pytest.mark.slow
 def test_builtin_template_seeded_with_full_bkp_hierarchy(storage):
     builtin = storage.list_templates()[0]
     entries = storage.entries_for_template(builtin.id)
@@ -500,6 +503,7 @@ def test_line_item_cbs_code_validation_and_shared_codes(storage):
         storage.update_line_item(item.id, "a", 1, 10.0, "2")
 
 
+@pytest.mark.slow
 def test_cbs_persistence_across_reopen(tmp_path):
     db = tmp_path / "cbs.db"
     s1 = Storage(db)
