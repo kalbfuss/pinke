@@ -147,3 +147,95 @@ def test_localized_entry_label():
     assert localized_entry_label(builtin, entry) == "2 — Building"
     empty = CbsEntry(code="X2", description="")
     assert localized_entry_label(builtin, empty) == "X2"
+
+
+def test_leaf_entry_codes():
+    """Only childless entries count as lowest-level codes."""
+    from pinke.cbs import leaf_entry_codes
+
+    entries = [
+        CbsEntry(code="2", id=1),
+        CbsEntry(code="21", id=2, parent_id=1),
+        CbsEntry(code="211", id=3, parent_id=2),
+        CbsEntry(code="212", id=4, parent_id=2),
+        CbsEntry(code="3", id=5),
+    ]
+    assert leaf_entry_codes(entries) == {"211", "212", "3"}
+
+
+def _cost_entries():
+    """A small hierarchy: 2 -> 21 -> 211, 212; plus top-level 3."""
+    return [
+        CbsEntry(code="2", description="Building", id=1),
+        CbsEntry(code="21", description="Shell", id=2, parent_id=1),
+        CbsEntry(code="211", description="Foundation", id=3, parent_id=2),
+        CbsEntry(code="212", description="Frame", id=4, parent_id=2),
+        CbsEntry(code="3", description="Fit-out", id=5),
+    ]
+
+
+def _cost_item(item_id, code, quantity=1.0, price=10.0, description="work"):
+    from pinke.models import LineItem
+
+    return LineItem(
+        id=item_id,
+        project_id=1,
+        description=description,
+        quantity=quantity,
+        unit_price=price,
+        cbs_code=code,
+    )
+
+
+def test_cost_tree_aggregates_and_numbers():
+    """Entry rows aggregate their subtree; duplicate codes get numbered."""
+    from pinke.cbs import cost_tree
+
+    items = [
+        _cost_item(1, "211", quantity=2, price=50.0, description="a"),
+        _cost_item(2, "211", quantity=1, price=10.0, description="b"),
+        _cost_item(3, "212", quantity=3, price=5.0, description="c"),
+    ]
+    roots = cost_tree(_cost_entries(), items)
+    assert [node.code for node in roots] == ["2"]
+    building = roots[0]
+    assert building.total == 2 * 50.0 + 10.0 + 3 * 5.0  # 125.0 aggregated
+    assert building.legacy is False
+    shell = building.children[0]
+    assert shell.code == "21"
+    assert shell.total == 125.0
+    foundation, frame = shell.children
+    assert foundation.code == "211"
+    assert foundation.total == 110.0
+    # two items on one code are numbered in storage order
+    assert [display for _item, display in foundation.items] == ["211.1", "211.2"]
+    assert [item.description for item, _display in foundation.items] == ["a", "b"]
+    assert [display for _item, display in frame.items] == ["212"]  # single: plain
+
+
+def test_cost_tree_shows_only_costed_entries_and_ancestors():
+    """Entries without costs in their subtree are not shown."""
+    from pinke.cbs import cost_tree
+
+    roots = cost_tree(_cost_entries(), [_cost_item(1, "212")])
+    assert [node.code for node in roots] == ["2"]
+    shell = roots[0].children[0]
+    assert [node.code for node in shell.children] == ["212"]  # 211 omitted
+
+
+def test_cost_tree_marks_legacy_and_unknown_codes():
+    """Items on higher-level or unknown codes are flagged legacy."""
+    from pinke.cbs import cost_tree
+
+    roots = cost_tree(
+        _cost_entries(),
+        [_cost_item(1, "21"), _cost_item(2, "ZZZ")],
+    )
+    building = roots[0]
+    shell = building.children[0]
+    assert shell.legacy is True  # entry 21 has children
+    assert [display for _item, display in shell.items] == ["21"]
+    synthetic = roots[1]
+    assert synthetic.entry is None and synthetic.code == "ZZZ"
+    assert synthetic.legacy is True
+    assert synthetic.total == 10.0

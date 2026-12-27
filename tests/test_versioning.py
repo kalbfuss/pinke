@@ -71,8 +71,8 @@ def test_create_project_is_versioned(storage, tmp_path):
 def test_update_line_item_keeps_previous_version(storage, tmp_path):
     """Editing a line item keeps the previous version in the history table."""
     project = storage.create_project("Demo")
-    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
-    storage.update_line_item(item.id, "b", 3, 10.0, "2")
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    storage.update_line_item(item.id, "b", 3, 10.0, "011")
 
     rows = history_rows(
         storage.path, "line_items_version", f"WHERE id = {item.id}"
@@ -87,7 +87,7 @@ def test_update_line_item_keeps_previous_version(storage, tmp_path):
 def test_delete_line_item_is_versioned(storage, tmp_path):
     """Deleting a line item records a deletion in the history table."""
     project = storage.create_project("Demo")
-    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "011")
     storage.delete_line_item(item.id)
 
     rows = history_rows(
@@ -99,7 +99,7 @@ def test_delete_line_item_is_versioned(storage, tmp_path):
 def test_delete_project_versions_its_line_items(storage, tmp_path):
     """Deleting a project versions the cascade-deleted line items too."""
     project = storage.create_project("Demo")
-    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "011")
     storage.delete_project(project.id)
 
     rows = history_rows(

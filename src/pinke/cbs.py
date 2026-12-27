@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from pinke.i18n import bkp_tr
+from pinke.models import LineItem, line_total
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
@@ -147,3 +148,113 @@ def entry_depths(entries: list[CbsEntry]) -> dict[int, int]:
     for entry in entries:
         depth_of(entry, set())
     return depths
+
+
+def leaf_entry_codes(entries: list[CbsEntry]) -> set[str]:
+    """The codes of lowest-level entries: entries without children."""
+    parent_keys = {
+        entry.parent_id for entry in entries if entry.parent_id is not None
+    }
+    return {
+        entry.code for entry in entries if _key(entry) not in parent_keys
+    }
+
+
+@dataclass
+class CostNode:
+    """One visible node of the line-item cost hierarchy (a CBS entry).
+
+    Pure presentation model built by ``cost_tree``; the UI renders it.
+    """
+
+    entry: CbsEntry | None
+    """The CBS entry; None for a synthetic node of a code missing from the template."""
+    code: str
+    """The entry's code, or the raw code for a synthetic node."""
+    total: float
+    """Aggregated line Total of the entry's whole subtree."""
+    items: list[tuple[LineItem, str]]
+    """Direct line items as (item, display code) pairs in storage order."""
+    legacy: bool
+    """True when the direct items use a code that is not a lowest-level entry."""
+    children: list["CostNode"]
+    """Visible child entries, in tree order."""
+
+
+def cost_tree(entries: list[CbsEntry], items: list[LineItem]) -> list[CostNode]:
+    """Build the visible cost hierarchy of a project's line items.
+
+    The tree contains every entry whose subtree holds at least one line
+    item plus all of its ancestors, nested per the template hierarchy in
+    tree order. Each node aggregates the line totals of its whole
+    subtree; direct line items carry display codes numbered
+    ``<code>.1``, ``<code>.2``, ... when the entry has several items, and
+    the plain code otherwise. Line items whose code matches no entry are
+    attached to synthetic top-level nodes. Nodes of entries with
+    children are flagged ``legacy``: their direct items predate the
+    lowest-level code rule.
+    """
+    ordered = sort_entries_tree(entries)
+    by_code = {entry.code: entry for entry in entries}
+    children: dict[int, list[CbsEntry]] = {}
+    for entry in entries:
+        if entry.parent_id is not None:
+            children.setdefault(entry.parent_id, []).append(entry)
+
+    items_by_code: dict[str, list[LineItem]] = {}
+    for item in items:
+        items_by_code.setdefault(item.cbs_code, []).append(item)
+    for group in items_by_code.values():
+        group.sort(key=lambda item: item.id or 0)
+
+    # Subtree totals and item counts, accumulated child before parent
+    # (the depth-first order lists every child before its parent).
+    totals: dict[int, float] = {}
+    counts: dict[int, int] = {}
+    for entry in reversed(ordered):
+        key = _key(entry)
+        own = items_by_code.get(entry.code, [])
+        total = sum(line_total(item) for item in own)
+        count = len(own)
+        for child in children.get(key, []):
+            total += totals[_key(child)]
+            count += counts[_key(child)]
+        totals[key] = total
+        counts[key] = count
+
+    def make_node(entry: CbsEntry | None, code: str) -> CostNode:
+        own = items_by_code.get(code, [])
+        numbered = len(own) > 1
+        display = [
+            (item, f"{code}.{index}" if numbered else code)
+            for index, item in enumerate(own, start=1)
+        ]
+        key = _key(entry) if entry is not None else -1
+        return CostNode(
+            entry=entry,
+            code=code,
+            total=totals.get(key, 0.0) if entry is not None else sum(
+                line_total(item) for item in own
+            ),
+            items=display,
+            legacy=bool(own) and (entry is None or bool(children.get(key))),
+            children=[],
+        )
+
+    nodes: dict[int, CostNode] = {}
+    top_level: list[CostNode] = []
+    for entry in ordered:
+        key = _key(entry)
+        if counts.get(key, 0) == 0:
+            continue  # no costs in this subtree: not shown
+        node = make_node(entry, entry.code)
+        nodes[key] = node
+        parent = nodes.get(entry.parent_id) if entry.parent_id is not None else None
+        if parent is not None:
+            parent.children.append(node)
+        else:
+            top_level.append(node)
+    known_codes = set(by_code)
+    for code in sorted(set(items_by_code) - known_codes):
+        top_level.append(make_node(None, code))
+    return top_level

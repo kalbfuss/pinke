@@ -69,7 +69,10 @@ from PySide6.QtWidgets import (
 
 from pinke.cbs import (
     INDENT,
+    CostNode,
+    cost_tree,
     entry_depths,
+    leaf_entry_codes,
     localized_entry_label,
     localized_entry_title,
 )
@@ -398,6 +401,34 @@ class OverviewTree(QTreeWidget):
             painter.drawLine(rect.topLeft(), rect.topRight())
         else:  # BelowItem
             painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+
+
+class ItemsTree(QTreeWidget):
+    """Hierarchical line-item tree of a project's cost estimation.
+
+    Set up like ``OverviewTree`` without drag'n'drop: English header keys
+    kept as ``header_keys``, numeric columns right-aligned, single
+    whole-row selection, no edit triggers, native disclosure triangles.
+    Each row carries its identity as UserRole data on column 0:
+    ``("entry", code)`` for CBS entry nodes and ``("item", item_id)`` for
+    line-item rows, so the screen can tell entry rows from item rows.
+    """
+
+    def __init__(self, headers: list[str], numeric_columns: tuple[int, ...] = ()):
+        super().__init__()
+        self.header_keys = list(headers)
+        self.setColumnCount(len(headers))
+        self.setHeaderLabels([tr(header) for header in headers])
+        self.numeric_columns = frozenset(numeric_columns)
+        for column in range(len(headers)):
+            self.headerItem().setTextAlignment(column, column_alignment(self, column))
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setUniformRowHeights(True)
+        # QTreeView stretches the last section by default; ColumnWidths
+        # manages the last column itself (same layout as the tables).
+        self.header().setStretchLastSection(False)
 
 
 def retranslate_tree(tree: QTreeWidget) -> None:
@@ -1750,6 +1781,8 @@ class LineItemEditorPanel(QWidget):
     def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.storage = storage
+        self.project: Project | None = None
+        """The bound project; combo entries retranslate while it is set."""
         self.creating = True
         """True in create mode, False when editing an existing line item."""
         self.item_id: int | None = None
@@ -1811,14 +1844,22 @@ class LineItemEditorPanel(QWidget):
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
+        if self.project is not None:
+            # the combo entries are translated entry labels: refill them
+            selected = self.selected_code()
+            self._load_codes(self.project)
+            self._select_code(selected)
 
     def _load_codes(self, project: Project) -> None:
-        """Fill the CBS code picker with the project template's entries."""
+        """Fill the CBS code picker with the template's lowest-level entries."""
         template = self.storage.get_template(project.cbs_template_id)
         entries = self.storage.entries_for_template(template.id) if template else []
+        leaves = leaf_entry_codes(entries)
         depths = entry_depths(entries)
         self.code_combo.clear()
         for entry in entries:
+            if entry.code not in leaves:
+                continue
             self.code_combo.addItem(
                 INDENT * depths.get(entry.id, 0)
                 + localized_entry_label(template, entry),
@@ -1832,8 +1873,36 @@ class LineItemEditorPanel(QWidget):
         data = self.code_combo.currentData()
         return str(data) if data is not None else ""
 
+    def _select_code(self, code: str) -> None:
+        """Select a code in the picker, adding it as an extra entry if missing.
+
+        A legacy code outside the lowest-level picker stays selected so
+        saving without reassignment fails validation with the leaf-rule
+        error and prompts the user to pick a lowest-level entry.
+        """
+        index = self.code_combo.findData(code)
+        if index < 0:
+            template = (
+                self.storage.get_template(self.project.cbs_template_id)
+                if self.project is not None
+                else None
+            )
+            entries = (
+                self.storage.entries_for_template(template.id) if template else []
+            )
+            entry = next((e for e in entries if e.code == code), None)
+            label = (
+                localized_entry_label(template, entry)
+                if entry is not None
+                else code
+            )
+            self.code_combo.addItem(label, userData=code)
+            index = self.code_combo.count() - 1
+        self.code_combo.setCurrentIndex(index)
+
     def show_new(self, project: Project) -> None:
         """Switch to create mode: empty fields, first CBS code, no Delete."""
+        self.project = project
         self.creating = True
         self.item_id = None
         self.details_input.clear()
@@ -1844,16 +1913,20 @@ class LineItemEditorPanel(QWidget):
         self.set_error("")
 
     def show_item(self, project: Project, item: LineItem) -> None:
-        """Switch to edit mode and fill the fields with the item's data."""
+        """Switch to edit mode and fill the fields with the item's data.
+
+        A legacy item whose code is not a lowest-level entry keeps that
+        code as an extra picker entry, so it stays selected and saving
+        without reassignment fails validation with the leaf-rule error.
+        """
+        self.project = project
         self.creating = False
         self.item_id = item.id
         self.details_input.setText(item.description)
         self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
-        index = self.code_combo.findData(item.cbs_code)
-        if index >= 0:
-            self.code_combo.setCurrentIndex(index)
+        self._select_code(item.cbs_code)
         self.delete_button.setVisible(True)
         self.set_error("")
 
@@ -2581,12 +2654,15 @@ class ProjectListScreen(QWidget):
 
 
 class ProjectDetailScreen(QWidget):
-    """Project detail tab: line items table with a detail panel right of it.
+    """Project detail tab: line items as a hierarchical CBS tree plus a panel.
 
-    Selecting a row opens the editable line-item panel (create mode via the
-    toolbar's Add item); the panel's left edge is draggable and an adjusted
-    width is persisted. The table's column visibility and order are
-    configurable via the header's gear button, like the project overview.
+    The tree lists the template's CBS entries that carry costs (plus their
+    ancestors) with the subtree costs aggregated on the entry rows; line
+    items are child rows of their entry, numbered when an entry has
+    several. Selecting an item row opens the editable line-item panel
+    right of the tree; the toolbar expands or collapses all entry nodes.
+    The tree's column visibility and order are configurable via the
+    header's gear button, like the project overview.
     """
 
     title_changed = Signal(str)
@@ -2596,9 +2672,13 @@ class ProjectDetailScreen(QWidget):
         self.window = window
         self.storage = window.storage
         self.project: Project | None = None
-        self._item_ids: list[int] = []
+        self._selected: tuple[str, object] | None = None
+        """The selected row's identity: ("entry", code) or ("item", item_id)."""
         self._selected_item_id: int | None = None
-        self._syncing = False  # True while the table is rebuilt programmatically
+        self._row_items: dict[tuple[str, object], QTreeWidgetItem] = {}
+        self._rows: list[tuple[str, object]] = []  # visible rows in display order
+        self._collapsed: set[str] = set()  # entry codes the user collapsed
+        self._syncing = False  # True while the tree is rebuilt programmatically
 
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
@@ -2608,7 +2688,7 @@ class ProjectDetailScreen(QWidget):
         header.addWidget(self.template_label)
 
         self.total_label = QLabel("")
-        self.items_table = make_table(
+        self.items_tree = ItemsTree(
             [label for _key, label, _locked in ITEM_COLUMNS],
             numeric_columns=(
                 ITEM_COLUMN_INDEX["qty"],
@@ -2616,20 +2696,20 @@ class ProjectDetailScreen(QWidget):
                 ITEM_COLUMN_INDEX["total"],
             ),
         )
-        self.sort = TableSort(self.items_table, on_change=self.refresh)
         self.column_config = ColumnConfig(
-            self.items_table,
+            self.items_tree,
             window.settings,
             "project-items",
             ITEM_COLUMNS,
-            sort=self.sort,
             default_visible=DEFAULT_ITEM_COLUMNS,
             on_change=self.refresh,
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths
-        self.items_table.itemSelectionChanged.connect(self._on_selection)
-        self.items_table.cellClicked.connect(self._on_item_clicked)
+        self.items_tree.itemSelectionChanged.connect(self._on_selection)
+        self.items_tree.itemClicked.connect(self._on_item_clicked)
+        self.items_tree.itemCollapsed.connect(self._on_item_collapsed)
+        self.items_tree.itemExpanded.connect(self._on_item_expanded)
         self.error_label = make_error_label()
 
         self.panel = LineItemEditorPanel(self.storage, self)
@@ -2645,7 +2725,7 @@ class ProjectDetailScreen(QWidget):
         self.panel.close_button.clicked.connect(self._close_panel)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.items_table)
+        self.splitter.addWidget(self.items_tree)
         self.splitter.addWidget(self.panel_container)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
@@ -2671,7 +2751,7 @@ class ProjectDetailScreen(QWidget):
         self.total_label.setText(
             trf("Total: {amount}", amount=format_amount(0, self._currency()))
         )
-        retranslate_table(self.items_table)
+        retranslate_tree(self.items_tree)
         self.column_config.retranslate()
         self.panel.retranslate()
         self.refresh()
@@ -2685,7 +2765,9 @@ class ProjectDetailScreen(QWidget):
     def open_project(self, project: Project) -> None:
         """Bind this tab to a project and show its line items."""
         self.project = project
+        self._selected = None
         self._selected_item_id = None
+        self._collapsed.clear()
         self._close_panel()
         self.title_label.setText(project.name)
         template = self.storage.get_template(project.cbs_template_id)
@@ -2695,42 +2777,90 @@ class ProjectDetailScreen(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        """Rebuild the line-item table and the total from storage.
+        """Rebuild the cost tree and the total from storage.
 
-        The price cells carry raw floats; ``set_table_rows`` renders them
-        with the project's currency, and the column sorting orders by the
-        raw numeric value. The Description column shows the localized title
-        of the CBS template entry matching the item's code.
+        Entry rows show the aggregated subtree total as a raw float;
+        line-item rows show their own values. The localized entry titles
+        come from the project's template. The previous selection is
+        restored when its row still exists.
         """
         if self.project is None:
             return
         currency = self._currency()
-        items = self.storage.line_items_for_project(self.project.id)
         template = self.storage.get_template(self.project.cbs_template_id)
         entries = (
             self.storage.entries_for_template(template.id) if template else []
         )
-        titles = {
-            entry.code: localized_entry_title(template, entry) for entry in entries
-        }
-        rows = [
-            (
-                item.cbs_code,
-                titles.get(item.cbs_code, ""),
-                item.description,
-                f"{item.quantity:g}",
-                item.unit_price,
-                line_total(item),
-            )
-            for item in items
-        ]
-        rows, self._item_ids = self.sort.apply(rows, [item.id for item in items])
+        items = self.storage.line_items_for_project(self.project.id)
+        titles = (
+            {entry.code: localized_entry_title(template, entry) for entry in entries}
+            if template
+            else {}
+        )
+        warning = QApplication.style().standardIcon(
+            QStyle.StandardPixmap.SP_MessageBoxWarning
+        )
+
         self._syncing = True
-        set_table_rows(self.items_table, rows, currency)
-        if self._selected_item_id not in self._item_ids:
-            self._selected_item_id = None
-        else:
-            self.items_table.selectRow(self._item_ids.index(self._selected_item_id))
+        self.items_tree.clear()
+        self._row_items = {}
+        self._rows = []
+
+        def fill_cells(row: QTreeWidgetItem, cells: tuple) -> None:
+            for column, value in enumerate(cells):
+                text = (
+                    format_amount(value, currency)
+                    if isinstance(value, float)
+                    else str(value)
+                )
+                row.setText(column, text)
+                row.setTextAlignment(
+                    column, column_alignment(self.items_tree, column)
+                )
+
+        def build(nodes: list[CostNode], parent: QTreeWidgetItem | None) -> None:
+            for node in nodes:
+                entry_row = QTreeWidgetItem()
+                fill_cells(
+                    entry_row,
+                    (node.code, titles.get(node.code, ""), "", "", "", node.total),
+                )
+                entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
+                if parent is None:
+                    self.items_tree.addTopLevelItem(entry_row)
+                else:
+                    parent.addChild(entry_row)
+                self._row_items[("entry", node.code)] = entry_row
+                self._rows.append(("entry", node.code))
+                for line_item, display_code in node.items:
+                    item_row = QTreeWidgetItem()
+                    fill_cells(
+                        item_row,
+                        (
+                            display_code,
+                            "",
+                            line_item.description,
+                            f"{line_item.quantity:g}",
+                            line_item.unit_price,
+                            line_total(line_item),
+                        ),
+                    )
+                    item_row.setData(
+                        0, Qt.ItemDataRole.UserRole, ("item", line_item.id)
+                    )
+                    if node.legacy:
+                        item_row.setIcon(0, warning)
+                        item_row.setToolTip(
+                            0, tr("CBS code is not a lowest-level entry")
+                        )
+                    entry_row.addChild(item_row)
+                    self._row_items[("item", line_item.id)] = item_row
+                    self._rows.append(("item", line_item.id))
+                entry_row.setExpanded(node.code not in self._collapsed)
+                build(node.children, entry_row)
+
+        build(cost_tree(entries, items), None)
+        self._restore_selection()
         self._syncing = False
         self.total_label.setText(
             trf(
@@ -2747,23 +2877,87 @@ class ProjectDetailScreen(QWidget):
         ):
             self._close_panel()  # the panel's line item no longer exists
 
+    def _restore_selection(self) -> None:
+        """Reselect the previous row, expanding its ancestors to reveal it."""
+        if self._selected is not None and self._selected in self._row_items:
+            row = self._row_items[self._selected]
+            parent = row.parent()
+            while parent is not None:
+                parent.setExpanded(True)
+                parent = parent.parent()
+            self.items_tree.setCurrentItem(row)
+        else:
+            self._selected = None
+            self._selected_item_id = None
+
+    def _set_selected(self, key: tuple[str, object] | None) -> None:
+        """Record the selected row and keep the item-id view in sync."""
+        self._selected = key
+        self._selected_item_id = key[1] if key is not None and key[0] == "item" else None
+
     def _on_selection(self) -> None:
         if self._syncing:
             return
-        selected = self.items_table.selectedItems()
-        if not selected:
+        current = self.items_tree.currentItem()
+        if current is None:
             return
-        row = selected[0].row()
-        if 0 <= row < len(self._item_ids):
-            self._selected_item_id = self._item_ids[row]
-            self.error_label.setText("")
-            self._show_panel_for(self._selected_item_id)
+        key = current.data(0, Qt.ItemDataRole.UserRole)
+        self._set_selected(key)
+        self.error_label.setText("")
+        if key[0] == "item":
+            self._show_panel_for(key[1])
 
-    def _on_item_clicked(self, row: int, column: int) -> None:
-        """Show the detail panel for the clicked row, even if already selected."""
-        if 0 <= row < len(self._item_ids):
-            self._selected_item_id = self._item_ids[row]
-            self._show_panel_for(self._selected_item_id)
+    def _on_item_clicked(self, item: QTreeWidgetItem, column: int) -> None:
+        """Show the detail panel for the clicked item row, even if selected."""
+        key = item.data(0, Qt.ItemDataRole.UserRole)
+        self._set_selected(key)
+        if key[0] == "item":
+            self._show_panel_for(key[1])
+
+    def _on_item_collapsed(self, item: QTreeWidgetItem) -> None:
+        """Remember a collapsed entry so refreshes keep it collapsed."""
+        if self._syncing:
+            return
+        key = item.data(0, Qt.ItemDataRole.UserRole)
+        if key[0] == "entry":
+            self._collapsed.add(key[1])
+            self._reindex_rows()
+
+    def _on_item_expanded(self, item: QTreeWidgetItem) -> None:
+        """Forget a re-expanded entry so refreshes keep it expanded."""
+        if self._syncing:
+            return
+        key = item.data(0, Qt.ItemDataRole.UserRole)
+        if key[0] == "entry":
+            self._collapsed.discard(key[1])
+            self._reindex_rows()
+
+    def _reindex_rows(self) -> None:
+        """Rebuild the visible row list in display order from the tree."""
+        self._rows = []
+
+        def walk(item: QTreeWidgetItem) -> None:
+            self._rows.append(item.data(0, Qt.ItemDataRole.UserRole))
+            if item.isExpanded():
+                for index in range(item.childCount()):
+                    walk(item.child(index))
+
+        for index in range(self.items_tree.topLevelItemCount()):
+            walk(self.items_tree.topLevelItem(index))
+
+    def expand_all(self) -> None:
+        """Expand every entry node of the cost tree."""
+        self._collapsed.clear()
+        self.items_tree.expandAll()
+        self._reindex_rows()
+
+    def collapse_all(self) -> None:
+        """Collapse every entry node of the cost tree."""
+        self._collapsed = {
+            key[1] for key in self._row_items if key[0] == "entry"
+        }
+        self.items_tree.collapseAll()
+        self._reindex_rows()
 
     def _show_panel_for(self, item_id: int) -> None:
         """Open the line-item panel in edit mode for the given item."""
@@ -2780,9 +2974,9 @@ class ProjectDetailScreen(QWidget):
         self.panel_container.hide()
 
     def select_row(self, row_index: int) -> None:
-        """Select a line-item row by its index in the table."""
-        if 0 <= row_index < len(self._item_ids):
-            self._selected_item_id = self._item_ids[row_index]
+        """Select a visible row by its index in display order."""
+        if 0 <= row_index < len(self._rows):
+            self._set_selected(self._rows[row_index])
             self.error_label.setText("")
 
     def _find_item(self, item_id: int) -> LineItem | None:
@@ -2803,8 +2997,8 @@ class ProjectDetailScreen(QWidget):
         """Open the line-item panel in create mode for this project."""
         if self.project is None:
             return
-        self._selected_item_id = None
-        self.items_table.clearSelection()
+        self._set_selected(None)
+        self.items_tree.setCurrentItem(None)
         self.error_label.setText("")
         self.panel.show_new(self.project)
         self.panel.show()
@@ -2848,7 +3042,7 @@ class ProjectDetailScreen(QWidget):
             return
         self.panel.set_error("")
         self.error_label.setText("")
-        self._selected_item_id = item.id
+        self._set_selected(("item", item.id))
         self.refresh()
         self._show_panel_for(item.id)
 
@@ -2860,13 +3054,13 @@ class ProjectDetailScreen(QWidget):
         if item is None:
             return
         self.storage.delete_line_item(item.id)
-        self._selected_item_id = None
+        self._set_selected(None)
         self.error_label.setText("")
         self._close_panel()
         self.refresh()
 
     def delete_line_item(self, item: LineItem) -> None:
-        """Delete a line item and refresh the table and total."""
+        """Delete a line item and refresh the tree and total."""
         self.storage.delete_line_item(item.id)
         self.refresh()
 
@@ -2877,7 +3071,7 @@ class ProjectDetailScreen(QWidget):
             self.error_label.setText(tr("select a line item first"))
             return
         self.delete_line_item(item)
-        self._selected_item_id = None
+        self._set_selected(None)
         self._close_panel()
 
     def showEvent(self, event) -> None:
@@ -3709,6 +3903,12 @@ class MainWindow(QMainWindow):
             return [
                 (tr("Add item"), QStyle.SP_FileDialogNewFolder, widget.add_item),
                 (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item),
+                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
+                (
+                    tr("Collapse all"),
+                    make_glyph_icon(COLLAPSE_GLYPH),
+                    widget.collapse_all,
+                ),
             ]
         if widget is self.cbs_overview:
             return [

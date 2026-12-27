@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pinke.i18n import tr, trf
+from pinke.cbs import leaf_entry_codes
 from pinke.models import PREFIX, SUFFIX
 
 if TYPE_CHECKING:
@@ -83,12 +84,24 @@ def require_symbol_position(position: str) -> str:
 
 
 def require_cbs_code(code: str, template: CbsTemplate) -> str:
-    """A line-item CBS code must be a non-empty code of the template's entries."""
+    """A line-item CBS code must be a lowest-level entry of the template.
+
+    The code must belong to the template and the entry must be childless
+    (a lowest level); entries with children are rejected so costs are
+    always assigned to the deepest level of the hierarchy.
+    """
     code = require_entry_code(code)
     if code not in template.codes():
         raise ValidationError(
             trf(
                 "CBS code {code!r} is not an entry of the project's template",
+                code=code,
+            )
+        )
+    if code not in leaf_entry_codes(template.entries):
+        raise ValidationError(
+            trf(
+                "CBS code {code!r} is not a lowest-level entry of the project's template",
                 code=code,
             )
         )

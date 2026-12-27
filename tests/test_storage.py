@@ -25,7 +25,7 @@ def test_get_project(storage):
 
 def test_delete_project_removes_line_items(storage):
     p = storage.create_project("Demo")
-    storage.add_line_item(p.id, "work", 2, 50.0, "2")
+    storage.add_line_item(p.id, "work", 2, 50.0, "011")
     storage.delete_project(p.id)
     assert storage.list_projects() == []
     assert storage.line_items_for_project(p.id) == []
@@ -116,8 +116,8 @@ def test_migration_adds_project_field_columns(tmp_path):
 
 def test_add_line_item_and_total(storage):
     p = storage.create_project("Demo")
-    storage.add_line_item(p.id, "a", 2, 50.00, "2")
-    storage.add_line_item(p.id, "b", 3, 10.50, "2")
+    storage.add_line_item(p.id, "a", 2, 50.00, "011")
+    storage.add_line_item(p.id, "b", 3, 10.50, "011")
     assert storage.project_total(p.id) == 131.50
     items = storage.line_items_for_project(p.id)
     assert [i.description for i in items] == ["a", "b"]
@@ -126,35 +126,35 @@ def test_add_line_item_and_total(storage):
 def test_add_line_item_validation(storage):
     p = storage.create_project("Demo")
     # the description (Details) is optional now
-    item = storage.add_line_item(p.id, "", 1, 1.0, "2")
+    item = storage.add_line_item(p.id, "", 1, 1.0, "011")
     assert item.description == ""
     storage.delete_line_item(item.id)
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", 0, 1.0, "2")
+        storage.add_line_item(p.id, "x", 0, 1.0, "011")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", -1, 1.0, "2")
+        storage.add_line_item(p.id, "x", -1, 1.0, "011")
     with pytest.raises(ValidationError):
-        storage.add_line_item(p.id, "x", 1, -1.0, "2")
+        storage.add_line_item(p.id, "x", 1, -1.0, "011")
     with pytest.raises(ValidationError):
-        storage.add_line_item(9999, "x", 1, 1.0, "2")
+        storage.add_line_item(9999, "x", 1, 1.0, "011")
     assert storage.line_items_for_project(p.id) == []
 
 
 def test_update_line_item(storage):
     p = storage.create_project("Demo")
-    item = storage.add_line_item(p.id, "a", 2, 50.0, "2")
-    updated = storage.update_line_item(item.id, "b", 3, 10.5, "2")
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
+    updated = storage.update_line_item(item.id, "b", 3, 10.5, "011")
     assert updated.description == "b"
     assert updated.quantity == 3
     assert storage.project_total(p.id) == 31.5
-    assert storage.update_line_item(9999, "x", 1, 1.0, "2") is None
+    assert storage.update_line_item(9999, "x", 1, 1.0, "011") is None
     with pytest.raises(ValidationError):
-        storage.update_line_item(item.id, "b", 0, 10.5, "2")
+        storage.update_line_item(item.id, "b", 0, 10.5, "011")
 
 
 def test_delete_line_item(storage):
     p = storage.create_project("Demo")
-    item = storage.add_line_item(p.id, "a", 2, 50.0, "2")
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
     storage.delete_line_item(item.id)
     assert storage.line_items_for_project(p.id) == []
     assert storage.project_total(p.id) == 0.0
@@ -164,7 +164,7 @@ def test_persistence_across_reopen(tmp_path):
     db = tmp_path / "data.db"
     s1 = Storage(db)
     p = s1.create_project("Demo")
-    s1.add_line_item(p.id, "a", 2, 50.0, "2")
+    s1.add_line_item(p.id, "a", 2, 50.0, "011")
     s1.close()
 
     s2 = Storage(db)
@@ -255,9 +255,9 @@ def test_delete_parent_promotes_children_to_top_level(storage):
     assert [e.code for e in storage.entries_for_template(t.id)] == ["A1", "A1.1"]
     # line items keep their stored code as plain text
     p = storage.create_project("Demo", cbs_template_id=t.id)
-    storage.add_line_item(p.id, "x", 1, 5.0, "A1")
+    storage.add_line_item(p.id, "x", 1, 5.0, "A1.1")
     storage.delete_entry(child.id)
-    assert storage.line_items_for_project(p.id)[0].cbs_code == "A1"
+    assert storage.line_items_for_project(p.id)[0].cbs_code == "A1.1"
     entries = {e.code: e for e in storage.entries_for_template(t.id)}
     assert entries["A1.1"].parent_id is None
     assert grandchild.id is not None
@@ -481,21 +481,23 @@ def test_entry_crud_and_unique_code_per_template(storage):
 
 def test_line_item_cbs_code_validation_and_shared_codes(storage):
     p = storage.create_project("Demo")
-    item = storage.add_line_item(p.id, "a", 1, 10.0, "2")
-    assert item.cbs_code == "2"
-    assert storage.line_items_for_project(p.id)[0].cbs_code == "2"
-    # any hierarchy level is a valid code, e.g. the sub-position 211.1
-    sub = storage.add_line_item(p.id, "sub", 1, 2.0, "211.1")
-    assert sub.cbs_code == "211.1"
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    assert item.cbs_code == "011"
+    assert storage.line_items_for_project(p.id)[0].cbs_code == "011"
+    # only lowest-level entries are valid codes: "2" has children
+    with pytest.raises(ValidationError):
+        storage.add_line_item(p.id, "b", 1, 1.0, "2")
     with pytest.raises(ValidationError):
         storage.add_line_item(p.id, "b", 1, 1.0, "not-a-code")
     with pytest.raises(ValidationError):
         storage.add_line_item(p.id, "b", 1, 1.0)
     # several line items may share the same CBS code
-    storage.add_line_item(p.id, "b", 1, 5.0, "2")
-    assert len(storage.line_items_for_project(p.id)) == 3
+    storage.add_line_item(p.id, "b", 1, 5.0, "011")
+    assert len(storage.line_items_for_project(p.id)) == 2
     with pytest.raises(ValidationError):
         storage.update_line_item(item.id, "a", 1, 10.0, "not-a-code")
+    with pytest.raises(ValidationError):
+        storage.update_line_item(item.id, "a", 1, 10.0, "2")
 
 
 def test_cbs_persistence_across_reopen(tmp_path):
@@ -549,7 +551,7 @@ def test_migration_from_pre_cbs_database(tmp_path):
         assert s.project_total(p.id) == 100.0
         with pytest.raises(ValidationError):
             s.add_line_item(p.id, "new", 1, 1.0, "")
-        s.add_line_item(p.id, "new", 1, 1.0, "2")
+        s.add_line_item(p.id, "new", 1, 1.0, "011")
         assert len(s.line_items_for_project(p.id)) == 2
     finally:
         s.close()
@@ -568,7 +570,7 @@ def test_german_storage_messages(storage):
         with pytest.raises(ValidationError, match="kann nicht gelöscht werden"):
             storage.delete_template(builtin.id)
         with pytest.raises(ValidationError, match="Das Projekt existiert nicht"):
-            storage.add_line_item(999, "a", 1, 1.0, "2")
+            storage.add_line_item(999, "a", 1, 1.0, "011")
     finally:
         set_language("en")
 
@@ -600,9 +602,9 @@ def test_restore_is_a_noop_for_an_unchanged_state(storage):
 def test_restore_reverts_updates_with_stable_ids(storage):
     """Restore rewrites changed columns and keeps row ids."""
     project = storage.create_project("Demo")
-    item = storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    item = storage.add_line_item(project.id, "a", 2, 50.0, "011")
     target = storage.snapshot()
-    storage.update_line_item(item.id, "b", 1, 10.0, "2")
+    storage.update_line_item(item.id, "b", 1, 10.0, "011")
     storage.restore(target)
     restored = storage.line_items_for_project(project.id)[0]
     assert restored.id == item.id
@@ -616,7 +618,7 @@ def test_restore_reverts_updates_with_stable_ids(storage):
 def test_restore_resurrects_deleted_rows_with_dependents(storage):
     """Restore re-inserts deleted rows together with their dependents."""
     project = storage.create_project("Demo")
-    storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    storage.add_line_item(project.id, "a", 2, 50.0, "011")
     target = storage.snapshot()
     storage.delete_project(project.id)
     assert storage.list_projects() == []
@@ -702,7 +704,7 @@ def test_copy_project_copies_line_items(storage):
     source_folder = storage.create_folder("Source")
     target_folder = storage.create_folder("Target")
     project = storage.create_project("P", folder_id=source_folder.id)
-    storage.add_line_item(project.id, "a", 2, 50.0, "2")
+    storage.add_line_item(project.id, "a", 2, 50.0, "011")
     clone = storage.copy_project(project.id, target_folder.id)
     assert clone.id != project.id
     assert clone.name == "P"
@@ -719,7 +721,7 @@ def test_copy_folder_copies_the_whole_subtree(storage):
     root = storage.create_folder("A")
     child = storage.create_folder("B", parent_id=root.id)
     project = storage.create_project("P", folder_id=child.id)
-    storage.add_line_item(project.id, "a", 1, 10.0, "2")
+    storage.add_line_item(project.id, "a", 1, 10.0, "011")
     target = storage.create_folder("Target")
     clone = storage.copy_folder(root.id, target.id)
     assert clone.id != root.id

@@ -80,6 +80,16 @@ def test_require_cbs_code():
         require_cbs_code("99", template)
 
 
+def test_require_cbs_code_rejects_higher_levels():
+    """Only lowest-level (childless) entries are valid line-item codes."""
+    template = make_tree_template()  # 2 -> 21 -> 211
+    assert require_cbs_code("211", template) == "211"
+    with pytest.raises(ValidationError):
+        require_cbs_code("2", template)
+    with pytest.raises(ValidationError):
+        require_cbs_code("21", template)
+
+
 def make_tree_template() -> CbsTemplate:
     """A small hierarchy: 2 -> 21 -> 211."""
     return CbsTemplate(

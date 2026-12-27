@@ -116,7 +116,7 @@ class TestUndoableStorage:
     def test_undo_restores_the_previous_state(self, facade):
         wrapped, stack = facade
         project = wrapped.create_project("Demo")
-        wrapped.add_line_item(project.id, "a", 2, 50.0, "2")
+        wrapped.add_line_item(project.id, "a", 2, 50.0, "011")
         target = stack.undo(wrapped.snapshot())
         wrapped.restore(target)
         assert wrapped.line_items_for_project(project.id) == []
@@ -125,7 +125,7 @@ class TestUndoableStorage:
     def test_redo_reapplies_with_stable_ids(self, facade):
         wrapped, stack = facade
         project = wrapped.create_project("Demo")
-        item = wrapped.add_line_item(project.id, "a", 2, 50.0, "2")
+        item = wrapped.add_line_item(project.id, "a", 2, 50.0, "011")
         wrapped.restore(stack.undo(wrapped.snapshot()))
         wrapped.restore(stack.undo(wrapped.snapshot()))
         assert wrapped.list_projects() == []
