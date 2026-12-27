@@ -170,6 +170,48 @@ def test_line_item_notes_roundtrip(storage):
     assert item2.notes == "note b"
 
 
+def test_create_and_list_subprojects(storage):
+    """Subprojects belong to a project and are listed in creation order."""
+    p = storage.create_project("Demo")
+    other = storage.create_project("Other")
+    a = storage.create_subproject(p.id, "Part A", "first part")
+    b = storage.create_subproject(p.id, "  Part B  ")
+    assert a.project_id == p.id
+    assert a.name == "Part A" and a.description == "first part"
+    assert b.name == "Part B" and b.description == ""  # name stripped, default desc
+    subs = storage.list_subprojects(p.id)
+    assert [s.id for s in subs] == [a.id, b.id]
+    assert [s.name for s in subs] == ["Part A", "Part B"]
+    assert storage.list_subprojects(other.id) == []
+
+
+def test_create_subproject_validation(storage):
+    p = storage.create_project("Demo")
+    with pytest.raises(ValidationError):
+        storage.create_subproject(p.id, "   ")  # empty name
+    with pytest.raises(ValidationError):
+        storage.create_subproject(9999, "x")  # unknown project
+    assert storage.list_subprojects(p.id) == []
+
+
+def test_delete_project_deletes_its_subprojects(storage):
+    p = storage.create_project("Demo")
+    storage.create_subproject(p.id, "Part A")
+    assert len(storage.snapshot()["subprojects"]) == 1
+    storage.delete_project(p.id)
+    assert storage.snapshot()["subprojects"] == {}
+
+
+def test_subprojects_survive_snapshot_restore(storage):
+    p = storage.create_project("Demo")
+    storage.create_subproject(p.id, "Part A", "desc")
+    snap = storage.snapshot()
+    storage.delete_project(p.id)
+    storage.restore(snap)
+    subs = storage.list_subprojects(p.id)
+    assert [(s.name, s.description) for s in subs] == [("Part A", "desc")]
+
+
 def test_delete_line_item(storage):
     p = storage.create_project("Demo")
     item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
@@ -603,6 +645,7 @@ def test_snapshot_captures_all_data_tables(storage):
         "projects",
         "line_items",
         "exchange_rates",
+        "subprojects",
         "cbs_templates",
         "cbs_entries",
         "folders",

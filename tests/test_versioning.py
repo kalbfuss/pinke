@@ -12,6 +12,7 @@ HISTORY_TABLES = [
     "cbs_templates_version",
     "cbs_entries_version",
     "folders_version",
+    "subprojects_version",
 ]
 
 # sqlalchemy-history operation types.
@@ -182,6 +183,18 @@ def test_existing_database_gains_history_tables(tmp_path):
         assert [p.name for p in storage.list_projects()] == ["Legacy"]
     finally:
         storage.close()
+
+
+def test_subproject_changes_are_versioned(storage, tmp_path):
+    """Creating a subproject writes a history row; deleting the project versions it."""
+    project = storage.create_project("Demo")
+    sub = storage.create_subproject(project.id, "Part A", "desc")
+    rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {sub.id}")
+    assert [row.operation_type for row in rows] == [INSERT]
+    assert rows[0].name == "Part A" and rows[0].description == "desc"
+    storage.delete_project(project.id)
+    rows = history_rows(storage.path, "subprojects_version", f"WHERE id = {sub.id}")
+    assert [row.operation_type for row in rows] == [INSERT, DELETE]
 
 
 def test_folder_changes_are_versioned(storage, tmp_path):

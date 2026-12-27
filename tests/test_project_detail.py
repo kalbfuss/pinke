@@ -148,6 +148,85 @@ def test_item_notes_height_persists_across_restarts(tmp_path, qtbot, qapp):
     assert abs(pane.height() - saved) <= 4
 
 
+def test_detail_add_subproject_via_panel(window):
+    """Add subproject opens the create panel; Save stores and lists it numbered."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    assert tree_headers(detail.subprojects_tree) == ["No.", "Name", "Description"]
+    assert detail.subprojects_label.text() == "Subprojects"
+    assert tree_items(detail.subprojects_tree) == []
+
+    trigger_action(window, "Add subproject")
+    panel = detail.subproject_panel
+    assert not panel.isHidden() and not detail.panel_container.isHidden()
+    assert detail.panel.isHidden()  # the line-item panel stays hidden
+    panel.name_input.setText("Part A")
+    panel.description_edit.setPlainText("first part")
+    panel.save_button.click()
+    subs = window.storage.list_subprojects(project.id)
+    assert [(s.name, s.description) for s in subs] == [("Part A", "first part")]
+    assert detail.panel_container.isHidden()  # panel closed after save
+    rows = tree_items(detail.subprojects_tree)
+    assert len(rows) == 1
+    assert rows[0].text(0) == "01"
+    assert rows[0].text(1) == "Part A"
+    assert rows[0].text(2) == "first part"
+    assert rows[0].data(0, Qt.ItemDataRole.UserRole) == ("subproject", subs[0].id)
+
+    # a second subproject gets the next number
+    detail.add_subproject()
+    detail.subproject_panel.name_input.setText("Part B")
+    detail.subproject_panel.save_button.click()
+    rows = tree_items(detail.subprojects_tree)
+    assert [r.text(0) for r in rows] == ["01", "02"]
+    assert [r.text(1) for r in rows] == ["Part A", "Part B"]
+
+
+def test_detail_add_subproject_empty_name_shows_error(window):
+    """Saving the subproject panel with an empty name creates nothing."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_subproject()
+    panel = detail.subproject_panel
+    panel.name_input.setText("   ")
+    panel.save_button.click()
+    assert window.storage.list_subprojects(project.id) == []
+    assert "must not be empty" in panel.error_label.text()
+    assert not panel.isHidden()  # the panel stays open on invalid input
+    assert tree_items(detail.subprojects_tree) == []
+
+
+def test_detail_lists_existing_subprojects_on_open(window):
+    """Opening a project lists its subprojects numbered in the detail view."""
+    project = make_project(window)
+    window.storage.create_subproject(project.id, "Part A", "d1")
+    window.storage.create_subproject(project.id, "Part B")
+    detail = open_project_tab(window, project)
+    rows = tree_items(detail.subprojects_tree)
+    assert [(r.text(0), r.text(1), r.text(2)) for r in rows] == [
+        ("01", "Part A", "d1"),
+        ("02", "Part B", ""),
+    ]
+
+
+def test_subproject_ui_labels_follow_the_active_language(window):
+    """The subprojects tree and the create panel are translated to German."""
+    set_language(GERMAN)
+    try:
+        project = make_project(window)
+        detail = open_project_tab(window, project)
+        assert detail.subprojects_label.text() == "Unterprojekte"
+        assert tree_headers(detail.subprojects_tree) == ["Nr.", "Name", "Beschreibung"]
+        toolbar_action(window, "Unterprojekt hinzufügen")  # raises when missing
+        detail.add_subproject()
+        panel = detail.subproject_panel
+        assert panel.name_label.text() == "Name"
+        assert panel.description_label.text() == "Beschreibung"
+        assert panel.save_button.text() == "Speichern"
+    finally:
+        set_language("en")
+
+
 def test_detail_line_items_rendered_as_tree(window):
     """Line items appear as child rows of their CBS entry in a tree widget."""
     project = make_project(window)

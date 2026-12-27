@@ -24,7 +24,7 @@ from pinke.cbs import (
     sort_entries_tree,
 )
 from pinke.i18n import tr
-from pinke.models import Folder, LineItem, Project, format_amount
+from pinke.models import Folder, LineItem, Project, Subproject, format_amount
 from pinke.validation import ValidationError, parse_number
 from pinke.uistyle import make_error_label
 from pinke.storage import Storage
@@ -32,10 +32,12 @@ from pinke.ui_helpers import (
     DEFAULT_DESCRIPTION_HEIGHT,
     DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
     DEFAULT_ITEM_NOTES_HEIGHT,
+    DEFAULT_SUBPROJECT_DESCRIPTION_HEIGHT,
     DESCRIPTION_HEIGHT_SETTING_KEY,
     DescriptionField,
     FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
     ITEM_NOTES_HEIGHT_SETTING_KEY,
+    SUBPROJECT_DESCRIPTION_HEIGHT_SETTING_KEY,
     TOP_LEVEL_LABEL,
 )
 
@@ -417,6 +419,82 @@ class FolderEditorPanel(EditorPanelBase):
 
     def field_values(self) -> dict[str, object]:
         """The current field values, matching the storage method signatures."""
+        return {
+            "name": self.name_input.text(),
+            "description": self.description_edit.toPlainText(),
+        }
+
+
+class SubprojectEditorPanel(EditorPanelBase):
+    """Create panel for a subproject of a project: name, description, Save.
+
+    Analogous to ``FolderEditorPanel``: pure presentation and user input;
+    the owning ``ProjectDetailScreen`` reads ``field_values()`` and calls
+    the storage. Only a create mode exists (``show_new``): name and
+    description fields, a Save button, and no Delete button (editing and
+    deleting subprojects are out of scope). The description is a
+    ``DescriptionField`` whose height the user drags at the field's bottom
+    edge; an adjusted height is persisted under
+    ``subprojectPanel/descriptionHeight``. All texts go through ``tr()``
+    and follow the active language.
+    """
+
+    def __init__(
+        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.settings = settings
+
+        self.name_label = QLabel()
+        self.name_label.setWordWrap(True)  # longer translations wrap, not clip
+        self.name_input = QLineEdit()
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
+        form.addRow(self.name_label, self.name_input)
+
+        self.description = DescriptionField(
+            settings,
+            SUBPROJECT_DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_SUBPROJECT_DESCRIPTION_HEIGHT,
+            self,
+        )
+        # aliases kept for call sites and tests
+        self.description_label = self.description.label
+        self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
+        layout.addWidget(self.description, 1)
+        layout.addWidget(self.error_label)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.save_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        self.delete_button.hide()  # subprojects are only created, not deleted
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.name_label.setText(tr("Name"))
+        self.description_label.setText(tr("Description"))
+        self.name_input.setPlaceholderText(tr("Subproject name"))
+        self.save_button.setText(tr("Save"))
+        self.close_button.setToolTip(tr("Close"))
+
+    def show_new(self) -> None:
+        """Switch to create mode: empty fields, no error."""
+        self.creating = True
+        self.name_input.clear()
+        self.description_edit.clear()
+        self.set_error("")
+
+    def field_values(self) -> dict[str, object]:
+        """The current field values, matching the storage method signature."""
         return {
             "name": self.name_input.text(),
             "description": self.description_edit.toPlainText(),

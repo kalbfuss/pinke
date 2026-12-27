@@ -528,6 +528,7 @@ class MainWindow(QMainWindow):
         if isinstance(widget, ProjectDetailScreen):
             return [
                 (tr("Add item"), QStyle.SP_FileDialogNewFolder, widget.add_item),
+                (tr("Add subproject"), QStyle.SP_FileIcon, widget.add_subproject),
                 (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item),
                 (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
                 (

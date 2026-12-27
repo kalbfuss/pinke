@@ -115,6 +115,7 @@ def test_toolbar_icon_actions_per_active_tab(window):
     texts = action_texts(window)
     for label in (
         "Add item",
+        "Add subproject",
         "Delete",
         "Expand all",
         "Collapse all",
@@ -369,6 +370,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
     assert action_texts(win) == [
         "Position hinzufügen",
+        "Unterprojekt hinzufügen",
         "Löschen",
         "Alle aufklappen",
         "Alle zuklappen",

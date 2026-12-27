@@ -25,7 +25,7 @@ from pinke.models import (
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError, parse_number
 from typing import TYPE_CHECKING
-from pinke.panels import LineItemEditorPanel
+from pinke.panels import LineItemEditorPanel, SubprojectEditorPanel
 from pinke.ui_columns import (
     ColumnConfig,
     DEFAULT_ITEM_COLUMNS,
@@ -42,6 +42,7 @@ from pinke.ui_helpers import (
 )
 from pinke.ui_trees import (
     CollapseTracker,
+    ConfiguredTree,
     ItemsTree,
     retranslate_tree,
     set_tree_cells,
@@ -67,7 +68,10 @@ class ProjectDetailScreen(QWidget):
     several. Selecting an item row opens the editable line-item panel
     right of the tree; the toolbar expands or collapses all entry nodes.
     The tree's column visibility and order are configurable via the
-    header's gear button, like the project overview.
+    header's gear button, like the project overview. Above the items tree
+    the screen lists the project's subprojects (numbered "01", "02", … in
+    creation order) in a read-only tree; the toolbar's "Add subproject"
+    action opens a create panel (name, description) on the right.
     """
 
     title_changed = Signal(str)
@@ -119,20 +123,44 @@ class ProjectDetailScreen(QWidget):
         )
         self.error_label = make_error_label()
 
+        self.subprojects_label = QLabel("")
+        self.subprojects_tree = ConfiguredTree(
+            ["No.", "Name", "Description"], numeric_columns=(0,)
+        )
+        self.subprojects_tree.setRootIsDecorated(False)
+        self.subprojects_tree.setMinimumHeight(80)
+        subprojects_pane = QWidget()
+        subprojects_layout = QVBoxLayout(subprojects_pane)
+        subprojects_layout.setContentsMargins(0, 0, 0, 0)
+        subprojects_layout.addWidget(self.subprojects_label)
+        subprojects_layout.addWidget(self.subprojects_tree, 1)
+
         self.panel = LineItemEditorPanel(self.storage, window.settings, self)
+        self.subproject_panel = SubprojectEditorPanel(self.storage, window.settings, self)
         self.panel_container = QWidget()
         container_layout = QVBoxLayout(self.panel_container)
         container_layout.setContentsMargins(0, 0, 0, 0)
         container_layout.addWidget(self.panel)
+        container_layout.addWidget(self.subproject_panel)
         self.panel.hide()
+        self.subproject_panel.hide()
         self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
         self.panel_container.hide()
         self.panel.save_button.clicked.connect(self._save_item_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_item)
         self.panel.close_button.clicked.connect(self._close_panel)
+        self.subproject_panel.save_button.clicked.connect(self._save_subproject_panel)
+        self.subproject_panel.close_button.clicked.connect(self._close_panel)
+
+        self.left_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.left_splitter.addWidget(subprojects_pane)
+        self.left_splitter.addWidget(self.items_tree)
+        self.left_splitter.setStretchFactor(0, 0)
+        self.left_splitter.setStretchFactor(1, 1)
+        self.left_splitter.setChildrenCollapsible(False)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.items_tree)
+        self.splitter.addWidget(self.left_splitter)
         self.splitter.addWidget(self.panel_container)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
@@ -148,6 +176,7 @@ class ProjectDetailScreen(QWidget):
             parent=self,
         )
         self.panel_width.watch_panel(self.panel)
+        self.panel_width.watch_panel(self.subproject_panel)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
@@ -162,9 +191,12 @@ class ProjectDetailScreen(QWidget):
         self.total_label.setText(
             trf("Total: {amount}", amount=format_amount(0, self._currency()))
         )
+        self.subprojects_label.setText(tr("Subprojects"))
+        retranslate_tree(self.subprojects_tree)
         retranslate_tree(self.items_tree)
         self.column_config.retranslate()
         self.panel.retranslate()
+        self.subproject_panel.retranslate()
         self.refresh()
 
     def _currency(self) -> Currency | None:
@@ -197,6 +229,7 @@ class ProjectDetailScreen(QWidget):
         """
         if self.project is None:
             return
+        self._refresh_subprojects()
         currency = self._currency()
         currencies = {c.code: c for c in self.storage.list_currencies()}
         template = self.storage.get_template(self.project.cbs_template_id)
@@ -288,6 +321,58 @@ class ProjectDetailScreen(QWidget):
         # exchange-rate changes (via refresh_project_tabs) must also reach
         # the read-only total fields of an open line-item panel
         self.panel.update_totals()
+
+    def _refresh_subprojects(self) -> None:
+        """Rebuild the subprojects tree from storage, numbered in order."""
+        self.subprojects_tree.clear()
+        if self.project is None:
+            return
+        for index, subproject in enumerate(
+            self.storage.list_subprojects(self.project.id), start=1
+        ):
+            row = QTreeWidgetItem()
+            set_tree_cells(
+                self.subprojects_tree,
+                row,
+                (f"{index:02d}", subproject.name, subproject.description),
+            )
+            row.setData(0, Qt.ItemDataRole.UserRole, ("subproject", subproject.id))
+            self.subprojects_tree.addTopLevelItem(row)
+
+    def add_subproject(self) -> None:
+        """Open the subproject panel in create mode for this project."""
+        if self.project is None:
+            return
+        self._set_selected(None)
+        self.items_tree.setCurrentItem(None)
+        self.error_label.setText("")
+        self.panel.hide()
+        self.subproject_panel.show_new()
+        self.subproject_panel.show()
+        self.panel_container.show()
+        self.subproject_panel.name_input.setFocus()
+
+    def _save_subproject_panel(self) -> None:
+        """Create the subproject from the panel's fields, then close the panel.
+
+        Validation errors show in the panel's error label and keep it open.
+        """
+        if self.project is None:
+            return
+        values = self.subproject_panel.field_values()
+        try:
+            self.storage.create_subproject(
+                self.project.id,
+                str(values["name"]),
+                str(values["description"]),
+            )
+        except ValidationError as exc:
+            self.subproject_panel.set_error(str(exc))
+            return
+        self.subproject_panel.set_error("")
+        self.error_label.setText("")
+        self._close_panel()
+        self.refresh()
 
     def _restore_selection(self) -> None:
         """Reselect the previous row, expanding its ancestors to reveal it."""
@@ -392,13 +477,15 @@ class ProjectDetailScreen(QWidget):
         item = self._find_item(item_id)
         if item is None or self.project is None:
             return
+        self.subproject_panel.hide()
         self.panel.show_item(self.project, item)
         self.panel.show()
         self.panel_container.show()
 
     def _close_panel(self) -> None:
-        """Hide the line-item panel and its container."""
+        """Hide the editor panels and their container."""
         self.panel.hide()
+        self.subproject_panel.hide()
         self.panel_container.hide()
 
     def select_row(self, row_index: int) -> None:
@@ -428,6 +515,7 @@ class ProjectDetailScreen(QWidget):
         self._set_selected(None)
         self.items_tree.setCurrentItem(None)
         self.error_label.setText("")
+        self.subproject_panel.hide()
         self.panel.show_new(self.project)
         self.panel.show()
         self.panel_container.show()

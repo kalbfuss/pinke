@@ -183,12 +183,15 @@ def _declare_variable_msgids() -> None:
     tr("top level")
     tr("project name")
     tr("folder name")
+    tr("subproject name")
     tr("quantity")
     tr("unit price")
     tr("Project")
     tr("Total")
     tr("Template")
     tr("Kind")
+    # subprojects tree headers, looked up via the header list passed to ConfiguredTree
+    tr("No.")
     # line-item table headers, looked up via the ITEM_COLUMNS registry
     tr("CBS code")
     tr("Description")

@@ -32,6 +32,21 @@ class Project:
 
 
 @dataclass
+class Subproject:
+    """A subproject of a project, defined by name and description.
+
+    ``project_id`` references the owning project. The subproject's
+    sequential number within the project is derived from the creation
+    order (the position in ``list_subprojects``), not stored.
+    """
+
+    project_id: int
+    name: str
+    id: int | None = None
+    description: str = ""
+
+
+@dataclass
 class Folder:
     """A folder grouping projects and further folders in the overview tree.
 

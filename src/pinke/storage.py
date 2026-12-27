@@ -32,6 +32,7 @@ from pinke.models import (
     Folder,
     LineItem,
     Project,
+    Subproject,
     PREFIX,
     SUFFIX,
     convert_to_default,
@@ -101,6 +102,9 @@ class ProjectRow(Base):
     )
     exchange_rates = relationship(
         "ExchangeRateRow", cascade="all, delete-orphan", back_populates="project"
+    )
+    subprojects = relationship(
+        "SubprojectRow", cascade="all, delete-orphan", back_populates="project"
     )
     template = relationship("CbsTemplateRow")
 
@@ -183,6 +187,26 @@ class ExchangeRateRow(Base):
     project = relationship("ProjectRow", back_populates="exchange_rates")
 
 
+class SubprojectRow(Base):
+    """ORM row for the subprojects table: a subproject of a project.
+
+    ``project_id`` references the owning project (deleted with it via the
+    cascade); ``name`` is required, ``description`` optional free text.
+    The sequential number within the project is derived from the row order
+    (by id), not stored.
+    """
+
+    __versioned__ = {}
+    __tablename__ = "subprojects"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=False, server_default="", default="")
+    project = relationship("ProjectRow", back_populates="subprojects")
+
+
 class CbsTemplateRow(Base):
     """ORM row for the cbs_templates table."""
 
@@ -221,6 +245,7 @@ DATA_ROW_CLASSES = (
     ProjectRow,
     LineItemRow,
     ExchangeRateRow,
+    SubprojectRow,
     CbsTemplateRow,
     CbsEntryRow,
     FolderRow,
@@ -228,13 +253,13 @@ DATA_ROW_CLASSES = (
 )
 """All versioned data row classes, in snapshot order (read order is irrelevant)."""
 
-DELETE_ORDER = (LineItemRow, ExchangeRateRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+DELETE_ORDER = (LineItemRow, ExchangeRateRow, SubprojectRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
 """Restore deletion order: children before parents so foreign keys hold."""
 
-INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow)
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow)
 """Restore insertion order: parents before children so foreign keys hold."""
 
-UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, FolderRow, CbsTemplateRow, CbsEntryRow)
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
@@ -1079,6 +1104,43 @@ class Storage:
         """Project total in the primary currency (sum of converted totals)."""
         self._require_open()
         return compute_total(self.line_items_for_project(project_id))
+
+    # -- subprojects -----------------------------------------------------
+
+    def create_subproject(
+        self, project_id: int, name: str, description: str = ""
+    ) -> Subproject:
+        """Create a subproject of the project; the name must be non-empty."""
+        self._require_open()
+        if self._session.get(ProjectRow, project_id) is None:
+            raise ValidationError(tr("project does not exist"))
+        row = SubprojectRow(
+            project_id=project_id,
+            name=require_non_empty(name, "subproject name"),
+            description=(description or "").strip(),
+        )
+        self._session.add(row)
+        self._session.commit()
+        return self._to_subproject(row)
+
+    def list_subprojects(self, project_id: int) -> list[Subproject]:
+        """The project's subprojects in creation order (by id)."""
+        self._require_open()
+        rows = self._session.execute(
+            select(SubprojectRow)
+            .where(SubprojectRow.project_id == project_id)
+            .order_by(SubprojectRow.id)
+        ).scalars()
+        return [self._to_subproject(row) for row in rows]
+
+    def _to_subproject(self, row: SubprojectRow) -> Subproject:
+        """Convert a subproject row to the domain model."""
+        return Subproject(
+            id=row.id,
+            project_id=row.project_id,
+            name=row.name,
+            description=row.description or "",
+        )
 
     # -- exchange rates --------------------------------------------------
 
