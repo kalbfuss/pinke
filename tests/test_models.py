@@ -22,3 +22,15 @@ def test_format_amount_two_decimals():
     assert format_amount(131.5) == "131.50"
     assert format_amount(0) == "0.00"
     assert format_amount(7) == "7.00"
+
+
+def test_format_amount_german_locale():
+    """Amounts use the comma decimal separator in the German UI."""
+    from pinke.i18n import GERMAN, set_language
+
+    set_language(GERMAN)
+    try:
+        assert format_amount(131.5) == "131,50"
+        assert format_amount(0) == "0,00"
+    finally:
+        set_language("en")

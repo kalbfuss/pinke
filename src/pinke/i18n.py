@@ -20,6 +20,8 @@ from __future__ import annotations
 import gettext
 from pathlib import Path
 
+from PySide6.QtCore import QLocale
+
 SYSTEM = "system"
 """Preference value meaning: follow the operating system's locale."""
 
@@ -91,6 +93,24 @@ def set_language(code: str) -> None:
 def current_language() -> str:
     """The active language code."""
     return _active_language
+
+
+LANGUAGE_LOCALES: dict[str, QLocale] = {
+    ENGLISH: QLocale(QLocale.Language.English),
+    GERMAN: QLocale(QLocale.Language.German),
+}
+"""The QLocale matching each supported interface language."""
+
+
+def amount_locale() -> QLocale:
+    """The locale for number formatting in the active interface language.
+
+    Falls back to the C locale (dot decimal separator) for languages without
+    a mapping, matching the English source-text fallback.
+    """
+    locale = QLocale(LANGUAGE_LOCALES.get(current_language(), QLocale(QLocale.Language.C)))
+    locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
+    return locale
 
 
 def tr(text: str) -> str:

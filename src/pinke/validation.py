@@ -36,12 +36,20 @@ def require_non_negative_price(price: float) -> float:
 
 
 def parse_number(text: str, field_name: str) -> float:
+    """Parse numeric input, accepting dot or comma as decimal separator.
+
+    The comma fallback lets fields prefilled in a comma-decimal language
+    (e.g. German "50,00") round-trip; group separators are not accepted.
+    """
     try:
         return float(text)
     except (TypeError, ValueError):
-        raise ValidationError(
-            trf("{field} must be a number", field=tr(field_name))
-        ) from None
+        try:
+            return float(text.replace(",", "."))
+        except (TypeError, ValueError, AttributeError):
+            raise ValidationError(
+                trf("{field} must be a number", field=tr(field_name))
+            ) from None
 
 
 def require_template_name(name: str) -> str:

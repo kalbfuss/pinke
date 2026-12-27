@@ -62,6 +62,7 @@ from pinke.i18n import (
     trf,
 )
 from pinke.models import LineItem, Project, format_amount, line_total
+from pinke.uistyle import apply_title_role, make_error_label
 from pinke.storage import DatabaseState, Storage
 from pinke.undo import (
     DEFAULT_MAX_UNDO_STEPS,
@@ -195,13 +196,6 @@ class TableSort:
         )
         header.setSortIndicatorShown(True)
         return [rows[i] for i in order], [ids[i] for i in order]
-
-
-def make_error_label() -> QLabel:
-    """Red status line for validation and selection errors."""
-    label = QLabel("")
-    label.setStyleSheet("color: red")
-    return label
 
 
 class ColumnWidths(QObject):
@@ -492,12 +486,28 @@ class ProjectEditorPanel(QWidget):
         """The edited project's id in edit mode, None in create mode."""
         self._pending_description_height = self._saved_description_height()
 
+        # Created first so the default tab order (creation order) matches the
+        # visual order: the close symbol sits topmost in the panel.
+        self.close_button = QToolButton()
+        self.close_button.setText("×")
+        self.close_button.setAutoRaise(True)
+        self.close_button.setMinimumSize(24, 24)  # WCAG 2.5.8 minimum target
+
         self.name_label = QLabel()
         self.template_label = QLabel()
         self.sponsor_label = QLabel()
         self.manager_label = QLabel()
         self.location_label = QLabel()
         self.description_label = QLabel()
+        for label in (
+            self.name_label,
+            self.template_label,
+            self.sponsor_label,
+            self.manager_label,
+            self.location_label,
+            self.description_label,
+        ):
+            label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
         self.template_combo = QComboBox()
         self.sponsor_input = QLineEdit()
@@ -512,10 +522,6 @@ class ProjectEditorPanel(QWidget):
         buttons.addWidget(self.save_button)
         buttons.addWidget(self.delete_button)
         buttons.addStretch(1)
-
-        self.close_button = QToolButton()
-        self.close_button.setText("×")
-        self.close_button.setAutoRaise(True)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
@@ -683,6 +689,7 @@ class ProjectListScreen(QWidget):
         self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel()
+        apply_title_role(self.title_label)
         self.empty_label = QLabel()
         self.table = make_table(["Project", "CBS", "Total"], numeric_columns=(2,))
         self.column_widths = ColumnWidths(self.table, window.settings, "overview")
@@ -875,6 +882,7 @@ class ProjectDetailScreen(QWidget):
         self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel("")
+        apply_title_role(self.title_label)
         self.template_label = QLabel("")
         header = QHBoxLayout()
         header.addWidget(self.title_label)
@@ -1032,6 +1040,7 @@ class CbsManagerScreen(QWidget):
         self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel()
+        apply_title_role(self.title_label)
         self.templates_table = make_table(["Template", "Kind"])
         self.column_widths = ColumnWidths(
             self.templates_table, window.settings, "cbs-templates"
@@ -1197,6 +1206,7 @@ class CbsEntriesScreen(QWidget):
         self._syncing = False  # True while the table is rebuilt programmatically
 
         self.title_label = QLabel("")
+        apply_title_role(self.title_label)
         self.entries_table = make_table(["Code", "Description"], sortable=False)
         self.column_widths = ColumnWidths(
             self.entries_table, window.settings, "cbs-entries"

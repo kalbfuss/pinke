@@ -531,6 +531,7 @@ def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
     panel = window.overview.panel
     button = panel.close_button
     assert button.text() == "×"
+    assert button.minimumWidth() >= 24 and button.minimumHeight() >= 24  # WCAG 2.5.8
     geometry = button.geometry()
     assert geometry.right() >= panel.width() - 20
     assert geometry.top() <= 20
@@ -1146,7 +1147,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Einzelpreis",
         "Gesamt",
     ]
-    assert detail.total_label.text() == "Gesamt: 0.00"
+    assert detail.total_label.text() == "Gesamt: 0,00"  # German decimal comma
     assert action_texts(win) == [
         "Position hinzufügen",
         "Löschen",
@@ -1204,7 +1205,7 @@ def test_language_switch_retranslates_open_tabs(window, monkeypatch):
     menu_action(window, "File", "Preferences…").trigger()
 
     assert table_headers(detail.items_table)[0] == "CBS-Code"
-    assert detail.total_label.text() == "Gesamt: 0.00"
+    assert detail.total_label.text() == "Gesamt: 0,00"  # German decimal comma
     assert table_headers(window.cbs_overview.templates_table) == ["Vorlage", "Art"]
     assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
     assert window.tabs.tabText(window.tabs.indexOf(window.cbs_overview)) == "CBS-Vorlagen"

@@ -47,6 +47,14 @@ def test_parse_number():
         parse_number("", "quantity")
 
 
+def test_parse_number_accepts_comma_decimal_separator():
+    """Comma-decimal input (e.g. German-prefilled fields) parses back."""
+    assert parse_number("50,00", "unit price") == 50.0
+    assert parse_number("3,5", "quantity") == 3.5
+    with pytest.raises(ValidationError):
+        parse_number("1,2,3", "quantity")
+
+
 def test_require_template_name():
     with pytest.raises(ValidationError):
         require_template_name("   ")

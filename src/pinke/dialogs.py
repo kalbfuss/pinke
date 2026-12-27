@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
-    QLabel,
     QLineEdit,
     QSpinBox,
     QVBoxLayout,
@@ -27,15 +26,9 @@ from pinke.cbs import INDENT, entry_depths, localized_entry_label
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr
 from pinke.models import LineItem, Project, format_amount
 from pinke.storage import Storage
+from pinke.uistyle import make_error_label
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UNDO_STEPS_SETTING_KEY
 from pinke.validation import ValidationError, parse_number
-
-
-def _make_error_label() -> QLabel:
-    """Red status line for validation errors inside a dialog."""
-    label = QLabel("")
-    label.setStyleSheet("color: red")
-    return label
 
 
 def _make_line_edit(hint: str) -> QLineEdit:
@@ -70,7 +63,7 @@ class LineItemDialog(QDialog):
         self.code_combo = QComboBox()
         self.qty_input = _make_line_edit(tr("Qty"))
         self.price_input = _make_line_edit(tr("Price"))
-        self.error_label = _make_error_label()
+        self.error_label = make_error_label(self)
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel
         )

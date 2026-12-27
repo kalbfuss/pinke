@@ -19,7 +19,10 @@ OpenSpec artifacts in English.
 - `src/pinke/storage.py` — SQLite persistence (Storage class)
 - `src/pinke/app.py` — PySide6 (Qt) UI and entry point (`main`)
 - `src/pinke/i18n.py` — gettext-based internationalization (`tr`, `trf`,
-  `bkp_tr`, language resolution)
+  `bkp_tr`, language resolution, locale-aware amount formatting)
+- `src/pinke/uistyle.py` — shared UI style helpers: typographic roles
+  derived from the system font and semantic, contrast-safe color tokens
+  (implements the `qt-ui-design` skill's desktop guidelines)
 - `src/pinke/undo.py` — undo/redo: snapshot stack (`UndoStack`) and the
   recording storage facade (`UndoableStorage`); when adding a mutating
   method to `Storage`, register its name in `MUTATING_METHODS`
@@ -94,6 +97,12 @@ env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bk
   straightforward control flow, no unnecessary complexity.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
+- For every GUI adjustment (design or audit), load and consider the
+  project-local `qt-ui-design` skill: apply its desktop guidelines
+  (typographic roles and semantic color tokens from `pinke.uistyle`,
+  keyboard tab order, WCAG contrast and minimum target sizes, locale-aware
+  number formats, text expansion) and record non-applicable sections in the
+  change's design doc.
 - When a change is fully carried through (implemented, tested, spec-synced,
   archived, committed), say so explicitly at the end of the turn — name the
   change, the test result, and the commit — instead of leaving the

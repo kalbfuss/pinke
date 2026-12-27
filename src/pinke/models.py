@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pinke.i18n import amount_locale
+
 
 @dataclass
 class Project:
@@ -42,5 +44,10 @@ def project_total(items: list[LineItem]) -> float:
 
 
 def format_amount(value: float) -> str:
-    """Format a money amount with two decimal places (e.g. 131.50)."""
-    return f"{value:.2f}"
+    """Format a money amount with two decimals in the active UI language.
+
+    The decimal separator follows the interface language (dot for English,
+    comma for German); no group separator is used, matching the previous
+    display.
+    """
+    return amount_locale().toString(float(value), "f", 2)
