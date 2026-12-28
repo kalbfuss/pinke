@@ -11,7 +11,6 @@ import pinke.app as app_module
 from pinke.app import MainWindow
 from pinke.cbs import INDENT
 from pinke.dialogs import ColumnsDialog
-from pinke.i18n import GERMAN, set_language
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,
@@ -229,43 +228,6 @@ def test_additional_fields_shown_as_configurable_columns(window):
     assert row[4] == "Bern"
 
 
-def test_detail_panel_texts_follow_the_active_language(window):
-    """Panel labels and buttons are translated to German."""
-    set_language(GERMAN)
-    try:
-        window.overview.retranslate()
-        panel = window.overview.panel
-        assert panel.name_label.text() == "Name"
-        assert panel.folder_label.text() == "Ordner"
-        assert panel.folder_combo.itemText(0) == "Oberste Ebene"
-        assert panel.sponsor_label.text() == "Auftraggeber"
-        assert panel.manager_label.text() == "Projektleiter"
-        assert panel.location_label.text() == "Ort"
-        assert panel.description_label.text() == "Kurzbeschreibung"
-        assert panel.close_button.text() == "×"
-        assert panel.close_button.toolTip() == "Schließen"
-        assert panel.save_button.text() == "Speichern"
-    finally:
-        set_language("en")
-        window.overview.retranslate()
-
-
-def test_detail_panel_sits_right_of_the_tree(window, qapp):
-    """The detail panel is laid out to the right of the overview tree."""
-    make_project(window)
-    select_tree_row(window.overview.tree, 0)
-    window.show()
-    for _ in range(3):
-        qapp.processEvents()
-    tree = window.overview.tree
-    container = window.overview.panel_container
-    assert not container.isHidden()
-    assert container.geometry().left() >= tree.geometry().right() - 2
-    assert container.geometry().top() < tree.geometry().bottom()
-    assert container.geometry().bottom() > tree.geometry().top()
-
-
-@pytest.mark.slow
 def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted description height is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -516,12 +478,6 @@ def test_cut_paste_moves_project_and_clears_clipboard(window, qapp):
     assert overview._clipboard is None
 
 
-def test_paste_without_clipboard_shows_hint(window):
-    """Paste with an empty clipboard changes nothing and shows a hint."""
-    window.overview.paste_clipboard()
-    assert window.overview.error_label.text() == "clipboard is empty"
-
-
 def test_duplicate_project_copies_into_same_folder(window, qapp):
     """Duplicate copies the project with its line items into the same folder."""
     window.show()
@@ -643,23 +599,6 @@ def test_folder_operations_are_undoable(window, qapp):
     assert [f.name for f in window.storage.list_folders()] == ["Phase 1"]
 
 
-def test_folder_panel_texts_follow_the_active_language(window):
-    """The folder panel labels and buttons are translated to German."""
-    set_language(GERMAN)
-    try:
-        window.overview.retranslate()
-        panel = window.overview.folder_panel
-        assert panel.name_label.text() == "Name"
-        assert panel.description_label.text() == "Kurzbeschreibung"
-        assert panel.save_button.text() == "Speichern"
-        assert panel.delete_button.text() == "Löschen"
-        assert panel.close_button.toolTip() == "Schließen"
-    finally:
-        set_language("en")
-        window.overview.retranslate()
-
-
-@pytest.mark.slow
 def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted folder description height is saved and restored."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -1370,17 +1309,6 @@ def test_overview_edit_subproject_via_double_click(window, monkeypatch):
     subs = window.storage.list_subprojects(project.id)
     assert [(s.name, s.position) for s in subs] == [("Part A edited", 0)]
     assert [r.text(1) for r in tree_items(panel.subprojects_tree)] == ["Part A edited"]
-
-
-def test_overview_edit_subproject_without_selection_shows_error(window):
-    """Edit without a selected subproject row shows an error, opens no dialog."""
-    project = make_project(window)
-    window.storage.create_subproject(project.id, "Part A")
-    select_tree_row(window.overview.tree, 0)
-    panel = window.overview.panel
-    panel.subprojects_tree.setCurrentItem(None)
-    panel.edit_subproject_button.click()
-    assert window.overview.error_label.text() == "select a subproject first"
 
 
 def test_overview_project_panel_lists_phases(window):

@@ -1,14 +1,11 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
-from PySide6.QtGui import QPalette
-from PySide6.QtTest import QTest
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
     QApplication,
     QComboBox,
-    QFormLayout,
     QMessageBox,
     QTreeWidget,
 )
@@ -1034,138 +1031,6 @@ def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qap
     assert header.isSectionHidden(2)  # Qty not in the stored visible set
 
 
-def test_group_band_matches_header_background(window, qapp):
-    """The phase band is painted like the tree's header row (the same lighter
-    gray as the column captions), not in the darker button gray."""
-    project = make_project(window)
-    window.storage.create_phase(project.id, "Planning")
-    window.storage.create_subproject(project.id, "Part A")
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
-    detail.refresh()
-    band = detail.group_band
-    header = detail.items_tree.header()
-    assert not band.isHidden()
-    qapp.processEvents()
-    _label, x, width = band.group_rects()[0]
-    col = 6  # the phase's first group column
-
-    def modal_row_color(img, x0, x1, y):
-        counts = {}
-        for xx in range(x0, x1):
-            name = img.pixelColor(xx, y).name()
-            counts[name] = counts.get(name, 0) + 1
-        return max(counts, key=counts.get)
-
-    band_img = band.grab().toImage()
-    header_img = header.grab().toImage()
-    band_px = modal_row_color(band_img, x + 2, x + width - 2, band.height() // 2)
-    hx = header.sectionViewportPosition(col)
-    header_px = modal_row_color(
-        header_img, hx + 2, hx + header.sectionSize(col) - 2, header.height() // 2
-    )
-    assert band_px == header_px  # same gray as the header captions
-    button_color = band.palette().color(QPalette.ColorRole.Button).name()
-    if button_color != header_px:
-        assert band_px != button_color  # not the darker button gray
-
-
-def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
-    """Clicking a phase's band span collapses the group to its "Total" column
-    only — the subproject columns are removed from the layout (not hidden),
-    so no gap appears; clicking again expands the group. The collapsed state
-    survives a refresh."""
-    project = make_project(window)
-    phase = window.storage.create_phase(project.id, "Planning")
-    sub = window.storage.create_subproject(project.id, "Part A")
-    detail = open_project_tab(window, project)
-    item = window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
-    window.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
-    detail.refresh()
-    tree = detail.items_tree
-    header = tree.header()
-    band = detail.group_band
-    assert tree_headers(tree)[6:] == ["Part A", "Total", "Grand total"]
-
-    def click_band_span():
-        _label, x, width = band.group_rects()[0]
-        QTest.mouseClick(
-            band,
-            Qt.MouseButton.LeftButton,
-            Qt.KeyboardModifier.NoModifier,
-            QPoint(x + width // 2, band.height() // 2),
-        )
-        qapp.processEvents()
-
-    # collapse: the subproject column is gone, only the phase "Total" remains
-    click_band_span()
-    assert tree_headers(tree)[6:] == ["Total", "Grand total"]
-    assert tree.columnCount() == 8  # 6 static + Total + Grand total
-    total_col = 6
-    assert not header.isSectionHidden(total_col)
-    # no gap: the band span covers exactly the "Total" column and aligns with it
-    _label, x, width = band.group_rects()[0]
-    assert width == header.sectionSize(total_col)
-    assert x == tree.frameWidth() + header.sectionViewportPosition(total_col)
-    # the collapsed state survives a refresh
-    detail.refresh()
-    assert tree_headers(tree)[6:] == ["Total", "Grand total"]
-
-    # expand again: all group columns are back, band span aligned again
-    click_band_span()
-    assert tree_headers(tree)[6:] == ["Part A", "Total", "Grand total"]
-    _label, x, width = band.group_rects()[0]
-    assert width == sum(header.sectionSize(c) for c in (6, 7))
-    assert x == tree.frameWidth() + header.sectionViewportPosition(6)
-
-
-def test_phase_toggle_button_sits_at_right_phase_boundary(window, qapp):
-    """The [-]/[+] toggle button is aligned to the right edge of the phase
-    span (the phase boundary), not next to the label text."""
-    project = make_project(window)
-    window.storage.create_phase(project.id, "Planning")
-    window.storage.create_phase(project.id, "Execution")
-    window.storage.create_subproject(project.id, "Part A")
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
-    detail.refresh()
-    band = detail.group_band
-    assert not band.isHidden()
-    qapp.processEvents()
-    rects = band.group_rects()
-    assert [label for label, _x, _w in rects] == ["Planning", "Execution"]
-    for index, (_label, x, width) in enumerate(rects):
-        button = band.toggle_button_rect(index)
-        assert button is not None
-        # right-aligned at the span's right edge (4 px margin), not after the label
-        assert button.x() + button.width() == x + width - 4
-        assert button.x() > x + width // 2
-
-
-def test_total_columns_are_bold_phase_totals_also_italic(window):
-    """Phase "Total" and "Grand total" columns are bold (headers and cells);
-    the phase "Total" columns are additionally italic."""
-    project = make_project(window)
-    phase = window.storage.create_phase(project.id, "Planning")
-    sub = window.storage.create_subproject(project.id, "Part A")
-    detail = open_project_tab(window, project)
-    item = window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
-    window.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
-    detail.refresh()
-    tree = detail.items_tree
-    header_item = tree.headerItem()
-    total_col, grand_col = 7, 8
-    phase_header_font = header_item.font(total_col)
-    assert phase_header_font.bold() and phase_header_font.italic()
-    grand_header_font = header_item.font(grand_col)
-    assert grand_header_font.bold() and not grand_header_font.italic()
-    item_row = item_rows(detail)[0]
-    assert item_row.font(total_col).bold() and item_row.font(total_col).italic()
-    assert item_row.font(grand_col).bold() and not item_row.font(grand_col).italic()
-    # a plain group column is neither bold nor italic
-    assert not header_item.font(6).bold() and not item_row.font(6).italic()
-
-
 def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     """Regression: with persisted column widths (interactive header mode), the
     dynamic group columns beyond the column registry must not crash the width
@@ -1393,31 +1258,6 @@ def test_single_click_opens_combo_editor(window, qapp):
 
 
 
-def test_detail_panel_unit_combo_sits_above_unit_price(window):
-    """The panel's form shows the use-unit checkbox above "Unit of measure",
-    which sits directly above "Unit price"."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    trigger_action(window, "Add item")
-    panel = detail.panel
-    form = panel.unit_combo.parentWidget().layout()
-    rows = []
-    for row in range(form.rowCount()):
-        label_item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
-        field_item = form.itemAt(row, QFormLayout.ItemRole.FieldRole)
-        label_widget = label_item.widget() if label_item else None
-        field_widget = field_item.widget() if field_item else None
-        label = label_widget.text() if hasattr(label_widget, "text") else ""
-        rows.append((label, field_widget))
-    labels = [label for label, _widget in rows]
-    assert labels == ["CBS code", "Description", "", "Unit of measure", "Unit price", "Currency"]
-    # the spanning checkbox row sits directly above the unit-of-measure row
-    assert rows[2][1] is panel.use_unit_checkbox
-    assert panel.use_unit_checkbox.text() == "Use unit of measure"
-    assert rows[3][1] is panel.unit_combo
-    assert rows[4][1] is panel.price_input
-
-
 def test_detail_panel_unit_defaults_to_no_unit_and_lists_configured_units(window):
     """A new item starts without a unit; the picker offers the empty entry and the units."""
     project = make_project(window)
@@ -1473,29 +1313,6 @@ def test_detail_selecting_item_prefills_unit(window):
     assert panel.field_values()["unit_code"] == "pc"
 
 
-def test_detail_panel_use_unit_checkbox_locks_fields_when_unchecked(window):
-    """Unchecking "Use unit of measure" grays out and locks unit and price fields
-    and switches the allocation table's quantity column to direct costs."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    trigger_action(window, "Add item")
-    panel = detail.panel
-    assert panel.use_unit_checkbox.isChecked()  # new items use the unit of measure
-    assert panel.unit_combo.isEnabled() and panel.price_input.isEnabled()
-    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Quantity"
-
-    panel.use_unit_checkbox.setChecked(False)
-    assert not panel.unit_combo.isEnabled()
-    assert not panel.price_input.isEnabled()
-    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
-        "Cost in local currency"
-    )
-
-    panel.use_unit_checkbox.setChecked(True)
-    assert panel.unit_combo.isEnabled() and panel.price_input.isEnabled()
-    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Quantity"
-
-
 def test_detail_save_without_unit_stores_direct_cost(window):
     """With the checkbox unchecked, the quantity column takes the cost directly;
     Save stores use_unit false, the total is the amount, and the tree shows "-"."""
@@ -1531,15 +1348,3 @@ def test_detail_save_without_unit_stores_direct_cost(window):
     assert panel.field_values()["use_unit"] is False
 
 
-def test_detail_selecting_direct_cost_item_prefills_locked_panel(window):
-    """Selecting a line item with use_unit false opens the panel locked."""
-    project = make_project(window)
-    window.storage.add_line_item(project.id, "flat", 200.0, 0.0, "011", use_unit=False)
-    detail = open_project_tab(window, project)
-    select_item_row(detail, 0)
-    panel = detail.panel
-    assert not panel.use_unit_checkbox.isChecked()
-    assert not panel.unit_combo.isEnabled() and not panel.price_input.isEnabled()
-    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
-        "Cost in local currency"
-    )

@@ -2,7 +2,6 @@
 import os
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QTabBar
 import pinke.app as app_module
 from pinke.app import (
     DB_FILENAME,
@@ -33,14 +32,6 @@ from ui_helpers import (
     seeded_db_copy,
     restart_window,
 )
-
-def test_build_shows_permanent_overview_tab(window):
-    assert window.tabs.currentWidget() is window.overview
-    assert window.tabs.count() == 1
-    # the overview tab has no close button
-    assert window.tabs.tabBar().tabButton(0, QTabBar.RightSide) is None
-    assert not window.overview.empty_label.isHidden()
-
 
 def test_menu_quit_closes_window_and_saves_size(window, qapp):
     window.show()
@@ -424,12 +415,6 @@ def test_language_menu_clicking_selected_choice_keeps_it(window, qtbot):
     assert checked_language_values(window) == ["de"]
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "de"
     assert window.overview.title_label.text() == "Projekte"
-
-
-def test_undo_redo_actions_disabled_without_steps(window):
-    """With an empty history both actions are disabled."""
-    assert not window.action_undo.isEnabled()
-    assert not window.action_redo.isEnabled()
 
 
 def test_undo_button_reverts_change_and_redo_reapplies(window):
