@@ -970,9 +970,12 @@ class LineItemEditorPanel(EditorPanelBase):
     the conversion into the project's primary currency), read-only, and
     shown with a distinct background color; the last table row holds the
     read-only grand totals in both currencies, and the table height follows
-    the row count. The table sits below the "Notes" ``DescriptionField``
-    whose height the user drags and which is persisted in QSettings. All
-    texts go through ``tr()`` and follow the active language.
+    the row count. The table sits flush below the "Notes" ``DescriptionField``
+    (push mode like the project panel's short description: a drag grip at
+    the field's bottom edge sets its fixed, persisted height, pushing the
+    table down when enlarged); the panel layout uses spacing 0 with
+    explicit spacers only where a gap is wanted. All texts go through
+    ``tr()`` and follow the active language.
     """
 
     PHASE_COL = 0
@@ -1052,18 +1055,30 @@ class LineItemEditorPanel(EditorPanelBase):
         self.alloc_table.viewport().installEventFilter(self)
 
         self.notes = DescriptionField(
-            settings, ITEM_NOTES_HEIGHT_SETTING_KEY, DEFAULT_ITEM_NOTES_HEIGHT, self
+            settings,
+            ITEM_NOTES_HEIGHT_SETTING_KEY,
+            DEFAULT_ITEM_NOTES_HEIGHT,
+            self,
+            push_down=True,
         )
         # aliases kept for call sites and tests
         self.notes_label = self.notes.label
         self.notes_edit = self.notes.edit
 
         layout = QVBoxLayout(self)
+        gap = layout.spacing()  # style default, re-added explicitly below
+        layout.setSpacing(0)  # no implicit gaps; spacers mark the wanted ones
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addSpacing(gap)
         layout.addWidget(form_widget)
-        layout.addWidget(self.notes, 1)
+        layout.addSpacing(gap)
+        layout.addWidget(self.notes)
+        # the cost table sits flush under the notes field's bottom edge (grip),
+        # like the sections under the short description in the project panel
         layout.addWidget(self.alloc_table)
+        layout.addSpacing(gap)
         layout.addWidget(self.error_label)
+        layout.addSpacing(gap)
         self.add_action_buttons(layout)
         layout.addStretch(1)
 

@@ -360,9 +360,11 @@ the application window's bounds.
 
 ### Requirement: Notes field and Qty default in the line-item panel
 Create mode of the line-item panel SHALL start with Qty "1". At the end of
-the panel SHALL be a "Notes" text field (stored on the line item) whose height
-the user can drag with the mouse; an adjusted height SHALL be persisted and
-restored on the next start.
+the panel SHALL be a "Notes" text field (stored on the line item) built
+like the short description field of the project detail view: a push-mode
+field whose height the user drags at a grip on its bottom edge (no buffer
+pane), so enlarging it pushes the content below down; an adjusted height
+SHALL be persisted and restored on the next start.
 
 #### Scenario: New entry starts with Qty 1
 - **WHEN** the user activates Add item
@@ -370,7 +372,7 @@ restored on the next start.
 
 #### Scenario: Notes field at the end of the panel
 - **WHEN** the line-item panel is shown
-- **THEN** a "Notes" text field is shown below the other fields, and its height can be dragged with the mouse
+- **THEN** a "Notes" text field is shown below the other fields, and its height can be dragged with the mouse at the grip on its bottom edge
 
 #### Scenario: Notes height persists
 - **WHEN** the user drags the Notes field's height and restarts the application
@@ -398,8 +400,11 @@ and project totals are unchanged.
 - **THEN** those rows are not stored and disappear from the reloaded panel; only complete rows count toward the item's quantity
 
 ### Requirement: Edit the allocations in a table in the line-item detail panel
-The line-item detail panel SHALL contain an editable table below the Notes
-field with the columns "Project phase", "Subproject", "Quantity", "Total in
+The line-item detail panel SHALL contain an editable table directly below
+the Notes field — with no gap between the field's bottom edge and the
+table, like the sections under the short description in the project detail
+view (panel layout with spacing 0 and explicit spacers only where a gap is
+wanted) — with the columns "Project phase", "Subproject", "Quantity", "Total in
 local currency", and "Total". The "Project phase" and "Subproject" cells
 SHALL be combo boxes limited to the project's configured phases/subprojects
 (plus an empty entry), opened by a single click; their headers and cells
@@ -430,6 +435,10 @@ SHALL follow the row count automatically.
 #### Scenario: Grand totals below the table
 - **WHEN** the allocation table has rows with quantities
 - **THEN** the grand total in local currency and the grand total in the project's currency are shown as part of the table in its read-only last row labeled "Grand total" (new entries are made in the row before it), and the table height fits the row count
+
+#### Scenario: Cost table sits flush under the Notes field
+- **WHEN** the line-item panel is shown
+- **THEN** the allocation table is placed directly below the Notes text field with no gap between them (the panel layout uses spacing 0 with explicit spacers only where gaps are wanted, as in the project detail view)
 
 ### Requirement: Show project-currency costs grouped by phase and subproject in the line-item tree
 The line-item tree SHALL show, after its static columns, the costs in the

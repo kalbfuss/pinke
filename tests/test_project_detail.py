@@ -29,6 +29,7 @@ from ui_helpers import (
     items_header,
     seeded_db_copy,
     restart_window,
+    drag_handle,
 )
 
 
@@ -168,19 +169,19 @@ def test_item_notes_height_persists_across_restarts(tmp_path, qtbot, qapp):
     panel.show()
     for _ in range(3):
         qapp.processEvents()
-    total = panel.notes.splitter.height() - panel.notes.splitter.handleWidth()
-    panel.notes.splitter.setSizes([260, total - 260])  # same effect as a user drag
-    panel.notes.splitter.splitterMoved.emit(0, 1)
+    before = panel.notes.height()
+    drag_handle(qapp, panel.notes.handle, 60)  # same effect as a user drag
     saved = int(str(settings.value("itemPanel/notesHeight")))
-    assert abs(saved - panel.notes.splitter.widget(0).height()) <= 2
+    assert saved > before + 30
+    assert panel.notes.height() == saved
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     detail2.add_item()
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    pane = detail2.panel.notes.splitter.widget(0)
-    assert abs(pane.height() - saved) <= 4
+    # the push-mode field applies the saved height at construction already
+    assert abs(detail2.panel.notes.height() - saved) <= 4
 
 
 
@@ -1490,3 +1491,22 @@ def test_alloc_table_sits_below_the_notes_field(window):
     panel = detail.panel
     layout = panel.layout()
     assert layout.indexOf(panel.notes) < layout.indexOf(panel.alloc_table)
+
+
+def test_alloc_table_sits_flush_under_the_notes_field(window):
+    """No gap between the Notes field and the cost table, as in the project view.
+
+    The panel layout uses spacing 0 with explicit spacers only where a gap is
+    wanted; between the notes field and the table there is no spacer. The
+    notes field is a push-mode field (drag grip at its bottom edge, no buffer).
+    """
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    layout = panel.layout()
+    assert layout.spacing() == 0
+    assert layout.indexOf(panel.alloc_table) == layout.indexOf(panel.notes) + 1
+    assert layout.itemAt(layout.indexOf(panel.alloc_table)).widget() is panel.alloc_table
+    assert panel.notes.splitter is None  # push mode: no buffer pane
+    assert panel.notes.handle is not None  # drag grip at the field's bottom edge
