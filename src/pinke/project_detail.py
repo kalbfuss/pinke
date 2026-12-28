@@ -120,6 +120,7 @@ class ProjectDetailScreen(QWidget):
             ITEM_COLUMNS,
             default_visible=DEFAULT_ITEM_COLUMNS,
             on_change=self.refresh,
+            stretch_last=False,  # all columns content-fitted, no stretch
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths

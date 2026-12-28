@@ -124,6 +124,12 @@ class ColumnWidths(QObject):
     the visible columns in visual order) is kept. Columns appended beyond
     the registry (dynamic columns without a key, e.g. group columns) take
     part in the layout but are never persisted by key.
+
+    With ``stretch_last=False`` the table never stretches: saved widths are
+    ignored, the header is interactive from the start, and every visible
+    column (including the last one and dynamic group columns) is sized
+    exactly to its content minimum, leaving unused space empty at the right.
+    User drags snap back to the content width and persist nothing.
     """
 
     CELL_PADDING = 12  # pixels around the measured text width
@@ -135,6 +141,7 @@ class ColumnWidths(QObject):
         key: str,
         right_strip: int = 0,
         column_keys: list[str] | None = None,
+        stretch_last: bool = True,
     ) -> None:
         super().__init__(table)
         self.table = table
@@ -142,6 +149,7 @@ class ColumnWidths(QObject):
         self.key = key
         self._right_strip = right_strip
         self._column_keys = column_keys
+        self._stretch_last = stretch_last
         self._header = (
             table.header()
             if isinstance(table, QTreeWidget)
@@ -162,12 +170,16 @@ class ColumnWidths(QObject):
         model.modelReset.connect(self._invalidate_minimums)
         model.headerDataChanged.connect(self._invalidate_minimums)
         self._header.installEventFilter(self)
-        saved = self._saved_widths()
+        saved = self._saved_widths() if self._stretch_last else None
         if saved is not None:
             self._captured = True
             self._switch_and_apply(saved)
-        else:
+        elif self._stretch_last:
             self._header.setSectionResizeMode(QHeaderView.Stretch)
+        else:
+            # content-fit mode: interactive from the start, no stretch capture
+            self._captured = True
+            self._header.setSectionResizeMode(QHeaderView.Interactive)
 
     def _settings_key(self) -> str:
         """The QSettings key of this table's persisted widths."""
@@ -319,16 +331,33 @@ class ColumnWidths(QObject):
     # -- automatic layout: the last column absorbs or yields space ------
 
     def _relayout(self) -> None:
-        """Set the last visible column to absorb or yield space, never below its minimum.
+        """Lay out the columns: stretch the last one, or content-fit all of them.
+
+        In stretch mode (``stretch_last=True``) the last visible column
+        absorbs or yields space, never below its minimum:
 
         target = max(content minimum, header width - right strip - sum of
         the other visible columns): extra space fills the last visible
         column, widening another column shrinks it down to its minimum, and
         beyond that the columns overflow past the window edge (the table's
         horizontal scrollbar appears).
+
+        In content-fit mode (``stretch_last=False``) every visible column is
+        set exactly to its content minimum, leaving unused space empty at the
+        right.
         """
         visible = self._visible_columns()
         if not visible:
+            return
+        if not self._stretch_last:
+            self._applying = True
+            try:
+                for column in visible:
+                    target = self._minimum(column)
+                    if self._header.sectionSize(column) != target:
+                        self._header.resizeSection(column, target)
+            finally:
+                self._applying = False
             return
         last = visible[-1]
         fixed = sum(self._header.sectionSize(c) for c in visible[:-1])
@@ -405,15 +434,20 @@ class ColumnWidths(QObject):
     def _on_section_resized(self, column: int, old_size: int, new_size: int) -> None:
         """Clamp at the content minimum, re-lay out, and persist the widths.
 
-        Only interactive-mode resizes of visible, non-last columns are user
-        drags: the last visible column is an output of the layout pass,
-        hidden columns cannot be dragged, and stretch-mode layout passes
-        (before the capture) are not user input.
+        Only interactive-mode resizes of visible columns are user drags; in
+        stretch mode the last visible column is an output of the layout
+        pass and ignored, in content-fit mode every column is draggable.
+        Hidden columns cannot be dragged, and stretch-mode layout passes
+        (before the capture) are not user input. In content-fit mode the
+        re-layout snaps the dragged column back to its content width and
+        nothing is persisted.
         """
         if self._applying:
             return
         visible = self._visible_columns()
-        if column not in visible or column == visible[-1]:
+        if column not in visible:
+            return
+        if self._stretch_last and column == visible[-1]:
             return
         if self._header.sectionResizeMode(column) != QHeaderView.Interactive:
             return
@@ -425,7 +459,8 @@ class ColumnWidths(QObject):
             finally:
                 self._applying = False
         self._relayout()
-        self._save()
+        if self._stretch_last:
+            self._save()
 
     def _save(self) -> None:
         """Write the visible non-last column widths to the settings.
@@ -460,6 +495,9 @@ class ColumnConfig(QObject):
     always kept first. Hiding the sorted column clears the passed
     ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
     dialog application so the owning screen can rebuild its rows.
+    ``stretch_last`` is passed through to the ``ColumnWidths``: with
+    False the table's columns are content-fitted instead of stretching the
+    last column to fill the width.
     """
 
     def __init__(
@@ -471,6 +509,7 @@ class ColumnConfig(QObject):
         sort: TableSort | TreeSort | None = None,
         default_visible: tuple[str, ...] | None = None,
         on_change: Callable[[], None] | None = None,
+        stretch_last: bool = True,
     ) -> None:
         super().__init__(table)
         self.table = table
@@ -502,6 +541,7 @@ class ColumnConfig(QObject):
             key,
             right_strip=COLUMNS_BUTTON_STRIP,
             column_keys=[column_key for column_key, _label, _locked in columns],
+            stretch_last=stretch_last,
         )
         header.sectionMoved.connect(self._on_section_moved)
         self.button = QToolButton(table)

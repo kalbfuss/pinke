@@ -120,13 +120,13 @@ The system SHALL open each project and each CBS template in its own tab and SHAL
 - **THEN** two separate project tabs exist, each showing its own project
 
 ### Requirement: Tables use the full available width
-The system SHALL let the user adjust column widths by dragging the header
-boundaries and SHALL persist adjusted widths per table across restarts.
-Every column SHALL have a minimum width derived from its content (header
-label and cell texts) that dragging and automatic layout never undershoot;
+The system SHALL let the user adjust column widths by dragging header
+boundaries and SHALL persist them per table across restarts. Every column
+SHALL have a content-derived minimum width that layout never undershoots;
 when space runs out, columns overflow past the window edge (horizontal
 scrollbar) instead. The last column absorbs remaining space so tables fill
-the view width.
+the view width — the line-item table is exempt and always content-fits its
+columns (see line-item-estimation).
 
 #### Scenario: Resizing the window
 - **WHEN** the user widens or narrows the main window

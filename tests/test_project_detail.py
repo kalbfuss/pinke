@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QHeaderView,
     QMessageBox,
     QTreeWidget,
 )
@@ -705,6 +706,108 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     header2 = items_header(detail2)
     assert header2.visualIndex(4) == 1  # "Local total" still second
     assert header2.visualIndex(0) == 0  # CBS code still first
+
+
+def _visible_columns(header):
+    """The visible column indices of a header, in visual order."""
+    return sorted(
+        (c for c in range(header.count()) if not header.isSectionHidden(c)),
+        key=lambda c: header.visualIndex(c),
+    )
+
+
+def _settle(qapp, rounds=3):
+    """Process events so the debounced column-layout passes run."""
+    for _ in range(rounds):
+        qapp.processEvents()
+
+
+def test_items_tree_columns_fit_content_in_a_wide_window(window, qapp):
+    """In a wide window the items tree does not stretch its last column to
+    fill the width: every visible column is exactly as wide as its content
+    (header label plus cell texts) needs."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail = open_project_tab(window, project)
+    window.show()
+    window.resize(1600, 900)
+    _settle(qapp)
+    header = items_header(detail)
+    widths = detail.column_widths
+    assert header.sectionResizeMode(0) == QHeaderView.Interactive
+    visible = _visible_columns(header)
+    assert len(visible) > 1
+    for column in visible:
+        assert header.sectionSize(column) == widths._minimum(column)
+    # the content-fitted columns leave unused space at the right
+    used = sum(header.sectionSize(c) for c in visible)
+    assert used < header.width()
+
+
+def test_items_tree_column_grows_with_long_content(window, qapp):
+    """A longer line-item description widens the Description column so the
+    text is fully shown; the width follows the content automatically."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "short", 1, 10.0, "011")
+    detail = open_project_tab(window, project)
+    window.show()
+    _settle(qapp)
+    header = items_header(detail)
+    widths = detail.column_widths
+    description = 1  # the "Description" column
+    before = header.sectionSize(description)
+    assert before == widths._minimum(description)
+    long_text = "A very long line item description that needs much more room"
+    window.storage.add_line_item(project.id, long_text, 1, 20.0, "011")
+    detail.refresh()
+    _settle(qapp)
+    after = header.sectionSize(description)
+    assert after == widths._minimum(description)
+    assert after > before
+
+
+def test_items_tree_drag_snaps_back_and_persists_no_widths(window, qapp):
+    """Dragging a column boundary of the items tree (any column, including
+    the last) snaps the column back to its content width and persists no
+    widths under columns/project-items."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail = open_project_tab(window, project)
+    window.show()
+    _settle(qapp)
+    header = items_header(detail)
+    widths = detail.column_widths
+    visible = _visible_columns(header)
+    for column in (visible[1], visible[-1]):  # a middle and the last column
+        target = widths._minimum(column)
+        header.resizeSection(column, target + 200)  # simulate a user drag
+        _settle(qapp)
+        assert header.sectionSize(column) == target
+    assert window.settings.value("columns/project-items") is None
+
+
+def test_items_tree_ignores_persisted_column_widths(tmp_path, qtbot, qapp):
+    """Saved widths under columns/project-items are ignored: the items tree
+    is content-fitted, not restored to the persisted widths."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(
+        "columns/project-items",
+        "code:400,description:500,qty:60,price:80,total:120,currency:70",
+    )
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    win.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail = open_project_tab(win, project)
+    win.show()
+    _settle(qapp)
+    header = items_header(detail)
+    widths = detail.column_widths
+    for column in _visible_columns(header):
+        assert header.sectionSize(column) == widths._minimum(column)
+    # not the persisted widths (code:400, description:500)
+    assert header.sectionSize(0) != 400
+    assert header.sectionSize(1) != 500
 
 
 def _set_alloc_choice(panel, row, col, text, value):
