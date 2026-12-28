@@ -94,7 +94,7 @@ CUT_GLYPH = "\u2702"  # ✂ black scissors
 EXPAND_GLYPH = "\u229e"  # ⊞ squared plus
 COLLAPSE_GLYPH = "\u229f"  # ⊟ squared minus
 EXPAND_TO_LEVEL_GLYPH = "\u21ca"  # ⇊ downwards double arrow
-CURRENCY_GLYPH = "\u00a4"  # ¤ currency sign
+CURRENCY_GLYPH = "\u20ac"  # € euro sign
 
 
 class LevelMenuAction:
