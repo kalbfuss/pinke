@@ -341,3 +341,15 @@ def test_line_item_unit_change_is_recorded(facade, storage):
     target = stack.undo(wrapped.snapshot())
     storage.restore(target)
     assert storage.line_items_for_project(project.id)[0].unit_code == "h"
+
+
+def test_line_item_use_unit_toggle_is_recorded(facade, storage):
+    """Toggling use_unit via update_line_item is undoable."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    item = wrapped.add_line_item(project.id, "a", 2, 50.0, "011", use_unit=True)
+    wrapped.update_line_item(item.id, "a", 2, 50.0, "011", use_unit=False)
+    assert storage.line_items_for_project(project.id)[0].use_unit is False
+    target = stack.undo(wrapped.snapshot())
+    storage.restore(target)
+    assert storage.line_items_for_project(project.id)[0].use_unit is True

@@ -6,6 +6,7 @@ from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -969,9 +970,13 @@ class _ComboDelegate(QStyledItemDelegate):
 
 
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, description, unit of
-    measure, unit price, currency, the phase/subproject allocation table, and
-    notes.
+    """Editable detail panel for a line item: CBS code, description, the
+    "Use unit of measure" checkbox with the unit-of-measure picker, unit
+    price, currency, the phase/subproject allocation table, and notes.
+
+    When the checkbox is unchecked, the unit-of-measure picker and the unit
+    price field are disabled (grayed out) and the allocation table's
+    quantity column becomes a direct cost-in-local-currency input.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectDetailScreen`` reads ``field_values()`` and
@@ -1037,6 +1042,8 @@ class LineItemEditorPanel(EditorPanelBase):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = CbsCodeCombo()
         self.description_input = QLineEdit()
+        self.use_unit_checkbox = QCheckBox()
+        self.use_unit_checkbox.setChecked(True)  # new items use the unit of measure
         self.unit_combo = QComboBox()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
@@ -1045,6 +1052,7 @@ class LineItemEditorPanel(EditorPanelBase):
         form = QFormLayout(form_widget)
         form.addRow(self.code_label, self.code_combo)
         form.addRow(self.description_label, self.description_input)
+        form.addRow(self.use_unit_checkbox)  # above the unit of measure row
         form.addRow(self.unit_label, self.unit_combo)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
@@ -1106,6 +1114,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.alloc_table.itemChanged.connect(self._on_alloc_changed)
         self.price_input.textChanged.connect(self.update_totals)
         self.currency_combo.currentIndexChanged.connect(self.update_totals)
+        self.use_unit_checkbox.toggled.connect(self._on_use_unit_toggled)
 
         self.retranslate()
 
@@ -1137,23 +1146,50 @@ class LineItemEditorPanel(EditorPanelBase):
                 return True
         return super().eventFilter(watched, event)
 
-    def retranslate(self) -> None:
-        """Re-apply the active language to all texts of the panel."""
-        self.code_label.setText(tr("CBS code"))
-        self.description_label.setText(tr("Description"))
-        self.unit_label.setText(tr("Unit of measure"))
-        self.price_label.setText(tr("Unit price"))
-        self.currency_label.setText(tr("Currency"))
+    def _apply_alloc_headers(self) -> None:
+        """Set the allocation table's header labels in the active language.
+
+        The quantity column is headed "Quantity" when the unit of measure is
+        used and "Cost in local currency" when direct costs are entered.
+        """
+        qty_header = (
+            tr("Quantity")
+            if self.use_unit_checkbox.isChecked()
+            else tr("Cost in local currency")
+        )
         self.alloc_table.setHorizontalHeaderLabels(
             [
                 tr("Project phase"),
                 tr("Subproject"),
-                tr("Quantity"),
+                qty_header,
                 tr("Total in local currency"),
                 tr("Total"),
             ]
         )
         self._apply_header_alignment()
+
+    def _on_use_unit_toggled(self, checked: bool) -> None:
+        """Lock or unlock the unit of measure and unit price fields.
+
+        When the use of the unit of measure is deactivated, the "Unit of
+        measure" combobox and the "Unit price" field are grayed out and not
+        editable, the allocation table's quantity column becomes a direct
+        cost-in-local-currency input, and the totals are recomputed.
+        """
+        self.unit_combo.setEnabled(checked)
+        self.price_input.setEnabled(checked)
+        self._apply_alloc_headers()
+        self.update_totals()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.code_label.setText(tr("CBS code"))
+        self.description_label.setText(tr("Description"))
+        self.use_unit_checkbox.setText(tr("Use unit of measure"))
+        self.unit_label.setText(tr("Unit of measure"))
+        self.price_label.setText(tr("Unit price"))
+        self.currency_label.setText(tr("Currency"))
+        self._apply_alloc_headers()
         rows = self.alloc_table.rowCount()
         if rows:  # re-label the grand-total row (last row)
             label_cell = self.alloc_table.item(rows - 1, self.PHASE_COL)
@@ -1366,20 +1402,27 @@ class LineItemEditorPanel(EditorPanelBase):
     def update_totals(self) -> None:
         """Recompute the read-only row totals and the grand totals.
 
-        Per row, "Total in local currency" is quantity x unit price formatted in
-        the selected currency and "Total" converts it into the project's primary
-        currency via the project's exchange-rate table (buy price for costs,
-        sell price for credits). Rows without a valid quantity show empty
-        totals. Empty or invalid price input clears all totals.
+        Per row, "Total in local currency" is quantity x unit price formatted
+        in the selected currency and "Total" converts it into the project's
+        primary currency via the project's exchange-rate table (buy price for
+        costs, sell price for credits). When the unit of measure is
+        deactivated, the quantity column holds the cost directly and the
+        row total is that amount (no multiplication). Rows without a valid
+        quantity show empty totals. Empty or invalid price input clears all
+        totals in unit mode.
         """
         self._filling = True
         try:
             if self.project is None:
                 return
-            try:
-                price = parse_number(self.price_input.text(), "unit price")
-            except ValidationError:
-                price = None
+            use_unit = self.use_unit_checkbox.isChecked()
+            if use_unit:
+                try:
+                    price = parse_number(self.price_input.text(), "unit price")
+                except ValidationError:
+                    price = None
+            else:
+                price = 0.0  # the price field is locked; the amount is entered directly
             currency_code = selected_currency_code(self.currency_combo) or (
                 self.project.currency_code
             )
@@ -1402,13 +1445,13 @@ class LineItemEditorPanel(EditorPanelBase):
                     quantity = None
                 local_cell = self.alloc_table.item(row, self.TOTAL_LOCAL_COL)
                 default_cell = self.alloc_table.item(row, self.TOTAL_DEFAULT_COL)
-                if quantity is None or price is None:
+                if quantity is None or (use_unit and price is None):
                     if local_cell:
                         local_cell.setText("")
                     if default_cell:
                         default_cell.setText("")
                     continue
-                amount = quantity * price
+                amount = quantity * price if use_unit else quantity
                 default_amount = self.storage.convert_amount(
                     self.project.id, currency_code, amount
                 )
@@ -1457,13 +1500,18 @@ class LineItemEditorPanel(EditorPanelBase):
         self._adjust_table_height()
 
     def show_new(self, project: Project) -> None:
-        """Switch to create mode: empty fields (incl. an empty CBS code), one empty row."""
+        """Switch to create mode: empty fields (incl. an empty CBS code), one empty row.
+
+        New items use the unit of measure (checkbox checked, unit and price
+        fields enabled).
+        """
         self.project = project
         self.creating = True
         self.item_id = None
         self.description_input.clear()
         self.price_input.clear()
         self.notes_edit.clear()
+        self.use_unit_checkbox.setChecked(True)
         self._load_codes(project)  # resets the picker: empty field in create mode
         fill_unit_combo(self.unit_combo, self.storage)
         self._select_unit(None)  # new items start without a unit of measure
@@ -1500,6 +1548,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.project = project
         self.creating = False
         self.item_id = item.id
+        self.use_unit_checkbox.setChecked(bool(item.use_unit))
         self.description_input.setText(item.description)
         self.notes_edit.setPlainText(item.notes or "")
         self.price_input.setText(format_amount(item.unit_price))
@@ -1543,6 +1592,7 @@ class LineItemEditorPanel(EditorPanelBase):
             "notes": self.notes_edit.toPlainText(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),
+            "use_unit": self.use_unit_checkbox.isChecked(),
             "unit_code": selected_unit_code(self.unit_combo),
             "currency_code": selected_currency_code(self.currency_combo),
         }

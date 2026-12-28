@@ -16,6 +16,7 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+    true,
 )
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -181,7 +182,10 @@ class LineItemRow(Base):
     primary currency, backfilled on migration); ``total_default`` is the
     stored line total converted into the project's primary currency;
     ``notes`` is the free-text notes of the line item (empty default);
-    ``unit_code`` is the line item's unit of measure (NULL = no unit).
+    ``unit_code`` is the line item's unit of measure (NULL = no unit);
+    ``use_unit`` says whether quantity x unit_price applies (true) or the
+    quantities are direct costs in the item's currency (false) — the
+    server default backfills existing rows to true on migration.
     """
 
     __versioned__ = {}
@@ -195,6 +199,7 @@ class LineItemRow(Base):
     quantity = Column(Float, nullable=False)
     unit_price = Column(Float, nullable=False)
     cbs_code = Column(String, nullable=False, server_default="", default="")
+    use_unit = Column(Boolean, nullable=False, server_default=true(), default=True)
     unit_code = Column(String(16), nullable=True)
     currency_code = Column(String(3), nullable=True)
     total_default = Column(Float, nullable=True)
@@ -1019,6 +1024,7 @@ class Storage:
                     quantity=item.quantity,
                     unit_price=item.unit_price,
                     cbs_code=item.cbs_code,
+                    use_unit=item.use_unit,
                     unit_code=item.unit_code,
                     currency_code=item.currency_code,
                     total_default=item.total_default,
@@ -1246,17 +1252,27 @@ class Storage:
         currency_code: str | None = None,
         notes: str = "",
         unit_code: str | None = None,
+        use_unit: bool = True,
     ) -> LineItem:
         """Add a line item; ``currency_code`` None defaults to the project's primary
-        currency and ``unit_code`` None/empty stores no unit of measure."""
+        currency and ``unit_code`` None/empty stores no unit of measure.
+
+        ``use_unit`` true requires a positive quantity (quantity x unit_price
+        applies); false treats the quantity as a direct cost in the item's
+        currency (any sign, credits allowed) and ignores the unit price in
+        the total.
+        """
         self._require_open()
         project = self.get_project(project_id)
         if project is None:
             raise ValidationError(tr("project does not exist"))
         description = (description or "").strip()
         notes = (notes or "").strip()
-        quantity = require_positive_quantity(float(quantity))
         unit_price = require_price(float(unit_price))
+        if use_unit:
+            quantity = require_positive_quantity(float(quantity))
+        else:
+            quantity = require_price(float(quantity))
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
         if currency_code is None:
             currency_code = project.currency_code
@@ -1273,6 +1289,7 @@ class Storage:
             quantity=quantity,
             unit_price=unit_price,
             cbs_code=cbs_code,
+            use_unit=bool(use_unit),
             unit_code=unit_code,
             currency_code=currency_code,
         )
@@ -1295,17 +1312,25 @@ class Storage:
         currency_code: str | None = None,
         notes: str = "",
         unit_code: str | None = None,
+        use_unit: bool | None = None,
     ) -> LineItem | None:
-        """Update a line item; ``currency_code`` None keeps the item's currency and
-        ``unit_code`` None keeps the item's unit of measure (empty string clears it)."""
+        """Update a line item; ``currency_code`` None keeps the item's currency,
+        ``unit_code`` None keeps the item's unit of measure (empty string clears
+        it), and ``use_unit`` None keeps the item's flag. With ``use_unit`` false
+        the quantity is a direct cost in the item's currency (any sign)."""
         self._require_open()
         row = self._session.get(LineItemRow, item_id)
         if row is None:
             return None
         description = (description or "").strip()
         notes = (notes or "").strip()
-        quantity = require_positive_quantity(float(quantity))
         unit_price = require_price(float(unit_price))
+        if use_unit is None:
+            use_unit = bool(row.use_unit)
+        if use_unit:
+            quantity = require_positive_quantity(float(quantity))
+        else:
+            quantity = require_price(float(quantity))
         project = self.get_project(row.project_id)
         cbs_code = require_cbs_code(cbs_code, self._template_of_project(project))
         if currency_code is None:
@@ -1317,6 +1342,7 @@ class Storage:
         row.quantity = quantity
         row.unit_price = unit_price
         row.cbs_code = cbs_code
+        row.use_unit = bool(use_unit)
         row.currency_code = currency_code
         if unit_code is not None:
             row.unit_code = self._require_unit(unit_code) if unit_code else None
@@ -1397,9 +1423,13 @@ class Storage:
                 raise ValidationError(tr("phase does not belong to the project"))
             if subproject_id is not None and subproject_id not in subproject_ids:
                 raise ValidationError(tr("subproject does not belong to the project"))
-            parsed.append(
-                (phase_id, subproject_id, require_positive_quantity(float(quantity)))
-            )
+            # with use_unit the row holds a quantity (positive); without it a
+            # direct cost in the item's currency (any sign, credits allowed)
+            if row.use_unit:
+                amount = require_positive_quantity(float(quantity))
+            else:
+                amount = require_price(float(quantity))
+            parsed.append((phase_id, subproject_id, amount))
         require_unique_allocation_keys([(p, s) for p, s, _q in parsed])
         for old in list(row.allocations):
             self._session.delete(old)
@@ -1660,8 +1690,15 @@ class Storage:
                     self._session.delete(row)
 
     def _recompute_item_total(self, row: LineItemRow, project: Project) -> None:
-        """Recompute a line item's stored converted total in the primary currency."""
-        amount = row.quantity * row.unit_price
+        """Recompute a line item's stored converted total in the primary currency.
+
+        With ``use_unit`` the line total is quantity x unit_price; without it
+        the quantity already is the direct cost in the item's currency.
+        """
+        if row.use_unit:
+            amount = row.quantity * row.unit_price
+        else:
+            amount = row.quantity
         currency = row.currency_code or project.currency_code
         if currency is None or currency == project.currency_code:
             row.total_default = amount
@@ -2034,6 +2071,7 @@ class Storage:
             quantity=row.quantity,
             unit_price=row.unit_price,
             cbs_code=row.cbs_code,
+            use_unit=bool(row.use_unit),
             unit_code=row.unit_code,
             currency_code=row.currency_code,
             total_default=row.total_default,

@@ -1351,17 +1351,28 @@ def test_single_click_opens_combo_editor(window, qapp):
 
 
 def test_detail_panel_unit_combo_sits_above_unit_price(window):
-    """The panel's form shows "Unit of measure" directly above "Unit price"."""
+    """The panel's form shows the use-unit checkbox above "Unit of measure",
+    which sits directly above "Unit price"."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     trigger_action(window, "Add item")
     panel = detail.panel
     form = panel.unit_combo.parentWidget().layout()
-    labels = [
-        form.itemAt(row, QFormLayout.ItemRole.LabelRole).widget().text()
-        for row in range(form.rowCount())
-    ]
-    assert labels == ["CBS code", "Description", "Unit of measure", "Unit price", "Currency"]
+    rows = []
+    for row in range(form.rowCount()):
+        label_item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+        field_item = form.itemAt(row, QFormLayout.ItemRole.FieldRole)
+        label_widget = label_item.widget() if label_item else None
+        field_widget = field_item.widget() if field_item else None
+        label = label_widget.text() if hasattr(label_widget, "text") else ""
+        rows.append((label, field_widget))
+    labels = [label for label, _widget in rows]
+    assert labels == ["CBS code", "Description", "", "Unit of measure", "Unit price", "Currency"]
+    # the spanning checkbox row sits directly above the unit-of-measure row
+    assert rows[2][1] is panel.use_unit_checkbox
+    assert panel.use_unit_checkbox.text() == "Use unit of measure"
+    assert rows[3][1] is panel.unit_combo
+    assert rows[4][1] is panel.price_input
 
 
 def test_detail_panel_unit_defaults_to_no_unit_and_lists_configured_units(window):
@@ -1417,3 +1428,75 @@ def test_detail_selecting_item_prefills_unit(window):
     panel = detail.panel
     assert not panel.creating
     assert panel.field_values()["unit_code"] == "pc"
+
+
+def test_detail_panel_use_unit_checkbox_locks_fields_when_unchecked(window):
+    """Unchecking "Use unit of measure" grays out and locks unit and price fields
+    and switches the allocation table's quantity column to direct costs."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    assert panel.use_unit_checkbox.isChecked()  # new items use the unit of measure
+    assert panel.unit_combo.isEnabled() and panel.price_input.isEnabled()
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Quantity"
+
+    panel.use_unit_checkbox.setChecked(False)
+    assert not panel.unit_combo.isEnabled()
+    assert not panel.price_input.isEnabled()
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
+        "Cost in local currency"
+    )
+
+    panel.use_unit_checkbox.setChecked(True)
+    assert panel.unit_combo.isEnabled() and panel.price_input.isEnabled()
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Quantity"
+
+
+def test_detail_save_without_unit_stores_direct_cost(window):
+    """With the checkbox unchecked, the quantity column takes the cost directly;
+    Save stores use_unit false, the total is the amount, and the tree shows "-"."""
+    project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    panel.description_input.setText("travel")
+    fill_complete_row(panel, phase, sub, "200")  # direct cost in local currency
+    panel._select_code("011")
+    panel.use_unit_checkbox.setChecked(False)
+    assert panel.price_input.text() == ""  # empty locked price field is fine
+    panel.save_button.click()
+    assert panel.error_label.text() == ""
+    item = window.storage.line_items_for_project(project.id)[0]
+    assert item.use_unit is False
+    assert item.quantity == 200.0
+    assert item.total_default == 200.0
+    assert detail.total_label.text() == "Total: 200.00 CHF"
+
+    row = item_rows(detail)[0]
+    assert row.text(2) == "-"  # Qty column
+    assert row.text(3) == "-"  # Unit price column
+    assert row.text(4) == "200.00 CHF"  # Total in local currency
+
+    # edit mode: checkbox unchecked, fields locked, cost column header
+    assert not panel.use_unit_checkbox.isChecked()
+    assert not panel.unit_combo.isEnabled() and not panel.price_input.isEnabled()
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
+        "Cost in local currency"
+    )
+    assert panel.field_values()["use_unit"] is False
+
+
+def test_detail_selecting_direct_cost_item_prefills_locked_panel(window):
+    """Selecting a line item with use_unit false opens the panel locked."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "flat", 200.0, 0.0, "011", use_unit=False)
+    detail = open_project_tab(window, project)
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert not panel.use_unit_checkbox.isChecked()
+    assert not panel.unit_combo.isEnabled() and not panel.price_input.isEnabled()
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
+        "Cost in local currency"
+    )

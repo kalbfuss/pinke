@@ -96,3 +96,18 @@ def test_project_total_aggregates_converted_totals_only():
         LineItem(project_id=1, description="b", quantity=1, unit_price=50.0),  # fallback: raw
     ]
     assert project_total(items) == 160.0
+
+
+def test_line_total_without_unit_is_the_direct_amount():
+    """With use_unit false the quantity is the direct cost; no multiplication."""
+    item = LineItem(project_id=1, description="a", quantity=200.0, unit_price=0.0, use_unit=False)
+    assert line_total(item) == 200.0
+    credit = LineItem(project_id=1, description="b", quantity=-50.0, unit_price=0.0, use_unit=False)
+    assert line_total(credit) == -50.0
+
+
+def test_line_total_with_unit_multiplies():
+    """With use_unit true (the default) quantity x unit_price applies."""
+    item = LineItem(project_id=1, description="a", quantity=8, unit_price=120.0)
+    assert item.use_unit is True
+    assert line_total(item) == 960.0

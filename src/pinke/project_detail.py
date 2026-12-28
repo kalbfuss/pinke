@@ -291,14 +291,21 @@ class ProjectDetailScreen(QWidget):
                         currencies.get(line_item.currency_code) if line_item.currency_code else None
                     ) or currency
                     total_local = line_total(line_item)
+                    if line_item.use_unit:
+                        qty_cell: object = f"{line_item.quantity:g}"
+                        price_cell: object = (line_item.unit_price, item_currency)
+                    else:
+                        # direct-cost item: no quantity and no unit price apply
+                        qty_cell = "-"
+                        price_cell = "-"
                     set_tree_cells(
                         self.items_tree,
                         item_row,
                         (
                             display_code,
                             line_item.description,
-                            f"{line_item.quantity:g}",
-                            (line_item.unit_price, item_currency),
+                            qty_cell,
+                            price_cell,
                             "-" if total_local == 0 else (total_local, item_currency),
                             line_item.currency_code or "",
                         ),
@@ -452,8 +459,12 @@ class ProjectDetailScreen(QWidget):
         phase_sums: dict[int | None, float] = {}
         grand = 0.0
         for alloc in allocations:
+            # with use_unit the allocation holds a quantity, without it a direct cost
+            local_amount = (
+                alloc.quantity * item.unit_price if item.use_unit else alloc.quantity
+            )
             amount = self.storage.convert_amount(
-                self.project.id, item.currency_code, alloc.quantity * item.unit_price
+                self.project.id, item.currency_code, local_amount
             )
             key = (alloc.phase_id, alloc.subproject_id)
             combo_sums[key] = combo_sums.get(key, 0.0) + amount
@@ -650,7 +661,12 @@ class ProjectDetailScreen(QWidget):
             return
         values = self.panel.field_values()
         try:
-            price = parse_number(str(values["unit_price"]), "unit price")
+            use_unit = bool(values.get("use_unit", True))
+            price_text = str(values["unit_price"])
+            if use_unit or price_text.strip():
+                price = parse_number(price_text, "unit price")
+            else:
+                price = 0.0  # unit mode off with an empty locked price field
             parsed: list[tuple[int | None, int | None, float]] = []
             for phase_id, subproject_id, qty_text in self.panel.allocations():
                 # rows without both a phase and a subproject are dropped on save
@@ -676,6 +692,7 @@ class ProjectDetailScreen(QWidget):
                     currency_code=currency_code,
                     notes=str(values["notes"]),
                     unit_code=unit_code,
+                    use_unit=use_unit,
                 )
             else:
                 item = self.storage.update_line_item(
@@ -687,6 +704,7 @@ class ProjectDetailScreen(QWidget):
                     currency_code=currency_code,
                     notes=str(values["notes"]),
                     unit_code=unit_code,
+                    use_unit=use_unit,
                 )
             if item is not None:
                 self.storage.set_allocations(item.id, parsed)

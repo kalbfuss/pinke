@@ -1633,3 +1633,88 @@ def test_migration_from_pre_unit_of_measure_database(tmp_path):
         assert s.line_items_for_project(p.id)[0].unit_code is None
     finally:
         s.close()
+
+
+# -- optional use of the unit of measure (direct costs) ------------------------
+
+
+def test_line_item_use_unit_defaults_to_true(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011")
+    assert item.use_unit is True
+
+
+def test_direct_cost_item_total_is_the_amount_not_qty_times_price(storage):
+    """With use_unit false the stored total is the quantity (the direct cost)."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "flat", 200.0, 0.0, "011", use_unit=False)
+    assert item.use_unit is False
+    assert item.total_default == 200.0
+    assert storage.project_total(p.id) == 200.0
+
+
+def test_direct_cost_allows_credits_but_unit_mode_rejects_them(storage):
+    """With use_unit false negative amounts are credits; with true they are rejected."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "credit", -50.0, 0.0, "011", use_unit=False)
+    assert storage.line_items_for_project(p.id)[0].total_default == -50.0
+    storage.set_allocations(item.id, [(None, None, -50.0)])
+    assert storage.line_items_for_project(p.id)[0].quantity == -50.0
+    with pytest.raises(ValidationError):
+        storage.add_line_item(p.id, "x", -1, 10.0, "011", use_unit=True)
+    with pytest.raises(ValidationError):
+        storage.set_allocations(
+            storage.add_line_item(p.id, "y", 1, 10.0, "011", use_unit=True).id,
+            [(None, None, -1.0)],
+        )
+
+
+def test_update_line_item_use_unit_none_keeps_and_value_toggles(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011", use_unit=False)
+    updated = storage.update_line_item(item.id, "a", 2, 50.0, "011")
+    assert updated.use_unit is False  # None keeps the flag
+    updated = storage.update_line_item(item.id, "a", 2, 50.0, "011", use_unit=True)
+    assert updated.use_unit is True
+    assert updated.total_default == 100.0  # now quantity x unit_price applies
+
+
+def test_copy_project_copies_use_unit(storage):
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "flat", 200.0, 0.0, "011", use_unit=False)
+    clone = storage.copy_project(p.id, None)
+    assert storage.line_items_for_project(clone.id)[0].use_unit is False
+
+
+def test_snapshot_restore_roundtrip_with_use_unit(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 2, 50.0, "011", use_unit=False)
+    before = storage.snapshot()
+    storage.update_line_item(item.id, "a", 2, 50.0, "011", use_unit=True)
+    assert storage.line_items_for_project(p.id)[0].use_unit is True
+    storage.restore(before)
+    assert storage.line_items_for_project(p.id)[0].use_unit is False
+
+
+def test_migration_from_pre_use_unit_database(tmp_path):
+    """A database without the use_unit column gains it with existing rows true."""
+    import sqlite3
+
+    db = tmp_path / "old_use_unit.db"
+    s = Storage(db)
+    try:
+        p = s.create_project("Demo")
+        item = s.add_line_item(p.id, "a", 2, 50.0, "011", use_unit=False)
+    finally:
+        s.close()
+    conn = sqlite3.connect(db)
+    conn.execute("ALTER TABLE line_items DROP COLUMN use_unit")
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        # the re-added NOT NULL column backfills existing rows to true
+        assert s.line_items_for_project(p.id)[0].use_unit is True
+    finally:
+        s.close()

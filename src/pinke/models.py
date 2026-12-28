@@ -89,7 +89,9 @@ class LineItem:
     UI, shown in the items tree's Description column); ``notes`` is a longer
     free text kept in the panel's "Notes" field. ``quantity`` and
     ``unit_price`` are the entered values, ``cbs_code`` the assigned CBS
-    entry.
+    entry. ``use_unit`` says whether quantity x unit_price applies (true)
+    or the allocation rows carry direct costs in the item's currency and the
+    line total is their sum (false).
     """
     project_id: int
     description: str
@@ -97,6 +99,9 @@ class LineItem:
     unit_price: float
     cbs_code: str = ""
     id: int | None = None
+    use_unit: bool = True
+    """Whether quantity x unit_price applies (true) or the quantities are
+    direct costs in the item's currency (false)."""
     unit_code: str | None = None
     """Code of the line item's unit of measure (None = no unit)."""
     currency_code: str | None = None
@@ -180,8 +185,15 @@ class Unit:
 
 
 def line_total(item: LineItem) -> float:
-    """Extended price of a single line item in the item's own currency."""
-    return item.quantity * item.unit_price
+    """Extended price of a single line item in the item's own currency.
+
+    When the item uses a unit of measure (``use_unit`` true) this is
+    quantity x unit_price; otherwise the allocation quantities are direct
+    costs and the line total is their sum (``quantity``).
+    """
+    if item.use_unit:
+        return item.quantity * item.unit_price
+    return item.quantity
 
 
 def convert_to_default(amount: float, buy_price: float, sell_price: float) -> float:
