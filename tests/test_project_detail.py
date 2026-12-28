@@ -1176,3 +1176,60 @@ def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
         "Currency",
         "Total",
     ]
+
+
+def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
+    """Regression: with persisted column widths (interactive header mode), the
+    dynamic group columns beyond the column registry must not crash the width
+    machinery — the tree renders, drags persist only registry columns, and
+    saving from the panel keeps the tree populated."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(
+        "columns/project-items",
+        "code:100,description:180,qty:60,price:80,total:120,currency:70,total_default:110",
+    )
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    phase = win.storage.create_phase(project.id, "Planning")
+    sub = win.storage.create_subproject(project.id, "Part A")
+    item = win.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    win.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
+    detail = open_project_tab(win, project)
+    win.show()
+    for _ in range(3):
+        qapp.processEvents()
+    # the tree renders although group columns exist beyond the registry
+    assert [row.text(0) for row in tree_items(detail.items_tree)] == [
+        "0",
+        "01",
+        "011",
+        "011.01",
+    ]
+    # a column drag persists only the registry columns (no IndexError)
+    header = items_header(detail)
+    header.moveSection(header.visualIndex(1), 2)
+    qapp.processEvents()
+    assert set(win.settings.value("columns/project-itemsOrder").split(",")) == {
+        "code",
+        "description",
+        "qty",
+        "price",
+        "total",
+        "currency",
+        "total_default",
+    }
+    # saving a new item from the panel keeps the tree populated
+    detail.add_item()
+    panel = detail.panel
+    panel.description_input.setText("b")
+    panel.price_input.setText("10")
+    panel._select_code("011")
+    set_alloc_qty(panel, "3")
+    panel.save_button.click()
+    for _ in range(3):
+        qapp.processEvents()
+    assert panel.error_label.text() == ""
+    codes = [row.text(0) for row in tree_items(detail.items_tree)]
+    assert "011.01" in codes and "011.02" in codes
+    assert len(win.storage.line_items_for_project(project.id)) == 2

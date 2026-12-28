@@ -122,7 +122,9 @@ class ColumnWidths(QObject):
     With ``column_keys`` the widths are persisted by column identity as
     "key:width" pairs, so a width stays with its column across reordering
     and restarts; without them the legacy positional format (aligned with
-    the visible columns in visual order) is kept.
+    the visible columns in visual order) is kept. Columns appended beyond
+    the registry (dynamic columns without a key, e.g. group columns) take
+    part in the layout but are never persisted by key.
     """
 
     CELL_PADDING = 12  # pixels around the measured text width
@@ -361,6 +363,17 @@ class ColumnWidths(QObject):
         else:
             self._relayout()
 
+    def _keyed_visible_columns(self, visible: list[int]) -> list[int]:
+        """The visible columns covered by ``column_keys``.
+
+        Dynamic columns appended beyond the registry (e.g. the items
+        tree's phase/subproject group columns) have no key and are not
+        persisted by key.
+        """
+        if self._column_keys is None:
+            return visible
+        return [column for column in visible if column < len(self._column_keys)]
+
     def _capture_widths(self) -> list[int] | dict[str, int]:
         """The current visible column widths, clamped at the content minimums."""
         visible = self._visible_columns()
@@ -369,7 +382,7 @@ class ColumnWidths(QObject):
                 self._column_keys[column]: max(
                     self._header.sectionSize(column), self._minimum(column)
                 )
-                for column in visible
+                for column in self._keyed_visible_columns(visible)
             }
         return [
             max(self._header.sectionSize(column), self._minimum(column))
@@ -426,7 +439,7 @@ class ColumnWidths(QObject):
         if self._column_keys is not None:
             pairs = [
                 f"{self._column_keys[column]}:{self._header.sectionSize(column)}"
-                for column in visible[:-1]
+                for column in self._keyed_visible_columns(visible)[:-1]
             ]
             self.settings.setValue(self._settings_key(), ",".join(pairs))
             return
@@ -602,7 +615,12 @@ class ColumnConfig(QObject):
         logicals = sorted(
             range(header.count()), key=lambda column: header.visualIndex(column)
         )
-        keys = [self.columns[column][0] for column in logicals]
+        # dynamic columns beyond the registry (e.g. group columns) have no key
+        keys = [
+            self.columns[column][0]
+            for column in logicals
+            if column < len(self.columns)
+        ]
         self.settings.setValue(self._order_setting_key(), ",".join(keys))
 
     def _on_section_moved(
