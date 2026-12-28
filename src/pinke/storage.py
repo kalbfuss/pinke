@@ -479,14 +479,18 @@ class Storage:
         entries whose code is not yet present, refreshes the official title
         and parent link of seed entries, and keeps user-added entries.
         Parent links are set in a second pass once all rows have ids.
+        Writes happen only when something actually changed, so opening an
+        up-to-date database stays read-only (no version-history rows).
         """
         row = self._session.execute(
             select(CbsTemplateRow).where(CbsTemplateRow.is_builtin.is_(True))
         ).scalar_one_or_none()
+        changed = False
         if row is None:
             row = CbsTemplateRow(name=DEFAULT_TEMPLATE_NAME, is_builtin=True)
             self._session.add(row)
             self._session.flush()
+            changed = True
         existing = {entry.code: entry for entry in row.entries}
         for code, title, _parent_code in BKP_SEED_ENTRIES:
             entry = existing.get(code)
@@ -494,17 +498,22 @@ class Storage:
                 entry = CbsEntryRow(template_id=row.id, code=code, description=title)
                 self._session.add(entry)
                 existing[code] = entry
-            else:
+                changed = True
+            elif entry.description != title:
                 entry.description = title
-        self._session.flush()
+                changed = True
+        if changed:
+            self._session.flush()
         for code, _title, parent_code in BKP_SEED_ENTRIES:
             if parent_code is None:
                 continue
             entry = existing.get(code)
             parent = existing.get(parent_code)
-            if entry is not None and parent is not None:
+            if entry is not None and parent is not None and entry.parent_id != parent.id:
                 entry.parent_id = parent.id
-        self._session.commit()
+                changed = True
+        if changed:
+            self._session.commit()
 
     def _backfill_project_templates(self) -> None:
         """Point projects without a CBS template at the built-in template."""
