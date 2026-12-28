@@ -9,7 +9,7 @@ module in change ``ui-code-reuse``).
 from __future__ import annotations
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QRectF, QSettings, Qt, QTimer
+from PySide6.QtCore import QObject, QRectF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -129,10 +129,13 @@ def make_combo(width: int = 170) -> QComboBox:
 
 
 DESCRIPTION_HEIGHT_SETTING_KEY = "projectPanel/descriptionHeight"
-"""QSettings key of the persisted description pane height (panel UI state)."""
+"""QSettings key of the persisted description field height (panel UI state)."""
 
 DEFAULT_DESCRIPTION_HEIGHT = 320
 """Description field height when the user never adjusted it."""
+
+MIN_DESCRIPTION_FIELD_HEIGHT = 60
+"""Lowest height a push-mode description field can be dragged to."""
 
 PANEL_WIDTH_SETTING_KEY = "projectPanel/width"
 """QSettings key of the persisted detail panel width (panel UI state)."""
@@ -239,15 +242,66 @@ class PanelWidthController(QObject):
         self.splitter.setSizes([max(0, total - width), width])
 
 
+class DescriptionDragHandle(QWidget):
+    """Drag strip at a push-mode ``DescriptionField``'s bottom edge.
+
+    Dragging vertically emits ``resized`` with the field's new total height.
+    Mouse-only like a splitter handle: it takes no focus, so the panel's
+    tab order stays on the fields.
+    """
+
+    resized = Signal(int)
+    """The parent ``DescriptionField``'s new total height in pixels."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(SPLITTER_HANDLE_WIDTH)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._drag_start_y: float | None = None
+        self._drag_start_height = 0
+
+    def mousePressEvent(self, event) -> None:
+        """Start a drag on left-button press, remembering the field height."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start_y = event.globalPosition().y()
+            self._drag_start_height = self.parent().height()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        """Emit the dragged height while the left button is held."""
+        if self._drag_start_y is not None:
+            delta = int(event.globalPosition().y() - self._drag_start_y)
+            self.resized.emit(self._drag_start_height + delta)
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        """End the drag."""
+        self._drag_start_y = None
+        super().mouseReleaseEvent(event)
+
+
 class DescriptionField(QWidget):
     """Short-description field whose height the user drags at the bottom edge.
 
-    The multi-line edit sits in a vertical splitter with an empty buffer
-    pane below it, so the handle at the field's bottom edge resizes the
-    field gradually in both directions and no pane can collapse. An
-    adjusted height is persisted under ``settings_key`` and restored —
-    deferred via a zero timer after the field is shown, because ``setSizes``
-    only scales proportionally before the splitter has its real geometry.
+    In the default (buffer) mode the multi-line edit sits in a vertical
+    splitter with an empty buffer pane below it, so the handle at the
+    field's bottom edge resizes the field gradually in both directions and
+    no pane can collapse. An adjusted height is persisted under
+    ``settings_key`` and restored — deferred via a zero timer after the
+    field is shown, because ``setSizes`` only scales proportionally before
+    the splitter has its real geometry.
+
+    In push mode (``push_down=True``) there is no buffer pane: a
+    ``DescriptionDragHandle`` at the field's bottom edge sets the field's
+    own fixed height (clamped to ``MIN_DESCRIPTION_FIELD_HEIGHT``), so
+    enlarging the field pushes the content below it down — typically inside
+    a scroll area. The persisted height applies immediately at construction,
+    because ``setFixedHeight`` needs no settled geometry.
     """
 
     def __init__(
@@ -256,10 +310,13 @@ class DescriptionField(QWidget):
         settings_key: str,
         default_height: int,
         parent: QWidget | None = None,
+        *,
+        push_down: bool = False,
     ) -> None:
         super().__init__(parent)
         self.settings = settings
         self.settings_key = settings_key
+        self.push_down = push_down
         self._pending_height = self._saved_height() or default_height
 
         self.label = QLabel()
@@ -272,21 +329,30 @@ class DescriptionField(QWidget):
         pane_layout.addWidget(self.label)
         pane_layout.addWidget(self.edit)
 
-        self.splitter = QSplitter(Qt.Orientation.Vertical)
-        self.splitter.addWidget(pane)
-        self.splitter.addWidget(QWidget())  # buffer absorbing leftover space
-        self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
-        self.splitter.splitterMoved.connect(self._on_splitter_moved)
-        self._height_timer = QTimer(self)
-        self._height_timer.setSingleShot(True)
-        self._height_timer.timeout.connect(self._apply_pending_height)
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.splitter)
+        if push_down:
+            self.splitter = None  # no buffer: the field itself takes the height
+            self.handle = DescriptionDragHandle(self)
+            self.handle.resized.connect(self._on_handle_resized)
+            layout.addWidget(pane, 1)
+            layout.addWidget(self.handle)
+            self.setFixedHeight(max(MIN_DESCRIPTION_FIELD_HEIGHT, self._pending_height))
+            self._pending_height = None
+        else:
+            self.handle = None
+            self.splitter = QSplitter(Qt.Orientation.Vertical)
+            self.splitter.addWidget(pane)
+            self.splitter.addWidget(QWidget())  # buffer absorbing leftover space
+            self.splitter.setStretchFactor(0, 0)
+            self.splitter.setStretchFactor(1, 1)
+            self.splitter.setChildrenCollapsible(False)
+            self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+            self.splitter.splitterMoved.connect(self._on_splitter_moved)
+            self._height_timer = QTimer(self)
+            self._height_timer.setSingleShot(True)
+            self._height_timer.timeout.connect(self._apply_pending_height)
+            layout.addWidget(self.splitter)
 
     def _saved_height(self) -> int | None:
         """The persisted field height, or None when absent or invalid."""
@@ -304,6 +370,12 @@ class DescriptionField(QWidget):
         height = self.splitter.widget(0).height()
         if height > 0:
             self.settings.setValue(self.settings_key, height)
+
+    def _on_handle_resized(self, height: int) -> None:
+        """Apply and persist the dragged field height (push mode only)."""
+        height = max(MIN_DESCRIPTION_FIELD_HEIGHT, height)
+        self.setFixedHeight(height)
+        self.settings.setValue(self.settings_key, height)
 
     def showEvent(self, event) -> None:
         """Defer the saved-height restore until the layout has settled."""

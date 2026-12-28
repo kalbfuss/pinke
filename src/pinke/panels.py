@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QToolButton,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -136,13 +137,18 @@ class ProjectEditorPanel(EditorPanelBase):
     storage. A folder picker below the name field chooses the containing
     folder (top level when none is picked), complementing drag'n'drop; the
     screen reads ``selected_folder_id()`` on Save. The short description is a
-    ``DescriptionField`` whose height
+    push-mode ``DescriptionField`` whose height
     the user drags at the field's bottom edge; an adjusted height is
-    persisted in QSettings and restored on the next start. Above the
+    persisted in QSettings and restored on the next start, and enlarging
+    the field pushes the content below it down. All content lives in a
+    vertical scroll area, so a short view shows a vertical scrollbar
+    instead of clipping elements. Above the
     Save/Delete buttons a "Subprojects" section lists the project's
-    subprojects (position + name only), with Add/Delete buttons and
-    drag'n'drop reordering; the reordered list is kept as a pending change
-    and stored when the owning screen saves the panel. All texts go through
+    subprojects (position + name only), flush under the short description,
+    followed by a "Project phases" section with a normal gap between the
+    two sections; both offer Add/Edit/Delete buttons and drag'n'drop
+    reordering, kept as pending changes and
+    stored when the owning screen saves the panel. All texts go through
     ``tr()`` and follow the active language.
     """
 
@@ -197,12 +203,15 @@ class ProjectEditorPanel(EditorPanelBase):
         form.addRow(self.location_label, self.location_input)
 
         self.description = DescriptionField(
-            settings, DESCRIPTION_HEIGHT_SETTING_KEY, DEFAULT_DESCRIPTION_HEIGHT, self
+            settings,
+            DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_DESCRIPTION_HEIGHT,
+            self,
+            push_down=True,
         )
         # aliases kept for call sites and tests
         self.description_label = self.description.label
         self.description_edit = self.description.edit
-        self.splitter = self.description.splitter
 
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
@@ -212,8 +221,8 @@ class ProjectEditorPanel(EditorPanelBase):
         subprojects_header = self.subprojects_tree.header()
         subprojects_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         subprojects_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        # fixed-height, scrollable list; capped so the description field
-        # above keeps stretch 1 and its drag buffer
+        # fixed-height, scrollable list; the cap keeps the section compact, so
+        # overflow of the whole panel content is handled by the scroll area
         self.subprojects_tree.setMinimumHeight(60)
         self.subprojects_tree.setMaximumHeight(90)
         self.subprojects_tree.reordered.connect(self._on_subprojects_reordered)
@@ -246,20 +255,36 @@ class ProjectEditorPanel(EditorPanelBase):
         phase_buttons.addWidget(self.delete_phase_button)
         phase_buttons.addStretch(1)
 
-        layout = QVBoxLayout(self)
+        # All panel content lives in a scroll area: when the view's height is
+        # not sufficient for every element, a vertical scrollbar appears
+        # instead of clipping; horizontally the content always fits.
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.scroll_area.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # tab order stays on the fields
+        self.content = QWidget()
+        layout = QVBoxLayout(self.content)
+        self.content_layout = layout  # the panel's content layout (used by tests)
         gap = layout.spacing()  # style default, re-added explicitly below
         layout.setSpacing(0)  # no implicit gaps; spacers mark the wanted ones
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addSpacing(gap)
         layout.addWidget(form_widget)
         layout.addSpacing(gap)
-        layout.addWidget(self.description, 1)
+        # the description field has a fixed, user-dragged height: growing it
+        # pushes the sections below down instead of shrinking a buffer
+        layout.addWidget(self.description)
         # the subprojects section sits flush under the short description:
         # no spacing between the field, its label, the tree, and its buttons
         layout.addWidget(self.subprojects_label)
         layout.addWidget(self.subprojects_tree)
         layout.addLayout(subproject_buttons)
-        # the phases section sits flush under the subprojects section
+        # normal gap between the subprojects and phases sections
+        layout.addSpacing(gap)
         layout.addWidget(self.phases_label)
         layout.addWidget(self.phases_tree)
         layout.addLayout(phase_buttons)
@@ -267,6 +292,11 @@ class ProjectEditorPanel(EditorPanelBase):
         layout.addWidget(self.error_label)
         layout.addSpacing(gap)
         self.add_action_buttons(layout)
+        layout.addStretch(1)  # spare space stays at the bottom
+        self.scroll_area.setWidget(self.content)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(self.scroll_area)
 
         self._load_templates()
         self._load_currencies()

@@ -15,6 +15,7 @@ from pinke.cbs import INDENT
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
 from pinke.ui_columns import COLUMNS_BUTTON_STRIP
+from pinke.ui_helpers import MIN_DESCRIPTION_FIELD_HEIGHT
 from pinke.ui_trees import kind_icon
 from ui_helpers import (
     OVERVIEW_HEADERS,
@@ -300,54 +301,54 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     for _ in range(3):
         qapp.processEvents()
     panel = win.overview.panel
-    total = panel.splitter.height() - panel.splitter.handleWidth()
-    panel.splitter.setSizes([260, total - 260])  # same effect as a user drag
-    panel.splitter.splitterMoved.emit(0, 1)
+    before = panel.description.height()
+    drag_handle(qapp, panel.description.handle, 60)  # same effect as a user drag
     saved = int(str(settings.value("projectPanel/descriptionHeight")))
-    assert abs(saved - panel.splitter.widget(0).height()) <= 2
+    assert saved > before + 30
+    assert panel.description.height() == saved
     win2 = restart_window(win, qtbot)
-    select_tree_row(win2.overview.tree, 0)  # opening the panel triggers the restore
+    select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    pane = win2.overview.panel.splitter.widget(0)
-    assert abs(pane.height() - saved) <= 4
+    # the push-mode field applies the saved height at construction already
+    assert abs(win2.overview.panel.description.height() - saved) <= 4
 
 
 def test_description_height_draggable_with_mouse(window, qapp):
-    """Dragging the handle at the field's bottom edge resizes it both ways.
+    """Dragging the strip at the field's bottom edge resizes the field itself.
 
-    Regression test: previously the form pane sat inside the splitter at its
-    minimum height, so the handle could not move gradually and dragging past
-    the minimum collapsed the whole form. Now the form is fixed above the
-    splitter and an empty buffer pane sits below the field.
+    The project panel's description field has no buffer pane: the field takes
+    the dragged height, so growing it pushes the sections below down.
     """
     make_project(window)
     select_tree_row(window.overview.tree, 0)
-    window.resize(1400, 1400)  # room for the buffer pane in both directions (phases section above)
+    window.resize(1400, 1400)
     window.show()
     for _ in range(3):
         qapp.processEvents()
     panel = window.overview.panel
-    splitter = panel.splitter
-    field = splitter.widget(0)
-    handle = splitter.handle(1)
+    field = panel.description
+    handle = field.handle
 
     before = field.height()
-    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
+    label_before = panel.subprojects_label.y()
+    drag_handle(qapp, handle, 60)  # down: the field grows, the sections move down
     grown = field.height()
     assert grown > before + 30
+    assert panel.subprojects_label.y() > label_before + 30  # pushed down
     assert panel.name_input.isVisible()  # the form is untouched by the drag
 
     drag_handle(qapp, handle, -60)  # up: the field shrinks again
     assert abs(field.height() - before) <= 20
 
-    drag_handle(qapp, handle, -2000)  # extreme up: stop at the minimum
-    assert 0 < field.height() < before
+    drag_handle(qapp, handle, -2000)  # extreme up: stop at the minimum height
+    assert field.height() == MIN_DESCRIPTION_FIELD_HEIGHT
     assert panel.name_input.isVisible()  # nothing collapses to 0
 
-    drag_handle(qapp, handle, 2000)  # extreme down: the buffer gives way
+    drag_handle(qapp, handle, 2000)  # extreme down: the field grows without a cap
     assert field.height() > before
+    assert panel.subprojects_label.y() > label_before
     assert panel.name_input.isVisible()
 
 
@@ -363,7 +364,9 @@ def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
     assert button.text() == "×"
     assert button.minimumWidth() >= 24 and button.minimumHeight() >= 24  # WCAG 2.5.8
     geometry = button.geometry()
-    assert geometry.right() >= panel.width() - 20
+    # top-right of the scrollable content (narrower than the panel while
+    # the vertical scrollbar is shown)
+    assert geometry.right() >= panel.content.width() - 20
     assert geometry.top() <= 20
 
 
@@ -1803,26 +1806,69 @@ def test_overview_subprojects_tree_column_modes(window):
     assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
 
 
-def test_overview_subprojects_section_flush_under_short_description(window):
-    """No gap between the Short description field and the subprojects section."""
+def test_overview_subprojects_section_flush_under_short_description(window, qapp):
+    """No buffer or gap between the Short description field and the sections."""
     make_project(window)
     select_tree_row(window.overview.tree, 0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
     panel = window.overview.panel
-    layout = panel.layout()
+    layout = panel.content_layout
     assert layout.spacing() == 0  # no implicit gaps; spacers mark the wanted ones
     desc = layout.indexOf(panel.description)
     assert layout.indexOf(panel.subprojects_label) == desc + 1  # flush below
     assert layout.indexOf(panel.subprojects_tree) == desc + 2  # flush below the label
     buttons_item = layout.itemAt(desc + 3)  # Add/Edit/Delete row follows the tree directly
     assert buttons_item is not None and buttons_item.layout() is not None
-    # the phases section follows the subprojects button row flush as well
-    assert layout.indexOf(panel.phases_label) == desc + 4
-    assert layout.indexOf(panel.phases_tree) == desc + 5
-    phase_buttons = layout.itemAt(desc + 6)
-    assert phase_buttons is not None and phase_buttons.layout() is not None
-    # gaps are kept elsewhere: a spacer item sits between the form and the description
-    spacer = layout.itemAt(desc - 1)
+    # the description field itself carries no buffer pane: its height is fixed
+    assert panel.description.splitter is None
+    assert panel.description.height() == panel.description.maximumHeight()
+    # geometrically flush: the label starts right at the field's bottom edge
+    field_bottom = panel.description.y() + panel.description.height()
+    assert abs(panel.subprojects_label.y() - field_bottom) <= 1
+    # a normal spacer separates the subprojects section from the phases section
+    spacer = layout.itemAt(desc + 4)
     assert spacer is not None and spacer.widget() is None and spacer.layout() is None
+    assert layout.indexOf(panel.phases_label) == desc + 5
+    assert layout.indexOf(panel.phases_tree) == desc + 6
+    phase_buttons = layout.itemAt(desc + 7)
+    assert phase_buttons is not None and phase_buttons.layout() is not None
+    buttons_bottom = panel.add_subproject_button.y() + panel.add_subproject_button.height()
+    assert panel.phases_label.y() > buttons_bottom  # visible gap between the sections
+    # gaps are kept elsewhere: a spacer item sits between the form and the description
+    form_spacer = layout.itemAt(desc - 1)
+    assert form_spacer is not None and form_spacer.widget() is None and form_spacer.layout() is None
+
+
+def test_project_panel_scrolls_vertically_when_window_is_short(window, qapp):
+    """A short window gives the project detail view a vertical scrollbar.
+
+    All elements stay reachable by scrolling; the horizontal scrollbar stays
+    off, and a tall window shows no vertical scrollbar at all.
+    """
+    make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    window.resize(1400, 1400)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    vbar = panel.scroll_area.verticalScrollBar()
+    assert vbar.maximum() == 0  # everything fits: no scrollbar
+    assert (
+        panel.scroll_area.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+
+    window.resize(1000, 420)  # too short for form + description + both sections
+    for _ in range(3):
+        qapp.processEvents()
+    assert vbar.maximum() > 0  # content taller than the viewport: scrollable
+    vbar.setValue(vbar.maximum())
+    qapp.processEvents()
+    save_pos = panel.save_button.mapTo(panel.scroll_area.viewport(), QPoint(0, 0))
+    assert 0 <= save_pos.y() <= panel.scroll_area.viewport().height()  # reachable
 
 
 def test_subproject_dialog_is_large_enough(window):
