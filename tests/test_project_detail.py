@@ -768,10 +768,11 @@ def test_items_tree_column_grows_with_long_content(window, qapp):
     assert after > before
 
 
-def test_items_tree_drag_snaps_back_and_persists_no_widths(window, qapp):
+def test_items_tree_drag_resizes_clamps_and_persists(window, qapp):
     """Dragging a column boundary of the items tree (any column, including
-    the last) snaps the column back to its content width and persists no
-    widths under columns/project-items."""
+    the last) applies the dragged width — it does not snap back — clamps at
+    the content minimum (never narrower than the content), and persists the
+    registry columns under columns/project-items."""
     project = make_project(window)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail = open_project_tab(window, project)
@@ -781,21 +782,22 @@ def test_items_tree_drag_snaps_back_and_persists_no_widths(window, qapp):
     widths = detail.column_widths
     visible = _visible_columns(header)
     for column in (visible[1], visible[-1]):  # a middle and the last column
-        target = widths._minimum(column)
-        header.resizeSection(column, target + 200)  # simulate a user drag
+        minimum = widths._minimum(column)
+        header.resizeSection(column, minimum + 200)  # simulate a user drag
         _settle(qapp)
-        assert header.sectionSize(column) == target
-    assert window.settings.value("columns/project-items") is None
+        assert header.sectionSize(column) == minimum + 200  # applied, no snap-back
+        header.resizeSection(column, 1)  # drag far below the content minimum
+        _settle(qapp)
+        assert header.sectionSize(column) == minimum  # clamped at the minimum
+        header.resizeSection(column, minimum + 200)
+        _settle(qapp)
+    saved = str(window.settings.value("columns/project-items"))
+    assert "description:" in saved  # registry columns persisted by key
 
 
-def test_items_tree_ignores_persisted_column_widths(tmp_path, qtbot, qapp):
-    """Saved widths under columns/project-items are ignored: the items tree
-    is content-fitted, not restored to the persisted widths."""
+def test_items_tree_dragged_width_survives_restart(tmp_path, qtbot, qapp):
+    """A column width dragged in the items tree is restored after a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    settings.setValue(
-        "columns/project-items",
-        "code:400,description:500,qty:60,price:80,total:120,currency:70",
-    )
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     project = make_project(win)
@@ -804,12 +806,44 @@ def test_items_tree_ignores_persisted_column_widths(tmp_path, qtbot, qapp):
     win.show()
     _settle(qapp)
     header = items_header(detail)
+    description = 1
+    header.resizeSection(description, 333)  # user drag
+    _settle(qapp)
+    assert header.sectionSize(description) == 333
+    win2 = restart_window(win, qtbot)
+    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    assert items_header(detail2).sectionSize(description) == 333
+
+
+def test_items_tree_restores_persisted_widths_but_never_below_content(
+    tmp_path, qtbot, qapp
+):
+    """Saved widths under columns/project-items are restored on start, but a
+    column is never narrower than its content: a saved width below the content
+    minimum is raised to the minimum."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(
+        "columns/project-items",
+        "code:400,description:20,qty:60,price:80,total:120,currency:70",
+    )
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    win.storage.add_line_item(
+        project.id, "a very long line item description text", 2, 50.0, "011"
+    )
+    detail = open_project_tab(win, project)
+    win.show()
+    _settle(qapp)
+    header = items_header(detail)
     widths = detail.column_widths
-    for column in _visible_columns(header):
-        assert header.sectionSize(column) == widths._minimum(column)
-    # not the persisted widths (code:400, description:500)
-    assert header.sectionSize(0) != 400
-    assert header.sectionSize(1) != 500
+    assert header.sectionSize(0) == 400  # saved width restored
+    # description: saved 20 px is below the content minimum -> raised to it
+    assert header.sectionSize(1) == widths._minimum(1)
+    assert header.sectionSize(1) > 20
 
 
 def test_columned_views_have_no_cell_padding_stylesheet(window):

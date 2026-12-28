@@ -427,10 +427,17 @@ class ProjectDetailScreen(QWidget):
         header_item.setText(col, tr("Grand total"))
         header_item.setFont(col, self._grand_total_font)
         col += 1
-        self.items_tree.setColumnCount(col)
-        for c in range(base, col):
-            header_item.setTextAlignment(c, right)
-            header.resizeSection(c, 110)
+        # programmatic section setup: not user drags, so the width machinery
+        # must not record the initial 110 px as dragged widths
+        widths = self.column_config.column_widths
+        widths.begin_update()
+        try:
+            self.items_tree.setColumnCount(col)
+            for c in range(base, col):
+                header_item.setTextAlignment(c, right)
+                header.resizeSection(c, 110)
+        finally:
+            widths.end_update()
         self.group_band.set_groups(
             band_groups,
             collapsed={

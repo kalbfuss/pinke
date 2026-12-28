@@ -125,11 +125,16 @@ class ColumnWidths(QObject):
     the registry (dynamic columns without a key, e.g. group columns) take
     part in the layout but are never persisted by key.
 
-    With ``stretch_last=False`` the table never stretches: saved widths are
-    ignored, the header is interactive from the start, and every visible
-    column (including the last one and dynamic group columns) is sized
-    exactly to its content minimum, leaving unused space empty at the right.
-    User drags snap back to the content width and persist nothing.
+    With ``stretch_last=False`` the table never stretches to fill the width:
+    the header is interactive from the start and every visible column
+    (including the last one and dynamic group columns) defaults to its
+    content minimum, leaving unused space empty at the right. Saved widths
+    are applied as saved. Unlike stretch mode, user drags are honored: the
+    dragged width applies immediately, is clamped at the content minimum, and
+    is persisted (registry columns by key; dynamic columns without a key
+    keep their dragged width for the session via an override map), and the
+    automatic layout sizes each column to max(content minimum, persisted
+    width, override) — never narrower than its content.
     """
 
     CELL_PADDING = 24
@@ -167,6 +172,7 @@ class ColumnWidths(QObject):
         self._captured = False
         self._capture_requested = False
         self._minimums: list[int] | None = None
+        self._fit_overrides: dict[int, int] = {}  # session widths of dragged columns
         self._layout_timer = QTimer(self)
         self._layout_timer.setSingleShot(True)
         self._layout_timer.timeout.connect(self._run_scheduled_layout)
@@ -178,7 +184,7 @@ class ColumnWidths(QObject):
         model.modelReset.connect(self._invalidate_minimums)
         model.headerDataChanged.connect(self._invalidate_minimums)
         self._header.installEventFilter(self)
-        saved = self._saved_widths() if self._stretch_last else None
+        saved = self._saved_widths()
         if saved is not None:
             self._captured = True
             self._switch_and_apply(saved)
@@ -221,7 +227,8 @@ class ColumnWidths(QObject):
 
         With ``column_keys`` the widths are stored by column identity as
         "key:width" pairs; otherwise positionally, aligned with the visible
-        columns in visual order (the last visible column is not persisted).
+        columns in visual order (in stretch mode the last visible column is
+        not persisted; in content-fit mode all visible columns are).
         """
         raw = self.settings.value(self._settings_key())
         if raw is None:
@@ -236,7 +243,8 @@ class ColumnWidths(QObject):
             widths = [int(part.strip()) for part in text.split(",") if part.strip()]
         except ValueError:
             return None
-        expected = max(0, len(self._visible_columns()) - 1)  # last not persisted
+        # in stretch mode the last visible column is layout-controlled
+        expected = max(0, len(self._visible_columns()) - (1 if self._stretch_last else 0))
         if len(widths) != expected or any(width <= 0 for width in widths):
             return None
         return widths
@@ -351,17 +359,25 @@ class ColumnWidths(QObject):
         horizontal scrollbar appears).
 
         In content-fit mode (``stretch_last=False``) every visible column is
-        set exactly to its content minimum, leaving unused space empty at the
-        right.
+        set to max(content minimum, persisted width, session override),
+        leaving unused space empty at the right; the last column does not
+        absorb space.
         """
         visible = self._visible_columns()
         if not visible:
             return
         if not self._stretch_last:
+            saved = self._saved_widths()
             self._applying = True
             try:
                 for column in visible:
                     target = self._minimum(column)
+                    persisted = self._persisted_width(column, visible, saved)
+                    if persisted is not None:
+                        target = max(target, persisted)
+                    override = self._fit_overrides.get(column)
+                    if override is not None:
+                        target = max(target, override)
                     if self._header.sectionSize(column) != target:
                         self._header.resizeSection(column, target)
             finally:
@@ -410,6 +426,19 @@ class ColumnWidths(QObject):
             return visible
         return [column for column in visible if column < len(self._column_keys)]
 
+    def _persisted_width(
+        self, column: int, visible: list[int], saved: list[int] | dict[str, int] | None
+    ) -> int | None:
+        """The persisted width of a column (keyed or positional), if any."""
+        if saved is None:
+            return None
+        if isinstance(saved, dict):
+            if self._column_keys is not None and column < len(self._column_keys):
+                return saved.get(self._column_keys[column])
+            return None
+        index = visible.index(column)
+        return saved[index] if index < len(saved) else None
+
     def _capture_widths(self) -> list[int] | dict[str, int]:
         """The current visible column widths, clamped at the content minimums."""
         visible = self._visible_columns()
@@ -440,15 +469,15 @@ class ColumnWidths(QObject):
     # -- user drags -------------------------------------------------------
 
     def _on_section_resized(self, column: int, old_size: int, new_size: int) -> None:
-        """Clamp at the content minimum, re-lay out, and persist the widths.
+        """Clamp at the content minimum, persist, and re-lay out.
 
         Only interactive-mode resizes of visible columns are user drags; in
-        stretch mode the last visible column is an output of the layout
-        pass and ignored, in content-fit mode every column is draggable.
-        Hidden columns cannot be dragged, and stretch-mode layout passes
-        (before the capture) are not user input. In content-fit mode the
-        re-layout snaps the dragged column back to its content width and
-        nothing is persisted.
+        stretch mode the last visible column is an output of the layout pass
+        and ignored, in content-fit mode every column (including the last)
+        is draggable. Hidden columns cannot be dragged, and stretch-mode
+        layout passes (before the capture) are not user input. In content-fit
+        mode the dragged width is recorded as a session override so the
+        following layout pass keeps it.
         """
         if self._applying:
             return
@@ -466,26 +495,30 @@ class ColumnWidths(QObject):
                 self._header.resizeSection(column, minimum)
             finally:
                 self._applying = False
+        if not self._stretch_last:
+            self._fit_overrides[column] = self._header.sectionSize(column)
+        self._save()  # before the relayout, so a content-fit drag is not undone
         self._relayout()
-        if self._stretch_last:
-            self._save()
 
     def _save(self) -> None:
-        """Write the visible non-last column widths to the settings.
+        """Write the visible column widths to the settings.
 
-        The last column in visual order is layout-controlled and not
+        In stretch mode the last column in visual order is layout-controlled
+        and not persisted; in content-fit mode all visible columns are
         persisted. With ``column_keys`` the widths are stored by column
         identity as "key:width" pairs.
         """
         visible = self._visible_columns()
+        persisted = visible[:-1] if self._stretch_last else visible
         if self._column_keys is not None:
             pairs = [
                 f"{self._column_keys[column]}:{self._header.sectionSize(column)}"
-                for column in self._keyed_visible_columns(visible)[:-1]
+                for column in persisted
+                if column < len(self._column_keys)
             ]
             self.settings.setValue(self._settings_key(), ",".join(pairs))
             return
-        widths = [self._header.sectionSize(column) for column in visible[:-1]]
+        widths = [self._header.sectionSize(column) for column in persisted]
         self.settings.setValue(self._settings_key(), widths)
 
 
