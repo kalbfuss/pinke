@@ -121,6 +121,7 @@ class ProjectDetailScreen(QWidget):
             default_visible=DEFAULT_ITEM_COLUMNS,
             on_change=self.refresh,
             stretch_last=False,  # all columns content-fitted, no stretch
+            menu_popup=True,  # gear button opens a popup menu under the icon
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths

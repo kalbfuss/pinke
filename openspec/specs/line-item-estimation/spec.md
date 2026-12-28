@@ -117,22 +117,30 @@ user-adjustable persisted width. The panel SHALL support a create mode
 
 ### Requirement: Configure the line-item table columns
 The system SHALL let users choose the visible columns and their order in
-the items table via the Columns dialog opened from a gear button at the
-header's right end, oriented at the project overview's column
-configuration. The CBS code column SHALL always be visible and first. The
-configuration SHALL be persisted in the preferences and restored on the
-next start. The items table SHALL NOT have a Details column and SHALL NOT
-have a static "Total" column (the project-currency total lives in the
-dynamic "Grand total" column). Persisted configurations naming removed
-columns SHALL be tolerated: unknown keys are ignored.
+the items table via a popup menu opened from the gear button at the
+header's right end, directly under the button. The menu SHALL list the
+line-item columns as checkable entries; setting a checkmark shows the
+column, and entries SHALL be reorderable by drag'n'drop with the mouse. The
+CBS code column SHALL always be visible and first and SHALL NOT be
+configurable in the menu. The dynamic phase/subproject cost columns SHALL
+NOT be listed in the menu. The configuration SHALL be persisted in the
+preferences and restored on the next start. The items table SHALL NOT have
+a Details column and SHALL NOT have a static "Total" column (the
+project-currency total lives in the dynamic "Grand total" column).
+Persisted configurations naming removed columns SHALL be tolerated: unknown
+keys are ignored.
 
 #### Scenario: Hiding and reordering columns
-- **WHEN** the user unchecks a column or moves a row in the Columns dialog and accepts
+- **WHEN** the user unchecks a column or reorders an entry by drag'n'drop in the columns menu
 - **THEN** the items table shows the chosen columns in the chosen order and the configuration is stored
 
 #### Scenario: CBS code stays first
 - **WHEN** the stored configuration does not contain the CBS code column or places it elsewhere
 - **THEN** the CBS code column is still shown as the first column
+
+#### Scenario: Group columns are not configurable in the menu
+- **WHEN** the columns menu of the line-item table is opened
+- **THEN** it lists only the line-item columns: the CBS code entry is checked and not changeable, and the phase/subproject cost columns are not listed
 
 #### Scenario: Stored configuration names the removed Details column
 - **WHEN** a persisted column configuration still contains the `details` key from before its removal

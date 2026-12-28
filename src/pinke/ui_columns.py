@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QHeaderView,
@@ -531,11 +531,12 @@ class ColumnConfig(QObject):
     under ``columns/<key>Visible``, the visual order of all keys under
     ``columns/<key>Order``; the column widths live in a ``ColumnWidths``
     under ``columns/<key>``, persisted by column identity. A gear button
-    at the header's right end opens the ``ColumnsDialog``; dragging header
-    sections reorders the columns, with the locked column (e.g. Name)
-    always kept first. Hiding the sorted column clears the passed
+    at the header's right end opens the ``ColumnsDialog`` — or, with
+    ``menu_popup=True``, a ``ColumnsMenu`` popup directly under the button;
+    dragging header sections reorders the columns, with the locked column
+    (e.g. Name) always kept first. Hiding the sorted column clears the passed
     ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
-    dialog application so the owning screen can rebuild its rows.
+    configuration application so the owning screen can rebuild its rows.
     ``stretch_last`` is passed through to the ``ColumnWidths``: with
     False the table's columns are content-fitted instead of stretching the
     last column to fill the width.
@@ -551,6 +552,7 @@ class ColumnConfig(QObject):
         default_visible: tuple[str, ...] | None = None,
         on_change: Callable[[], None] | None = None,
         stretch_last: bool = True,
+        menu_popup: bool = False,
     ) -> None:
         super().__init__(table)
         self.table = table
@@ -559,6 +561,7 @@ class ColumnConfig(QObject):
         self.columns = columns
         self.sort = sort
         self._on_change = on_change
+        self._menu_popup = menu_popup
         self._default_visible = tuple(
             default_visible or [column_key for column_key, _label, _locked in columns]
         )
@@ -587,9 +590,16 @@ class ColumnConfig(QObject):
         header.sectionMoved.connect(self._on_section_moved)
         self.button = QToolButton(table)
         self.button.setIcon(make_glyph_icon("⚙", 16))
-        self.button.clicked.connect(self.open_dialog)
+        self.button.clicked.connect(self._on_button_clicked)
         table.installEventFilter(self)
         self._place_button()
+
+    def _on_button_clicked(self) -> None:
+        """Open the columns menu (popup under the button) or the dialog."""
+        if self._menu_popup:
+            self.open_menu()
+        else:
+            self.open_dialog()
 
     def _header(self) -> QHeaderView:
         """The header view of the table or tree."""
@@ -740,11 +750,37 @@ class ColumnConfig(QObject):
         )
         if dialog.exec() != QDialog.Accepted:
             return
+        self._apply_configuration(dialog.visible_keys(), dialog.ordered_keys())
+
+    def open_menu(self) -> None:
+        """Open the columns popup menu directly under the gear button.
+
+        The menu lists the registry columns as checkable, drag-reorderable
+        entries and applies each change immediately; it is shown non-blocking
+        via ``popup()`` at the button's bottom edge and closes on an outside
+        click or Escape.
+        """
+        from pinke.dialogs import ColumnsMenu  # local import: dialogs imports this module
+
+        menu = ColumnsMenu(
+            self.columns,
+            self.visible_keys(),
+            self.order_keys(),
+            on_apply=self._apply_configuration,
+            parent=self.button,
+        )
+        self._columns_menu = menu
+        menu.popup(self.button.mapToGlobal(QPoint(0, self.button.height())))
+
+    def _apply_configuration(
+        self, visible_keys: list[str], ordered_keys: list[str]
+    ) -> None:
+        """Persist the visible columns and their order, then apply both."""
         self.settings.setValue(
-            self._visible_setting_key(), ",".join(dialog.visible_keys())
+            self._visible_setting_key(), ",".join(visible_keys)
         )
         self.settings.setValue(
-            self._order_setting_key(), ",".join(dialog.ordered_keys())
+            self._order_setting_key(), ",".join(ordered_keys)
         )
         self._apply_column_configuration()
 

@@ -12,6 +12,8 @@ through ``pinke.i18n.tr()`` and follow the active language.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -31,6 +34,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from pinke.i18n import (
@@ -156,6 +160,113 @@ class ColumnsDialog(QDialog):
         row = self.list.currentRow()
         self.up_button.setEnabled(row > 1)
         self.down_button.setEnabled(0 < row < self.list.count() - 1)
+
+    def visible_keys(self) -> list[str]:
+        """The keys of the checked columns, in list order."""
+        return [
+            self.list.item(row).data(Qt.ItemDataRole.UserRole)
+            for row in range(self.list.count())
+            if self.list.item(row).checkState() == Qt.CheckState.Checked
+        ]
+
+    def ordered_keys(self) -> list[str]:
+        """All column keys in list order."""
+        return [
+            self.list.item(row).data(Qt.ItemDataRole.UserRole)
+            for row in range(self.list.count())
+        ]
+
+
+class ColumnsMenu(QMenu):
+    """Popup menu for choosing the visible columns and their order.
+
+    Shown directly under the columns gear button. Lists the column
+    definitions (``(key, header msgid, locked)`` tuples — the registry, so
+    dynamic group columns never appear) as checkable rows in the current
+    order; rows can be reordered by drag'n'drop with the mouse. The locked
+    column stays checked and first: it is not draggable, re-checked when
+    toggled, and moved back to the first row after a drop above it. Every
+    change (check toggle or reorder) is applied immediately via
+    ``on_apply(visible_keys, ordered_keys)``. All texts go through ``tr()``.
+    """
+
+    def __init__(
+        self,
+        columns: list[tuple[str, str, bool]],
+        visible_keys: list[str],
+        ordered_keys: list[str],
+        on_apply: Callable[[list[str], list[str]], None],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._on_apply = on_apply
+        self._locked_key = next(
+            (key for key, _label, locked in columns if locked), None
+        )
+        self._fixing = False
+        by_key = {key: (label, locked) for key, label, locked in columns}
+
+        self.list = QListWidget()
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
+        for key in ordered_keys:
+            label, locked = by_key[key]
+            item = QListWidgetItem(tr(label))
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            flags = (
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            if not locked:
+                flags |= Qt.ItemFlag.ItemIsDragEnabled  # the locked row never moves
+            item.setFlags(flags)
+            item.setCheckState(
+                Qt.CheckState.Checked
+                if locked or key in visible_keys
+                else Qt.CheckState.Unchecked
+            )
+            self.list.addItem(item)
+        self.list.itemChanged.connect(self._on_item_changed)
+        self.list.model().rowsMoved.connect(self._on_rows_moved)
+
+        action = QWidgetAction(self)
+        action.setDefaultWidget(self.list)
+        self.addAction(action)
+        self.list.setMinimumWidth(220)
+        self.list.setMinimumHeight(min(320, 28 * self.list.count() + 8))
+
+    def _on_item_changed(self, item: QListWidgetItem) -> None:
+        """Keep the locked column checked, then apply the change."""
+        if (
+            item.data(Qt.ItemDataRole.UserRole) == self._locked_key
+            and item.checkState() != Qt.CheckState.Checked
+        ):
+            item.setCheckState(Qt.CheckState.Checked)
+            return
+        self._apply()
+
+    def _on_rows_moved(self, *args: object) -> None:
+        """Keep the locked column in the first row, then apply the reorder."""
+        if self._fixing:
+            return
+        row = next(
+            row
+            for row in range(self.list.count())
+            if self.list.item(row).data(Qt.ItemDataRole.UserRole) == self._locked_key
+        )
+        if row != 0:
+            self._fixing = True
+            try:
+                item = self.list.takeItem(row)
+                self.list.insertItem(0, item)
+            finally:
+                self._fixing = False
+        self._apply()
+
+    def _apply(self) -> None:
+        """Report the current visible and ordered keys to the callback."""
+        self._on_apply(self.visible_keys(), self.ordered_keys())
 
     def visible_keys(self) -> list[str]:
         """The keys of the checked columns, in list order."""

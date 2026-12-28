@@ -1,6 +1,6 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
-from PySide6.QtCore import QLocale, QSettings, Qt
+from PySide6.QtCore import QLocale, QModelIndex, QSettings, Qt
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QTreeWidget,
 )
 from pinke.app import MainWindow
-from pinke.dialogs import ColumnsDialog
 from pinke.ui_columns import ColumnWidths
 from pinke.ui_tables import make_table
 from ui_helpers import (
@@ -23,7 +22,6 @@ from ui_helpers import (
     select_item_row,
     make_project,
     open_project_tab,
-    fake_dialog_exec,
     items_header,
     seeded_db_copy,
     restart_window,
@@ -651,27 +649,41 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     assert project_total_text(detail) == "10 €"
 
 
-def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
-    """Accepting the dialog hides a column, stores it, and survives a restart."""
+def test_items_columns_menu_applies_and_persists(tmp_path, qtbot, qapp):
+    """The gear button opens a popup menu under the icon: unchecking a column
+    hides it and stores the configuration (surviving a restart); the CBS code
+    entry stays checked; the group columns are not listed in the menu."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     project = make_project(win)
     detail = open_project_tab(win, project)
 
-    def fill(dialog):
-        items = {
-            dialog.list.item(row).text(): dialog.list.item(row)
-            for row in range(dialog.list.count())
-        }
-        code_item = items["CBS code"]
-        assert code_item.checkState() == Qt.Checked
-        code_item.setCheckState(Qt.Unchecked)
-        assert code_item.checkState() == Qt.Checked  # the locked column stays checked
-        items["Currency"].setCheckState(Qt.Unchecked)
-
-    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
     detail.column_config.button.click()
+    qapp.processEvents()
+    menu = detail.column_config._columns_menu
+    assert menu is not None and menu.isVisible()
+    labels = [menu.list.item(row).text() for row in range(menu.list.count())]
+    assert labels == [
+        "CBS code",
+        "Description",
+        "Qty",
+        "Unit price",
+        "Local total",
+        "Currency",
+    ]
+    assert "Grand total" not in labels  # group columns not configurable here
+
+    items = {
+        menu.list.item(row).text(): menu.list.item(row)
+        for row in range(menu.list.count())
+    }
+    code_item = items["CBS code"]
+    assert code_item.checkState() == Qt.Checked
+    code_item.setCheckState(Qt.Unchecked)
+    assert code_item.checkState() == Qt.Checked  # the locked column stays checked
+    items["Currency"].setCheckState(Qt.Unchecked)
+    qapp.processEvents()
 
     header = items_header(detail)
     assert header.isSectionHidden(5)  # Currency hidden
@@ -684,6 +696,32 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
     header2 = items_header(detail2)
     assert header2.isSectionHidden(5)
     assert not header2.isSectionHidden(1)
+
+
+def test_items_columns_menu_drag_reorder_keeps_code_first(window, qapp):
+    """Reordering entries in the columns menu (drag'n'drop) changes the
+    column order and persists it; a drop above the locked row puts the CBS
+    code back first."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.column_config.button.click()
+    qapp.processEvents()
+    menu = detail.column_config._columns_menu
+    model = menu.list.model()
+    # simulate a drag: move "Currency" (row 5) up to row 1
+    model.moveRow(QModelIndex(), 5, QModelIndex(), 1)
+    qapp.processEvents()
+    keys = menu.ordered_keys()
+    assert keys[0] == "code" and keys[1] == "currency"
+    assert window.settings.value("columns/project-itemsOrder") == ",".join(keys)
+    header = items_header(detail)
+    assert header.visualIndex(0) == 0  # CBS code still first
+    assert header.visualIndex(5) == 1  # Currency second
+    # a drop onto the first row puts the locked column back first
+    model.moveRow(QModelIndex(), 1, QModelIndex(), 0)
+    qapp.processEvents()
+    assert menu.ordered_keys()[0] == "code"
+    assert items_header(detail).visualIndex(0) == 0
 
 
 @pytest.mark.slow
