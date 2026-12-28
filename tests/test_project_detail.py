@@ -51,6 +51,7 @@ def test_detail_has_no_input_row(window):
 def test_detail_add_item_via_panel(window):
     """Add item opens the panel in create mode; Save adds the line item."""
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
     assert detail.total_label.text() == "Total: 0.00 CHF"
@@ -59,7 +60,7 @@ def test_detail_add_item_via_panel(window):
     panel = detail.panel
     assert not panel.isHidden() and panel.creating
     panel.description_input.setText("a")
-    set_alloc_qty(panel, "2")
+    fill_complete_row(panel, phase, sub, "2")
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
@@ -70,7 +71,7 @@ def test_detail_add_item_via_panel(window):
 
     trigger_action(window, "Add item")
     panel.description_input.setText("b")
-    set_alloc_qty(panel, "3")
+    fill_complete_row(panel, phase, sub, "3")
     panel.price_input.setText("10.5")
     panel._select_code("011")
     panel.save_button.click()
@@ -121,12 +122,13 @@ def test_detail_panel_new_item_starts_with_one_empty_alloc_row(window):
 def test_detail_panel_notes_roundtrip(window):
     """Notes entered in the panel are stored and shown again in edit mode."""
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
     assert panel.notes_edit.toPlainText() == ""  # empty for a new item
     panel.description_input.setText("a")
-    set_alloc_qty(panel, "1")
+    fill_complete_row(panel, phase, sub, "1")
     panel.price_input.setText("50")
     panel.notes_edit.setPlainText("call the supplier")
     panel._select_code("011")
@@ -291,6 +293,7 @@ def test_table_column_alignment(window):
 def test_detail_selecting_row_opens_edit_panel(window):
     """Selecting a line-item row opens the panel prefilled with its values."""
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail.refresh()
@@ -304,6 +307,8 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert panel.selected_code() == "011"
 
     panel.description_input.setText("edited")
+    _set_alloc_choice(panel, 0, panel.PHASE_COL, phase.name, phase.id)
+    _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, sub.name, sub.id)
     set_alloc_qty(panel, "1")
     panel.price_input.setText("99")
     panel.save_button.click()
@@ -354,9 +359,10 @@ def test_detail_panel_allows_empty_description(window):
     project = make_project(window)
     detail = open_project_tab(window, project)
 
+    phase, sub = make_phase_sub(window, project)
     detail.add_item()
     panel = detail.panel
-    set_alloc_qty(panel, "2")
+    fill_complete_row(panel, phase, sub, "2")
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
@@ -370,6 +376,7 @@ def test_detail_tree_numbers_duplicate_codes(window, monkeypatch):
     """Items sharing a code are numbered; selection/edit/delete follow rows."""
     _confirm_deletion(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "ten", 10, 1.0, "011")
     window.storage.add_line_item(project.id, "two", 2, 1.0, "011")
@@ -388,6 +395,8 @@ def test_detail_tree_numbers_duplicate_codes(window, monkeypatch):
     panel = detail.panel
     assert panel.description_input.text() == "ten"
     panel.description_input.setText("TEN")
+    _set_alloc_choice(panel, 0, panel.PHASE_COL, phase.name, phase.id)
+    _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, sub.name, sub.id)
     panel.save_button.click()
     descriptions = {
         i.description for i in window.storage.line_items_for_project(project.id)
@@ -552,6 +561,7 @@ def test_detail_panel_legacy_code_must_be_reassigned(window):
     from pinke.storage import LineItemRow
 
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     item = window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     row = window.storage._session.get(LineItemRow, item.id)
@@ -562,6 +572,9 @@ def test_detail_panel_legacy_code_must_be_reassigned(window):
     select_item_row(detail, 0)
     panel = detail.panel
     assert panel.selected_code() == "01"  # the legacy code stays selected
+    # assign phase+subproject so the row counts; the legacy code is still rejected
+    _set_alloc_choice(panel, 0, panel.PHASE_COL, phase.name, phase.id)
+    _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, sub.name, sub.id)
     panel.save_button.click()  # unchanged: rejected by the leaf rule
     assert "lowest-level" in panel.error_label.text()
     assert window.storage.line_items_for_project(project.id)[0].cbs_code == "01"
@@ -604,13 +617,14 @@ def test_detail_panel_code_field_shows_existing_items_code(window):
 def test_detail_panel_code_field_empty_for_new_items(window):
     """A new line item starts with an empty CBS code field; saving without a code fails."""
     project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
     assert panel.selected_code() == ""
     assert panel.code_combo.lineEdit().text() == ""
     panel.description_input.setText("a")
-    set_alloc_qty(panel, "2")
+    fill_complete_row(panel, phase, sub, "2")
     panel.price_input.setText("50")
     panel.save_button.click()  # no code picked
     assert window.storage.line_items_for_project(project.id) == []
@@ -930,6 +944,22 @@ def _set_alloc_choice(panel, row, col, text, value):
     QApplication.processEvents()  # run the deferred empty-row append
 
 
+def make_phase_sub(window, project):
+    """Create one phase and one subproject on the project and return them."""
+    return (
+        window.storage.create_phase(project.id, "Planung"),
+        window.storage.create_subproject(project.id, "Building"),
+    )
+
+
+def fill_complete_row(panel, phase, sub, qty="1", row=0):
+    """Set phase, subproject and quantity of an allocation row (a complete row:
+    both phase and subproject assigned, so the row survives Save)."""
+    _set_alloc_choice(panel, row, panel.PHASE_COL, phase.name, phase.id)
+    _set_alloc_choice(panel, row, panel.SUBPROJECT_COL, sub.name, sub.id)
+    set_alloc_qty(panel, qty, row=row)
+
+
 def test_alloc_table_appends_row_computes_and_fits_height(window):
     """Filling the last allocation row appends an empty one; totals are computed,
     read-only, color-distinguished, and the table height follows the row count."""
@@ -981,6 +1011,7 @@ def test_save_stores_allocations_and_sums_the_quantity(window):
     project = make_project(window)
     phase = window.storage.create_phase(project.id, "Planning")
     sub = window.storage.create_subproject(project.id, "Part A")
+    sub_b = window.storage.create_subproject(project.id, "Part B")
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
@@ -990,7 +1021,9 @@ def test_save_stores_allocations_and_sums_the_quantity(window):
     _set_alloc_choice(panel, 0, panel.PHASE_COL, "Planning", phase.id)
     _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, "Part A", sub.id)
     set_alloc_qty(panel, "2")  # row 0 filled -> row 1 appended
-    set_alloc_qty(panel, "3", row=1)  # row 1: unassigned, qty 3
+    _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planning", phase.id)
+    _set_alloc_choice(panel, 1, panel.SUBPROJECT_COL, "Part B", sub_b.id)
+    set_alloc_qty(panel, "3", row=1)  # row 1: another combination, qty 3
     panel.save_button.click()
     assert panel.error_label.text() == ""
     items = window.storage.line_items_for_project(project.id)
@@ -1000,7 +1033,7 @@ def test_save_stores_allocations_and_sums_the_quantity(window):
     allocs = window.storage.allocations_for_item(items[0].id)
     assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
         (phase.id, sub.id, 2.0),
-        (None, None, 3.0),
+        (phase.id, sub_b.id, 3.0),
     ]
     # edit mode shows the stored rows plus one empty row for adding more
     assert panel.alloc_table.rowCount() == 3
@@ -1019,9 +1052,12 @@ def test_save_with_duplicate_phase_subproject_combination_fails(window):
     panel.description_input.setText("a")
     panel.price_input.setText("10")
     panel._select_code("011")
+    sub = window.storage.create_subproject(project.id, "Part A")
     _set_alloc_choice(panel, 0, panel.PHASE_COL, "Planning", phase.id)
+    _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, "Part A", sub.id)
     set_alloc_qty(panel, "1")  # row 1 appended
     _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planning", phase.id)
+    _set_alloc_choice(panel, 1, panel.SUBPROJECT_COL, "Part A", sub.id)
     set_alloc_qty(panel, "2", row=1)
     panel.save_button.click()
     assert "only once" in panel.error_label.text()
@@ -1237,7 +1273,7 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     panel.description_input.setText("b")
     panel.price_input.setText("10")
     panel._select_code("011")
-    set_alloc_qty(panel, "3")
+    fill_complete_row(panel, phase, sub, "3")
     panel.save_button.click()
     for _ in range(3):
         qapp.processEvents()
@@ -1306,9 +1342,10 @@ def test_edit_mode_has_empty_row_for_adding_costs(window, qapp):
     assert panel.alloc_table.rowCount() == 2
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
     assert panel.alloc_table.item(1, panel.QUANTITY_COL).text() == ""
-    # fill the empty row: phase Planung again is a duplicate key only with the
-    # same subproject; use no subproject here
+    # fill the empty row with another combination (phase + second subproject)
+    sub2 = window.storage.create_subproject(project.id, "Process")
     _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planung", phase.id)
+    _set_alloc_choice(panel, 1, panel.SUBPROJECT_COL, "Process", sub2.id)
     set_alloc_qty(panel, "3", row=1)
     qapp.processEvents()
     assert panel.alloc_table.rowCount() == 3  # another empty row was appended
@@ -1318,6 +1355,37 @@ def test_edit_mode_has_empty_row_for_adding_costs(window, qapp):
     allocs = window.storage.allocations_for_item(item.id)
     assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
         (phase.id, sub.id, 2.0),
-        (phase.id, None, 3.0),
+        (phase.id, sub2.id, 3.0),
     ]
     assert window.storage.line_items_for_project(project.id)[0].quantity == 5.0
+
+
+def test_save_drops_rows_without_phase_or_subproject(window, qapp):
+    """Allocation rows without both a phase and a subproject are deleted on
+    Save: they are not stored and disappear from the reloaded panel."""
+    project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    panel.description_input.setText("a")
+    panel.price_input.setText("10")
+    panel._select_code("011")
+    fill_complete_row(panel, phase, sub, "2")  # row 0 complete -> row 1 appended
+    _set_alloc_choice(panel, 1, panel.PHASE_COL, phase.name, phase.id)  # phase only
+    set_alloc_qty(panel, "5", row=1)  # -> row 2 appended
+    _set_alloc_choice(panel, 2, panel.SUBPROJECT_COL, sub.name, sub.id)  # subproject only
+    set_alloc_qty(panel, "7", row=2)
+    panel.save_button.click()
+    qapp.processEvents()
+    assert panel.error_label.text() == ""
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].quantity == 2.0  # only the complete row counts
+    allocs = window.storage.allocations_for_item(items[0].id)
+    assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
+        (phase.id, sub.id, 2.0)
+    ]
+    # the reloaded panel shows only the stored row plus the trailing empty row
+    assert panel.alloc_table.rowCount() == 2
+    assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"

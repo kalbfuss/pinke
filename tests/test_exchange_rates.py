@@ -235,6 +235,8 @@ def test_line_item_panel_totals_update_when_rates_change(window):
 def test_line_item_panel_has_currency_field_defaulting_to_project(window):
     """The panel's currency picker defaults to the project's currency."""
     project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planung")
+    sub = window.storage.create_subproject(project.id, "Building")
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
@@ -244,6 +246,13 @@ def test_line_item_panel_has_currency_field_defaulting_to_project(window):
     index = panel.currency_combo.findData("EUR")
     panel.currency_combo.setCurrentIndex(index)
     panel.description_input.setText("foreign")
+    # the allocation row needs both phase and subproject to count on save
+    phase_cell = panel.alloc_table.item(0, panel.PHASE_COL)
+    phase_cell.setText(phase.name)
+    phase_cell.setData(Qt.ItemDataRole.UserRole, phase.id)
+    sub_cell = panel.alloc_table.item(0, panel.SUBPROJECT_COL)
+    sub_cell.setText(sub.name)
+    sub_cell.setData(Qt.ItemDataRole.UserRole, sub.id)
     panel.alloc_table.item(0, panel.QUANTITY_COL).setText("1")
     panel.price_input.setText("100")
     panel._select_code("011")

@@ -595,8 +595,9 @@ class ProjectDetailScreen(QWidget):
         """Create or update the line item from the panel's fields.
 
         The numeric texts are parsed here (controller coordination); the
-        panel itself is pure presentation. Validation errors show in the
-        panel's error label and keep it open.
+        panel itself is pure presentation. Allocation rows without both a
+        phase and a subproject are dropped (deleted) on save. Validation
+        errors show in the panel's error label and keep it open.
         """
         if self.project is None:
             return
@@ -605,6 +606,9 @@ class ProjectDetailScreen(QWidget):
             price = parse_number(str(values["unit_price"]), "unit price")
             parsed: list[tuple[int | None, int | None, float]] = []
             for phase_id, subproject_id, qty_text in self.panel.allocations():
+                # rows without both a phase and a subproject are dropped on save
+                if phase_id is None or subproject_id is None:
+                    continue
                 if qty_text.strip():
                     parsed.append(
                         (phase_id, subproject_id, parse_number(qty_text, "quantity"))
