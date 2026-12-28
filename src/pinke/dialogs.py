@@ -15,8 +15,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -178,17 +180,25 @@ class ColumnsDialog(QDialog):
 
 
 class ColumnsMenu(QMenu):
-    """Popup menu for choosing the visible columns and their order.
+    """Popup menu for choosing the visible columns.
 
-    Shown directly under the columns gear button. Lists the column
-    definitions (``(key, header msgid, locked)`` tuples — the registry, so
-    dynamic group columns never appear) as checkable rows in the current
-    order; rows can be reordered by drag'n'drop with the mouse. The locked
-    column stays checked and first: it is not draggable, re-checked when
-    toggled, and moved back to the first row after a drop above it. Every
-    change (check toggle or reorder) is applied immediately via
-    ``on_apply(visible_keys, ordered_keys)``. All texts go through ``tr()``.
+    Shown directly under the columns gear button. Lists the configurable
+    column definitions (``(key, header msgid, locked)`` tuples — the
+    registry, so dynamic group columns never appear; keys in ``exclude_keys``
+    are filtered out and never listed) as checkable rows in the current
+    order. There is no drag'n'drop reordering of the entries — the column
+    order is changed by dragging the header sections. The locked column
+    stays checked: it is re-checked when toggled. Every check change is
+    applied immediately via ``on_apply(visible_keys, ordered_keys)``;
+    excluded keys keep their persisted position in the reported order and
+    their persisted visibility. The menu sizes itself automatically to the
+    list's content (widest entry, one row per entry) with a margin around
+    the list, and its background is the same gray as the other dialogs (the
+    application palette's Window color). All texts go through ``tr()``.
     """
+
+    MENU_MARGIN = 6
+    """Margin in px around the entry list inside the menu."""
 
     def __init__(
         self,
@@ -197,30 +207,30 @@ class ColumnsMenu(QMenu):
         ordered_keys: list[str],
         on_apply: Callable[[list[str], list[str]], None],
         parent: QWidget | None = None,
+        exclude_keys: tuple[str, ...] = (),
     ) -> None:
         super().__init__(parent)
         self._on_apply = on_apply
         self._locked_key = next(
             (key for key, _label, locked in columns if locked), None
         )
-        self._fixing = False
+        self._excluded = frozenset(exclude_keys)
+        self._all_ordered = list(ordered_keys)
+        self._all_visible = set(visible_keys)
         by_key = {key: (label, locked) for key, label, locked in columns}
 
         self.list = QListWidget()
-        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.list.setDefaultDropAction(Qt.DropAction.MoveAction)
         for key in ordered_keys:
+            if key in self._excluded:
+                continue
             label, locked = by_key[key]
             item = QListWidgetItem(tr(label))
             item.setData(Qt.ItemDataRole.UserRole, key)
-            flags = (
+            item.setFlags(
                 Qt.ItemFlag.ItemIsEnabled
                 | Qt.ItemFlag.ItemIsSelectable
                 | Qt.ItemFlag.ItemIsUserCheckable
             )
-            if not locked:
-                flags |= Qt.ItemFlag.ItemIsDragEnabled  # the locked row never moves
-            item.setFlags(flags)
             item.setCheckState(
                 Qt.CheckState.Checked
                 if locked or key in visible_keys
@@ -228,13 +238,57 @@ class ColumnsMenu(QMenu):
             )
             self.list.addItem(item)
         self.list.itemChanged.connect(self._on_item_changed)
-        self.list.model().rowsMoved.connect(self._on_rows_moved)
+        self._fit_to_content()
 
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(
+            self.MENU_MARGIN, self.MENU_MARGIN, self.MENU_MARGIN, self.MENU_MARGIN
+        )
+        layout.addWidget(self.list)
         action = QWidgetAction(self)
-        action.setDefaultWidget(self.list)
+        action.setDefaultWidget(container)
         self.addAction(action)
-        self.list.setMinimumWidth(220)
-        self.list.setMinimumHeight(min(320, 28 * self.list.count() + 8))
+        self._apply_dialog_background()
+
+    def _fit_to_content(self) -> None:
+        """Size the list exactly to its content: widest entry, one row per entry.
+
+        The entry width comes from ``sizeHintForIndex`` (label plus check
+        indicator), so translated labels — including longer translations —
+        are fully visible; the height fits every row. Scrollbars are switched
+        off because the size always fits the content, so no scrollbar steals
+        viewport space.
+        """
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        model = self.list.model()
+        metrics = self.list.fontMetrics()
+        width = max(
+            (
+                self.list.sizeHintForIndex(model.index(row, 0)).width()
+                for row in range(self.list.count())
+            ),
+            default=metrics.horizontalAdvance("M"),
+        )
+        height = (
+            sum(
+                self.list.sizeHintForRow(row)
+                for row in range(self.list.count())
+            )
+            if self.list.count()
+            else metrics.height()
+        )
+        frame = 2 * self.list.frameWidth()
+        self.list.setFixedSize(width + frame, height + frame)
+
+    def _apply_dialog_background(self) -> None:
+        """Paint the menu and its list in the dialogs' gray (Window color)."""
+        window_color = QApplication.palette().color(QPalette.ColorRole.Window).name()
+        self.setStyleSheet(
+            f"QMenu {{ background-color: {window_color}; }}"
+            f"QListWidget {{ background-color: {window_color}; }}"
+        )
 
     def _on_item_changed(self, item: QListWidgetItem) -> None:
         """Keep the locked column checked, then apply the change."""
@@ -246,42 +300,30 @@ class ColumnsMenu(QMenu):
             return
         self._apply()
 
-    def _on_rows_moved(self, *args: object) -> None:
-        """Keep the locked column in the first row, then apply the reorder."""
-        if self._fixing:
-            return
-        row = next(
-            row
-            for row in range(self.list.count())
-            if self.list.item(row).data(Qt.ItemDataRole.UserRole) == self._locked_key
-        )
-        if row != 0:
-            self._fixing = True
-            try:
-                item = self.list.takeItem(row)
-                self.list.insertItem(0, item)
-            finally:
-                self._fixing = False
-        self._apply()
-
     def _apply(self) -> None:
         """Report the current visible and ordered keys to the callback."""
         self._on_apply(self.visible_keys(), self.ordered_keys())
 
     def visible_keys(self) -> list[str]:
-        """The keys of the checked columns, in list order."""
-        return [
+        """The keys of the checked columns, in order.
+
+        Excluded keys are not listed in the menu but keep their stored
+        visibility in the reported keys.
+        """
+        checked = {
             self.list.item(row).data(Qt.ItemDataRole.UserRole)
             for row in range(self.list.count())
             if self.list.item(row).checkState() == Qt.CheckState.Checked
+        }
+        return [
+            key
+            for key in self._all_ordered
+            if key in checked or (key in self._excluded and key in self._all_visible)
         ]
 
     def ordered_keys(self) -> list[str]:
-        """All column keys in list order."""
-        return [
-            self.list.item(row).data(Qt.ItemDataRole.UserRole)
-            for row in range(self.list.count())
-        ]
+        """All column keys in the persisted order, excluded keys included."""
+        return list(self._all_ordered)
 
 
 def _position_label(position: str) -> str:

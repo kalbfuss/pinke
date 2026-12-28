@@ -1,6 +1,7 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
-from PySide6.QtCore import QLocale, QModelIndex, QSettings, Qt
+from PySide6.QtCore import QLocale, QSettings, Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -652,7 +653,8 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
 def test_items_columns_menu_applies_and_persists(tmp_path, qtbot, qapp):
     """The gear button opens a popup menu under the icon: unchecking a column
     hides it and stores the configuration (surviving a restart); the CBS code
-    entry stays checked; the group columns are not listed in the menu."""
+    entry stays checked; the "Local total" and the group columns are not listed
+    in the menu, and the stored order still contains every column key."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
@@ -669,10 +671,12 @@ def test_items_columns_menu_applies_and_persists(tmp_path, qtbot, qapp):
         "Description",
         "Qty",
         "Unit price",
-        "Local total",
         "Currency",
     ]
+    assert "Local total" not in labels  # filtered out of the possible columns
     assert "Grand total" not in labels  # group columns not configurable here
+    header = items_header(detail)
+    assert header.isSectionHidden(4)  # the "Local total" column stays hidden
 
     items = {
         menu.list.item(row).text(): menu.list.item(row)
@@ -685,43 +689,83 @@ def test_items_columns_menu_applies_and_persists(tmp_path, qtbot, qapp):
     items["Currency"].setCheckState(Qt.Unchecked)
     qapp.processEvents()
 
-    header = items_header(detail)
     assert header.isSectionHidden(5)  # Currency hidden
     assert not header.isSectionHidden(1)  # Description shown
     assert settings.value("columns/project-itemsVisible") == (
         "code,description"
+    )
+    # the order is stored too, and the filtered "Local total" keeps its place
+    assert settings.value("columns/project-itemsOrder") == (
+        "code,description,qty,price,total,currency"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
     assert header2.isSectionHidden(5)
     assert not header2.isSectionHidden(1)
+    assert header2.isSectionHidden(4)  # "Local total" still hidden after restart
 
 
-def test_items_columns_menu_drag_reorder_keeps_code_first(window, qapp):
-    """Reordering entries in the columns menu (drag'n'drop) changes the
-    column order and persists it; a drop above the locked row puts the CBS
-    code back first."""
+def test_items_columns_menu_has_no_drag_reorder(window, qapp):
+    """The columns menu offers no drag'n'drop reordering: the list is not in
+    a drag mode and no entry is draggable, so the entries keep their order;
+    the column order changes only via the header sections (covered by the
+    order-persistence test) and is stored with all column keys."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     detail.column_config.button.click()
     qapp.processEvents()
     menu = detail.column_config._columns_menu
-    model = menu.list.model()
-    # simulate a drag: move "Currency" (row 5) up to row 1
-    model.moveRow(QModelIndex(), 5, QModelIndex(), 1)
+    assert menu.list.dragDropMode() == QAbstractItemView.DragDropMode.NoDragDrop
+    for row in range(menu.list.count()):
+        assert not menu.list.item(row).flags() & Qt.ItemFlag.ItemIsDragEnabled
+    # the menu reports the full persisted order, including the filtered key
+    assert menu.ordered_keys() == [
+        "code",
+        "description",
+        "qty",
+        "price",
+        "total",
+        "currency",
+    ]
+    # a check toggle stores visibility and order together
+    menu.list.item(0).setCheckState(Qt.Checked)  # locked: no change, no apply
+    item = next(
+        menu.list.item(row)
+        for row in range(menu.list.count())
+        if menu.list.item(row).text() == "Qty"
+    )
+    item.setCheckState(Qt.CheckState.Checked)
     qapp.processEvents()
-    keys = menu.ordered_keys()
-    assert keys[0] == "code" and keys[1] == "currency"
-    assert window.settings.value("columns/project-itemsOrder") == ",".join(keys)
-    header = items_header(detail)
-    assert header.visualIndex(0) == 0  # CBS code still first
-    assert header.visualIndex(5) == 1  # Currency second
-    # a drop onto the first row puts the locked column back first
-    model.moveRow(QModelIndex(), 1, QModelIndex(), 0)
+    assert window.settings.value("columns/project-itemsVisible") == (
+        "code,description,qty,currency"
+    )
+    assert window.settings.value("columns/project-itemsOrder") == (
+        "code,description,qty,price,total,currency"
+    )
+
+
+def test_items_columns_menu_fits_content_with_margin_and_dialog_gray(window, qapp):
+    """The columns menu sizes itself automatically to its content (no fixed
+    220 px minimum, all rows fit without a scrollbar) with a sufficient
+    margin around the list, and its background is the same gray as the other
+    dialogs (the application palette's Window color)."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.column_config.button.click()
     qapp.processEvents()
-    assert menu.ordered_keys()[0] == "code"
-    assert items_header(detail).visualIndex(0) == 0
+    menu = detail.column_config._columns_menu
+    assert menu.isVisible()
+    gray = QApplication.palette().color(QPalette.ColorRole.Window).name()
+    assert f"QMenu {{ background-color: {gray}; }}" in menu.styleSheet()
+    assert f"QListWidget {{ background-color: {gray}; }}" in menu.styleSheet()
+    # content-fitted: the list is as wide as the widest entry, not 220 px
+    assert menu.list.width() < 220
+    assert menu.list.verticalScrollBar().maximum() == 0  # all rows fit
+    # sufficient margin: the menu wraps the list with the menu margin, no more
+    margin = 2 * menu.MENU_MARGIN
+    assert 0 < menu.width() - menu.list.width() <= margin + 4
+    assert 0 < menu.height() - menu.list.height() <= margin + 4
 
 
 @pytest.mark.slow

@@ -68,12 +68,14 @@ header state. The locked CBS-code column is always visible and first (the
 analog of the overview's Name). ``description`` carries the CBS entry's
 title from the project's template on entry rows and the line item's own
 text on item rows. ``currency`` is the line item's currency code; ``total``
-is the line total in the item's own currency ("Local total").
-The converted total in the project's primary currency is NOT a static
+is the line total in the item's own currency ("Local total"). The
+converted total in the project's primary currency is NOT a static
 column anymore — it lives in the dynamic "Grand total" column appended after
 the configured columns (see ``ProjectDetailScreen._apply_group_columns``).
-Persisted configurations naming the removed ``total_default`` key are
-ignored like any unknown key.
+The ``total`` column is not offered in the columns menu (the items tree
+passes it in ``menu_exclude_keys``): "Local total" is filtered out of the
+list of possible columns. Persisted configurations naming the removed
+``total_default`` key are ignored like any unknown key.
 """
 
 DEFAULT_ITEM_COLUMNS = (
@@ -532,14 +534,17 @@ class ColumnConfig(QObject):
     ``columns/<key>Order``; the column widths live in a ``ColumnWidths``
     under ``columns/<key>``, persisted by column identity. A gear button
     at the header's right end opens the ``ColumnsDialog`` — or, with
-    ``menu_popup=True``, a ``ColumnsMenu`` popup directly under the button;
-    dragging header sections reorders the columns, with the locked column
-    (e.g. Name) always kept first. Hiding the sorted column clears the passed
-    ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
-    configuration application so the owning screen can rebuild its rows.
-    ``stretch_last`` is passed through to the ``ColumnWidths``: with
-    False the table's columns are content-fitted instead of stretching the
-    last column to fill the width.
+    ``menu_popup=True``, a ``ColumnsMenu`` popup directly under the button.
+    The menu lists the configurable columns as checkable entries (no
+    drag'n'drop reordering; keys in ``menu_exclude_keys`` are not listed),
+    sizes itself to its content with a margin, and uses the dialogs' gray
+    background. Dragging header sections reorders the columns, with the
+    locked column (e.g. Name) always kept first. Hiding the sorted column
+    clears the passed ``sort`` (a ``TableSort``/``TreeSort``).
+    ``on_change`` runs after a configuration application so the owning
+    screen can rebuild its rows. ``stretch_last`` is passed through to the
+    ``ColumnWidths``: with False the table's columns are content-fitted
+    instead of stretching the last column to fill the width.
     """
 
     def __init__(
@@ -553,6 +558,7 @@ class ColumnConfig(QObject):
         on_change: Callable[[], None] | None = None,
         stretch_last: bool = True,
         menu_popup: bool = False,
+        menu_exclude_keys: tuple[str, ...] = (),
     ) -> None:
         super().__init__(table)
         self.table = table
@@ -562,6 +568,7 @@ class ColumnConfig(QObject):
         self.sort = sort
         self._on_change = on_change
         self._menu_popup = menu_popup
+        self._menu_exclude_keys = tuple(menu_exclude_keys)
         self._default_visible = tuple(
             default_visible or [column_key for column_key, _label, _locked in columns]
         )
@@ -755,10 +762,10 @@ class ColumnConfig(QObject):
     def open_menu(self) -> None:
         """Open the columns popup menu directly under the gear button.
 
-        The menu lists the registry columns as checkable, drag-reorderable
-        entries and applies each change immediately; it is shown non-blocking
-        via ``popup()`` at the button's bottom edge and closes on an outside
-        click or Escape.
+        The menu lists the configurable registry columns (minus
+        ``menu_exclude_keys``) as checkable entries and applies each change
+        immediately; it is shown non-blocking via ``popup()`` at the button's
+        bottom edge and closes on an outside click or Escape.
         """
         from pinke.dialogs import ColumnsMenu  # local import: dialogs imports this module
 
@@ -768,6 +775,7 @@ class ColumnConfig(QObject):
             self.order_keys(),
             on_apply=self._apply_configuration,
             parent=self.button,
+            exclude_keys=self._menu_exclude_keys,
         )
         self._columns_menu = menu
         menu.popup(self.button.mapToGlobal(QPoint(0, self.button.height())))
