@@ -32,6 +32,12 @@ from ui_helpers import (
 )
 
 
+def grand_total_texts(panel):
+    """The grand-total texts of the table's last row (local, project currency)."""
+    local_cell, default_cell = panel.grand_total_cells()
+    return (local_cell.text(), default_cell.text())
+
+
 def set_alloc_qty(panel, qty, row=0):
     """Enter a quantity into an allocation-table row of the item panel."""
     panel.alloc_table.item(row, panel.QUANTITY_COL).setText(str(qty))
@@ -103,20 +109,20 @@ def test_detail_panel_new_item_starts_with_one_empty_alloc_row(window):
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
-    assert panel.alloc_table.rowCount() == 1
+    # one empty data row + the grand-total row
+    assert panel.alloc_table.rowCount() == 2
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == ""
-    assert panel.grand_total_local_value.text() == "0.00 CHF"  # no quantity yet
-    assert panel.grand_total_default_value.text() == "0.00 CHF"
+    assert panel.alloc_table.item(1, panel.PHASE_COL).text() == "Grand total"
+    assert grand_total_texts(panel) == ("0.00 CHF", "0.00 CHF")  # no quantity yet
     panel.price_input.setText("50")
     # still no quantity: the row totals stay empty
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == ""
-    assert panel.grand_total_local_value.text() == "0.00 CHF"
-    set_alloc_qty(panel, "2")  # fills the row, appends a new empty row
-    assert panel.alloc_table.rowCount() == 2
+    assert grand_total_texts(panel)[0] == "0.00 CHF"
+    set_alloc_qty(panel, "2")  # fills the row, inserts a new empty row before the totals
+    assert panel.alloc_table.rowCount() == 3
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
-    assert panel.grand_total_local_value.text() == "100.00 CHF"
-    assert panel.grand_total_default_value.text() == "100.00 CHF"
+    assert grand_total_texts(panel) == ("100.00 CHF", "100.00 CHF")
 
 
 def test_detail_panel_notes_roundtrip(window):
@@ -967,16 +973,15 @@ def test_alloc_table_appends_row_computes_and_fits_height(window):
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
-    assert panel.alloc_table.rowCount() == 1
+    assert panel.alloc_table.rowCount() == 2  # empty data row + totals row
     height_one_row = panel.alloc_table.maximumHeight()
 
     panel.price_input.setText("10")
-    set_alloc_qty(panel, "2")  # fills row 0 -> a new empty row is appended
-    assert panel.alloc_table.rowCount() == 2
+    set_alloc_qty(panel, "2")  # fills row 0 -> a new empty row is inserted before the totals
+    assert panel.alloc_table.rowCount() == 3
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "20.00 CHF"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "20.00 CHF"
-    assert panel.grand_total_local_value.text() == "20.00 CHF"
-    assert panel.grand_total_default_value.text() == "20.00 CHF"
+    assert grand_total_texts(panel) == ("20.00 CHF", "20.00 CHF")
 
     # the computed cells are read-only and color-distinguished from editable ones
     local_cell = panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL)
@@ -1035,11 +1040,12 @@ def test_save_stores_allocations_and_sums_the_quantity(window):
         (phase.id, sub.id, 2.0),
         (phase.id, sub_b.id, 3.0),
     ]
-    # edit mode shows the stored rows plus one empty row for adding more
-    assert panel.alloc_table.rowCount() == 3
+    # edit mode shows the stored rows, one empty row, and the totals row
+    assert panel.alloc_table.rowCount() == 4
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
     assert panel.alloc_table.item(2, panel.QUANTITY_COL).text() == ""
     assert panel.alloc_table.item(2, panel.PHASE_COL).text() == "—"
+    assert panel.alloc_table.item(3, panel.PHASE_COL).text() == "Grand total"
 
 
 def test_save_with_duplicate_phase_subproject_combination_fails(window):
@@ -1338,17 +1344,18 @@ def test_edit_mode_has_empty_row_for_adding_costs(window, qapp):
     select_item_row(detail, 0)
     panel = detail.panel
     qapp.processEvents()
-    # stored row + trailing empty row
-    assert panel.alloc_table.rowCount() == 2
+    # stored row + trailing empty data row + totals row
+    assert panel.alloc_table.rowCount() == 3
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
     assert panel.alloc_table.item(1, panel.QUANTITY_COL).text() == ""
+    assert panel.alloc_table.item(2, panel.PHASE_COL).text() == "Grand total"
     # fill the empty row with another combination (phase + second subproject)
     sub2 = window.storage.create_subproject(project.id, "Process")
     _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planung", phase.id)
     _set_alloc_choice(panel, 1, panel.SUBPROJECT_COL, "Process", sub2.id)
     set_alloc_qty(panel, "3", row=1)
     qapp.processEvents()
-    assert panel.alloc_table.rowCount() == 3  # another empty row was appended
+    assert panel.alloc_table.rowCount() == 4  # another empty row before the totals row
     panel.save_button.click()
     qapp.processEvents()
     assert panel.error_label.text() == ""
@@ -1386,6 +1393,100 @@ def test_save_drops_rows_without_phase_or_subproject(window, qapp):
     assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
         (phase.id, sub.id, 2.0)
     ]
-    # the reloaded panel shows only the stored row plus the trailing empty row
-    assert panel.alloc_table.rowCount() == 2
+    # the reloaded panel shows only the stored row, the empty row, and the totals row
+    assert panel.alloc_table.rowCount() == 3
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
+    assert panel.alloc_table.item(2, panel.PHASE_COL).text() == "Grand total"
+
+
+def test_alloc_table_column_alignment(window):
+    """Phase/subproject headers and cells are left-aligned; the numeric columns
+    (Quantity, totals) are right-aligned in header and cells."""
+    project = make_project(window)
+    make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    header = panel.alloc_table
+    left = Qt.AlignmentFlag.AlignLeft
+    right = Qt.AlignmentFlag.AlignRight
+    for col in (panel.PHASE_COL, panel.SUBPROJECT_COL):
+        assert header.horizontalHeaderItem(col).textAlignment() & left
+        assert header.item(0, col).textAlignment() & left
+    for col in (panel.QUANTITY_COL, panel.TOTAL_LOCAL_COL, panel.TOTAL_DEFAULT_COL):
+        assert header.horizontalHeaderItem(col).textAlignment() & right
+        assert header.item(0, col).textAlignment() & right
+    # the totals row: label left, totals right
+    totals_row = header.rowCount() - 1
+    assert header.item(totals_row, panel.PHASE_COL).textAlignment() & left
+    assert header.item(totals_row, panel.TOTAL_LOCAL_COL).textAlignment() & right
+    assert header.item(totals_row, panel.TOTAL_DEFAULT_COL).textAlignment() & right
+
+
+def test_alloc_table_totals_row_is_readonly_last_row(window, qapp):
+    """The grand totals are the table's last row (read-only); new entries are
+    made in the second-to-last row."""
+    project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    fill_complete_row(panel, phase, sub, "2")
+    qapp.processEvents()
+    panel.price_input.setText("10")
+    table = panel.alloc_table
+    totals_row = table.rowCount() - 1
+    assert table.item(totals_row, panel.PHASE_COL).text() == "Grand total"
+    assert grand_total_texts(panel) == ("20.00 CHF", "20.00 CHF")
+    # the whole totals row is read-only
+    for col in range(5):
+        assert not (table.item(totals_row, col).flags() & Qt.ItemFlag.ItemIsEditable)
+    # the empty data row sits before the totals row and is where new entries go
+    assert table.rowCount() == 3
+    assert table.item(1, panel.QUANTITY_COL).text() == ""
+    assert table.item(1, panel.PHASE_COL).text() == "—"
+    # allocations() ignores the totals row
+    assert panel.allocations() == [(phase.id, sub.id, "2")]
+
+
+def test_single_click_opens_combo_editor(window, qapp):
+    """A single click on a phase/subproject cell opens its combo editor."""
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    project = make_project(window)
+    make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    qapp.processEvents()
+    table = panel.alloc_table
+    viewport = table.viewport()
+    for col in (panel.PHASE_COL, panel.SUBPROJECT_COL):
+        cell = table.item(0, col)
+        rect = table.visualItemRect(cell)
+        pos = rect.center()
+        event = QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(pos),
+            QPointF(viewport.mapToGlobal(pos)),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(viewport, event)
+        qapp.processEvents()
+        editors = viewport.findChildren(QComboBox)
+        assert editors, f"single click did not open the combo editor in column {col}"
+        table.closeEditor(editors[-1], QAbstractItemDelegate.EndEditHint.NoHint)
+        qapp.processEvents()
+
+
+def test_alloc_table_sits_below_the_notes_field(window):
+    """The cost table is placed below the Notes text field in the panel layout."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    layout = panel.layout()
+    assert layout.indexOf(panel.notes) < layout.indexOf(panel.alloc_table)

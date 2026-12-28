@@ -2,7 +2,7 @@
 presentation and user input next to their tables or trees.
 """
 from __future__ import annotations
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -968,11 +968,11 @@ class LineItemEditorPanel(EditorPanelBase):
     automatically when the last row is filled. The "Total in local
     currency" and "Total" columns are computed (quantity x unit price, and
     the conversion into the project's primary currency), read-only, and
-    shown with a distinct background color; below the table the grand totals
-    in both currencies are shown and the table height follows the row count.
-    At the end sits a "Notes" ``DescriptionField`` whose height the user
-    drags and which is persisted in QSettings. All texts go through ``tr()``
-    and follow the active language.
+    shown with a distinct background color; the last table row holds the
+    read-only grand totals in both currencies, and the table height follows
+    the row count. The table sits below the "Notes" ``DescriptionField``
+    whose height the user drags and which is persisted in QSettings. All
+    texts go through ``tr()`` and follow the active language.
     """
 
     PHASE_COL = 0
@@ -1048,17 +1048,8 @@ class LineItemEditorPanel(EditorPanelBase):
         self.alloc_table.setItemDelegateForColumn(
             self.SUBPROJECT_COL, self._subproject_delegate
         )
-
-        # grand totals below the table
-        self.grand_total_local_label = QLabel()
-        self.grand_total_local_value = QLabel()
-        self.grand_total_local_value.setWordWrap(True)
-        self.grand_total_default_label = QLabel()
-        self.grand_total_default_value = QLabel()
-        self.grand_total_default_value.setWordWrap(True)
-        grand_form = QFormLayout()
-        grand_form.addRow(self.grand_total_local_label, self.grand_total_local_value)
-        grand_form.addRow(self.grand_total_default_label, self.grand_total_default_value)
+        # a single click opens the combo editor of a phase/subproject cell
+        self.alloc_table.viewport().installEventFilter(self)
 
         self.notes = DescriptionField(
             settings, ITEM_NOTES_HEIGHT_SETTING_KEY, DEFAULT_ITEM_NOTES_HEIGHT, self
@@ -1070,9 +1061,8 @@ class LineItemEditorPanel(EditorPanelBase):
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
-        layout.addWidget(self.alloc_table)
-        layout.addLayout(grand_form)
         layout.addWidget(self.notes, 1)
+        layout.addWidget(self.alloc_table)
         layout.addWidget(self.error_label)
         self.add_action_buttons(layout)
         layout.addStretch(1)
@@ -1082,6 +1072,34 @@ class LineItemEditorPanel(EditorPanelBase):
         self.currency_combo.currentIndexChanged.connect(self.update_totals)
 
         self.retranslate()
+
+    def _apply_header_alignment(self) -> None:
+        """Phase/subproject headers left-aligned, the numeric ones right-aligned."""
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        for col in (self.PHASE_COL, self.SUBPROJECT_COL):
+            self.alloc_table.horizontalHeaderItem(col).setTextAlignment(left)
+        for col in (self.QUANTITY_COL, self.TOTAL_LOCAL_COL, self.TOTAL_DEFAULT_COL):
+            self.alloc_table.horizontalHeaderItem(col).setTextAlignment(right)
+
+    def eventFilter(self, watched, event) -> bool:
+        """Open the combo editor of a phase/subproject data cell on a single click."""
+        if (
+            watched is self.alloc_table.viewport()
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            index = self.alloc_table.indexAt(event.position().toPoint())
+            if (
+                index.isValid()
+                and index.row() < self.alloc_table.rowCount() - 1  # not the totals row
+                and index.column() in (self.PHASE_COL, self.SUBPROJECT_COL)
+            ):
+                self.alloc_table.editItem(
+                    self.alloc_table.item(index.row(), index.column())
+                )
+                return True
+        return super().eventFilter(watched, event)
 
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
@@ -1098,8 +1116,12 @@ class LineItemEditorPanel(EditorPanelBase):
                 tr("Total"),
             ]
         )
-        self.grand_total_local_label.setText(tr("Grand total in local currency"))
-        self.grand_total_default_label.setText(tr("Grand total"))
+        self._apply_header_alignment()
+        rows = self.alloc_table.rowCount()
+        if rows:  # re-label the grand-total row (last row)
+            label_cell = self.alloc_table.item(rows - 1, self.PHASE_COL)
+            if label_cell is not None:
+                label_cell.setText(tr("Grand total"))
         self.notes_label.setText(tr("Notes"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
@@ -1148,30 +1170,79 @@ class LineItemEditorPanel(EditorPanelBase):
                 return text
         return "—"
 
-    def _new_alloc_row(
+    def _fill_row_cells(
         self,
+        row: int,
         phase_id: int | None = None,
         subproject_id: int | None = None,
         quantity: str = "",
     ) -> None:
-        """Append one allocation row; the total cells are read-only and colored."""
-        row = self.alloc_table.rowCount()
+        """Insert one data row at ``row``; phase/subproject left, numbers right.
+
+        The total cells are read-only and colored.
+        """
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         self.alloc_table.insertRow(row)
         phase_item = QTableWidgetItem()
         phase_item.setText(self._choice_name(self._phase_delegate.choices, phase_id))
         phase_item.setData(Qt.ItemDataRole.UserRole, phase_id)
+        phase_item.setTextAlignment(left)
         sub_item = QTableWidgetItem()
         sub_item.setText(self._choice_name(self._subproject_delegate.choices, subproject_id))
         sub_item.setData(Qt.ItemDataRole.UserRole, subproject_id)
+        sub_item.setTextAlignment(left)
         qty_item = QTableWidgetItem(quantity)
+        qty_item.setTextAlignment(right)
         total_local_item = self._computed_cell()
+        total_local_item.setTextAlignment(right)
         total_default_item = self._computed_cell()
+        total_default_item.setTextAlignment(right)
         for col, cell in (
             (self.PHASE_COL, phase_item),
             (self.SUBPROJECT_COL, sub_item),
             (self.QUANTITY_COL, qty_item),
             (self.TOTAL_LOCAL_COL, total_local_item),
             (self.TOTAL_DEFAULT_COL, total_default_item),
+        ):
+            self.alloc_table.setItem(row, col, cell)
+
+    def _append_data_row(
+        self,
+        phase_id: int | None = None,
+        subproject_id: int | None = None,
+        quantity: str = "",
+    ) -> None:
+        """Append one data row at the end (used while filling, before the totals row)."""
+        self._fill_row_cells(self.alloc_table.rowCount(), phase_id, subproject_id, quantity)
+
+    def _insert_empty_row_before_totals(self) -> None:
+        """Insert a new empty data row before the last (grand-total) row."""
+        self._fill_row_cells(self.alloc_table.rowCount() - 1)
+
+    def _add_totals_row(self) -> None:
+        """Append the read-only grand-total row as the table's last row."""
+        left = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        row = self.alloc_table.rowCount()
+        self.alloc_table.insertRow(row)
+        label_cell = self._computed_cell()
+        label_cell.setText(tr("Grand total"))
+        label_cell.setTextAlignment(left)
+        sub_cell = self._computed_cell()
+        sub_cell.setTextAlignment(left)
+        qty_cell = self._computed_cell()
+        qty_cell.setTextAlignment(right)
+        total_local_cell = self._computed_cell()
+        total_local_cell.setTextAlignment(right)
+        total_default_cell = self._computed_cell()
+        total_default_cell.setTextAlignment(right)
+        for col, cell in (
+            (self.PHASE_COL, label_cell),
+            (self.SUBPROJECT_COL, sub_cell),
+            (self.QUANTITY_COL, qty_cell),
+            (self.TOTAL_LOCAL_COL, total_local_cell),
+            (self.TOTAL_DEFAULT_COL, total_default_cell),
         ):
             self.alloc_table.setItem(row, col, cell)
 
@@ -1207,7 +1278,8 @@ class LineItemEditorPanel(EditorPanelBase):
             return
         if (
             not self._append_pending
-            and item.row() == self.alloc_table.rowCount() - 1
+            and self.alloc_table.rowCount() >= 2
+            and item.row() == self.alloc_table.rowCount() - 2  # last data row
             and self._row_filled(item.row())
         ):
             self._append_pending = True
@@ -1215,19 +1287,22 @@ class LineItemEditorPanel(EditorPanelBase):
         self.update_totals()
 
     def _append_row_if_last_filled(self) -> None:
-        """Append an empty row when the table's last row is filled (deferred)."""
+        """Insert an empty data row before the totals row when it is filled (deferred)."""
         self._append_pending = False
         if self._filling:
             return
         rows = self.alloc_table.rowCount()
-        if rows and self._row_filled(rows - 1):
-            self._new_alloc_row()
+        if rows >= 2 and self._row_filled(rows - 2):
+            self._insert_empty_row_before_totals()
             self.update_totals()
 
     def allocations(self) -> list[tuple[int | None, int | None, str]]:
-        """The filled allocation rows as ``(phase_id, subproject_id, quantity text)``."""
+        """The filled allocation rows as ``(phase_id, subproject_id, quantity text)``.
+
+        The last table row (the grand-total row) is not a data row.
+        """
         rows = []
-        for row in range(self.alloc_table.rowCount()):
+        for row in range(max(0, self.alloc_table.rowCount() - 1)):
             if not self._row_filled(row):
                 continue
             phase_item = self.alloc_table.item(row, self.PHASE_COL)
@@ -1272,7 +1347,7 @@ class LineItemEditorPanel(EditorPanelBase):
             )
             grand_local = 0.0
             grand_default = 0.0
-            for row in range(self.alloc_table.rowCount()):
+            for row in range(max(0, self.alloc_table.rowCount() - 1)):
                 qty_item = self.alloc_table.item(row, self.QUANTITY_COL)
                 qty_text = qty_item.text().strip() if qty_item else ""
                 try:
@@ -1297,15 +1372,27 @@ class LineItemEditorPanel(EditorPanelBase):
                     default_cell.setText(format_amount(default_amount, default_currency))
                 grand_local += amount
                 grand_default += default_amount
-            self.grand_total_local_value.setText(
-                format_amount(grand_local, local_currency)
-            )
-            self.grand_total_default_value.setText(
-                format_amount(grand_default, default_currency)
-            )
+            # the grand totals live in the last table row
+            totals_row = self.alloc_table.rowCount() - 1
+            local_total_cell = self.alloc_table.item(totals_row, self.TOTAL_LOCAL_COL)
+            default_total_cell = self.alloc_table.item(totals_row, self.TOTAL_DEFAULT_COL)
+            if local_total_cell is not None:
+                local_total_cell.setText(format_amount(grand_local, local_currency))
+            if default_total_cell is not None:
+                default_total_cell.setText(
+                    format_amount(grand_default, default_currency)
+                )
         finally:
             self._filling = False
         self._adjust_table_height()
+
+    def grand_total_cells(self) -> tuple:
+        """The grand-total cells of the last table row (local, project currency)."""
+        row = self.alloc_table.rowCount() - 1
+        return (
+            self.alloc_table.item(row, self.TOTAL_LOCAL_COL),
+            self.alloc_table.item(row, self.TOTAL_DEFAULT_COL),
+        )
 
     def _adjust_table_height(self) -> None:
         """Fit the table's fixed height to its current row count."""
@@ -1341,7 +1428,8 @@ class LineItemEditorPanel(EditorPanelBase):
         self._filling = True
         try:
             self.alloc_table.setRowCount(0)
-            self._new_alloc_row()
+            self._append_data_row()  # the empty row new entries are made in
+            self._add_totals_row()
         finally:
             self._filling = False
             self._append_pending = False
@@ -1381,10 +1469,11 @@ class LineItemEditorPanel(EditorPanelBase):
             self.alloc_table.setRowCount(0)
             if allocations:
                 for alloc in allocations:
-                    self._new_alloc_row(alloc.phase_id, alloc.subproject_id, f"{alloc.quantity:g}")
+                    self._append_data_row(alloc.phase_id, alloc.subproject_id, f"{alloc.quantity:g}")
             else:
-                self._new_alloc_row(None, None, f"{item.quantity:g}")
-            self._new_alloc_row()  # empty row for adding further costs
+                self._append_data_row(None, None, f"{item.quantity:g}")
+            self._append_data_row()  # empty row for adding further costs
+            self._add_totals_row()
         finally:
             self._filling = False
             self._append_pending = False

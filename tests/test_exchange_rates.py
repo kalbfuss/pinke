@@ -187,19 +187,18 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
         == "Total in local currency"
     )
     assert panel.alloc_table.horizontalHeaderItem(panel.TOTAL_DEFAULT_COL).text() == "Total"
-    assert panel.grand_total_local_label.text() == "Grand total in local currency"
-    assert panel.grand_total_default_label.text() == "Grand total"
-    # the grand totals are labels, not editable fields
-    assert isinstance(panel.grand_total_local_value, QLabel)
-    assert isinstance(panel.grand_total_default_value, QLabel)
-    assert panel.grand_total_local_value.text() == "0.00 CHF"  # no quantity yet
-    assert panel.grand_total_default_value.text() == "0.00 CHF"
+    # the grand totals live in the table's last row
+    local_total, default_total = panel.grand_total_cells()
+    assert panel.alloc_table.item(panel.alloc_table.rowCount() - 1, panel.PHASE_COL).text() == "Grand total"
+    assert local_total.text() == "0.00 CHF"  # no quantity yet
+    assert default_total.text() == "0.00 CHF"
     panel.alloc_table.item(0, panel.QUANTITY_COL).setText("2")
     panel.price_input.setText("50")
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
-    assert panel.grand_total_local_value.text() == "100.00 CHF"  # project currency
-    assert panel.grand_total_default_value.text() == "100.00 CHF"
+    local_total, default_total = panel.grand_total_cells()
+    assert local_total.text() == "100.00 CHF"  # project currency
+    assert default_total.text() == "100.00 CHF"
     # the computed cells are read-only
     assert not (
         panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).flags() & Qt.ItemFlag.ItemIsEditable
@@ -208,12 +207,14 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
     panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("EUR"))
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 \u20ac"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
-    assert panel.grand_total_local_value.text() == "100.00 \u20ac"
-    assert panel.grand_total_default_value.text() == "100.00 CHF"
+    local_total, default_total = panel.grand_total_cells()
+    assert local_total.text() == "100.00 \u20ac"
+    assert default_total.text() == "100.00 CHF"
     # invalid price clears the row totals, the grand totals fall back to zero
     panel.price_input.setText("abc")
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == ""
-    assert panel.grand_total_local_value.text() == "0.00 \u20ac"
+    local_total, _default_total = panel.grand_total_cells()
+    assert local_total.text() == "0.00 \u20ac"
 
 
 def test_line_item_panel_totals_update_when_rates_change(window):
@@ -224,11 +225,13 @@ def test_line_item_panel_totals_update_when_rates_change(window):
     eur_item = next(i for i in items if i.currency_code == "EUR")
     detail.panel.show_item(project, eur_item)
     panel = detail.panel
-    assert panel.grand_total_default_value.text() == "100.00 CHF"  # rate 1.0
+    _local, default_total = panel.grand_total_cells()
+    assert default_total.text() == "100.00 CHF"  # rate 1.0
     window.storage.set_exchange_rate(project.id, "EUR", 1.10, 0.90)
     detail.refresh()  # what refresh_project_tabs does after the dialog's Save
-    assert panel.grand_total_local_value.text() == "100.00 \u20ac"
-    assert panel.grand_total_default_value.text() == "110.00 CHF"
+    local_total, default_total = panel.grand_total_cells()
+    assert local_total.text() == "100.00 \u20ac"
+    assert default_total.text() == "110.00 CHF"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "110.00 CHF"
 
 
