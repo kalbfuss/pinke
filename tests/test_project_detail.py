@@ -1493,12 +1493,14 @@ def test_alloc_table_sits_below_the_notes_field(window):
     assert layout.indexOf(panel.notes) < layout.indexOf(panel.alloc_table)
 
 
-def test_alloc_table_sits_flush_under_the_notes_field(window):
-    """No gap between the Notes field and the cost table, as in the project view.
+def test_alloc_table_below_notes_with_normal_gap(window):
+    """The cost table sits below the Notes field with the panel's normal gap.
 
-    The panel layout uses spacing 0 with explicit spacers only where a gap is
-    wanted; between the notes field and the table there is no spacer. The
-    notes field is a push-mode field (drag grip at its bottom edge, no buffer).
+    The panel layout uses spacing 0 with explicit spacers where a gap is
+    wanted; between the notes field and the table there is one spacer of the
+    style-default height, as under the short description in the project
+    detail view. The notes field is a push-mode field (drag grip at its bottom
+    edge, no buffer pane).
     """
     project = make_project(window)
     detail = open_project_tab(window, project)
@@ -1506,7 +1508,9 @@ def test_alloc_table_sits_flush_under_the_notes_field(window):
     panel = detail.panel
     layout = panel.layout()
     assert layout.spacing() == 0
-    assert layout.indexOf(panel.alloc_table) == layout.indexOf(panel.notes) + 1
-    assert layout.itemAt(layout.indexOf(panel.alloc_table)).widget() is panel.alloc_table
+    spacer_index = layout.indexOf(panel.notes) + 1
+    assert layout.indexOf(panel.alloc_table) == spacer_index + 1
+    spacer = layout.itemAt(spacer_index).spacerItem()
+    assert spacer is not None and spacer.sizeHint().height() > 0
     assert panel.notes.splitter is None  # push mode: no buffer pane
     assert panel.notes.handle is not None  # drag grip at the field's bottom edge
