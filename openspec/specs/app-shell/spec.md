@@ -83,7 +83,7 @@ overview tab.
 - **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project overview tab is active
@@ -91,7 +91,7 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 
 #### Scenario: Toolbar on a project detail tab
 - **WHEN** a project detail tab is active
-- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row) and Exchange rates (opening the project's exchange-rate table in a modal dialog), each exactly once
+- **THEN** the toolbar shows icon actions with tooltips for Add item and Delete (acting on the selected line-item row) and Exchange rates (displayed as a euro sign (€) and opening the project's exchange-rate table in a modal dialog), each exactly once
 
 #### Scenario: Toolbar on the CBS overview tab
 - **WHEN** the CBS overview tab is active
