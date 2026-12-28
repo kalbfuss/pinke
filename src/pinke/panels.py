@@ -35,7 +35,7 @@ from pinke.cbs import (
 from pinke.i18n import tr
 from pinke.models import Folder, LineItem, Project, format_amount
 from pinke.validation import ValidationError, parse_number
-from pinke.uistyle import apply_table_padding, make_error_label
+from pinke.uistyle import make_error_label
 from pinke.storage import Storage
 from pinke.ui_trees import ConfiguredTree, ReorderableTree, retranslate_tree
 from pinke.ui_helpers import (
@@ -1093,7 +1093,6 @@ class LineItemEditorPanel(EditorPanelBase):
         # quantity is a plain editable cell, the two totals are read-only
         # and color-distinguished
         self.alloc_table = QTableWidget(0, 5)
-        apply_table_padding(self.alloc_table)  # uniform padding like every table
         self.alloc_table.verticalHeader().setVisible(False)
         self.alloc_table.setEditTriggers(
             QAbstractItemView.EditTrigger.DoubleClicked

@@ -14,7 +14,6 @@ from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
 from pinke.ui_columns import ColumnWidths
 from pinke.ui_tables import make_table
-from pinke.uistyle import CELL_PADDING_SIDE
 from ui_helpers import (
     project_total_text,
     trigger_action,
@@ -813,16 +812,14 @@ def test_items_tree_ignores_persisted_column_widths(tmp_path, qtbot, qapp):
     assert header.sectionSize(1) != 500
 
 
-def test_all_columned_views_have_the_same_padding(window):
-    """Every columned view — overview tree, items tree, allocation table,
-    and every make_table table (incl. the dialogs') — carries the identical
-    padding stylesheet for cells AND header sections, so all tables look
-    uniform (the rules cascade to each view's header)."""
+def test_columned_views_have_no_cell_padding_stylesheet(window):
+    """The spacing between columns comes from the column width, not from
+    stylesheet cell padding: no columned view (overview tree, items tree,
+    allocation table, make_table tables incl. dialogs) carries a padding
+    rule, so header and content share the same column boundaries."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     plain = make_table(["Code", "Label"], sortable=False)
-    item_rule = f"QAbstractItemView::item {{ padding: 0 {CELL_PADDING_SIDE}px; }}"
-    section_rule = f"QHeaderView::section {{ padding: 0 {CELL_PADDING_SIDE}px; }}"
     views = [
         window.overview.tree,
         detail.items_tree,
@@ -830,14 +827,15 @@ def test_all_columned_views_have_the_same_padding(window):
         plain,
     ]
     for view in views:
-        assert item_rule in view.styleSheet()
-        assert section_rule in view.styleSheet()
-    assert len({view.styleSheet() for view in views}) == 1  # identical everywhere
+        assert "padding" not in view.styleSheet()
+        assert "QAbstractItemView::item" not in view.styleSheet()
+        assert "QHeaderView::section" not in view.styleSheet()
 
 
-def test_column_minimum_width_includes_cell_padding(window, qapp):
-    """The content-based minimum column width covers the cell padding on both
-    sides, so padded cell texts and header labels are fully shown."""
+def test_column_minimum_width_gives_content_spacing(window, qapp):
+    """The content-based minimum column width is the content plus the spacing
+    allowance: content fully visible, sufficient distance to the neighboring
+    columns, and never narrower than the content."""
     project = make_project(window)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail = open_project_tab(window, project)
@@ -847,13 +845,14 @@ def test_column_minimum_width_includes_cell_padding(window, qapp):
     header = items_header(detail)
     widths = detail.column_widths
     metrics = tree.fontMetrics()
-    assert ColumnWidths.CELL_PADDING == 2 * CELL_PADDING_SIDE + 12
+    assert ColumnWidths.CELL_PADDING >= 16  # sufficient gap (~8 px per side)
     for column in _visible_columns(header):
         label = header.model().headerData(column, Qt.Orientation.Horizontal)
         widest = metrics.horizontalAdvance(str(label)) if label else 0
         for item in tree_items(tree):
             widest = max(widest, metrics.horizontalAdvance(item.text(column)))
-        assert widths._minimum(column) >= widest + 2 * CELL_PADDING_SIDE
+        # never narrower than the content, plus the spacing allowance
+        assert widths._minimum(column) >= widest + ColumnWidths.CELL_PADDING
 
 
 def _set_alloc_choice(panel, row, col, text, value):

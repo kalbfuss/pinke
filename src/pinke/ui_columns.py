@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 
 from pinke.i18n import tr
 from pinke.ui_helpers import make_glyph_icon
-from pinke.uistyle import CELL_PADDING_SIDE
 
 if TYPE_CHECKING:
     from pinke.ui_tables import TableSort
@@ -133,13 +132,14 @@ class ColumnWidths(QObject):
     User drags snap back to the content width and persist nothing.
     """
 
-    CELL_PADDING = 2 * CELL_PADDING_SIDE + 12
-    """Pixels added around the measured text width of the content minimum.
+    CELL_PADDING = 24
+    """Spacing allowance in px added to the measured content width.
 
-    The stylesheet padding on both sides (``2 * CELL_PADDING_SIDE``, see
-    ``uistyle.apply_table_padding`` — cells and header sections) plus 12 px
-    for the delegate's own margin and rounding, so padded cell texts and
-    header labels are fully shown at the minimum width.
+    This is the width-based gap between a column's content and the neighboring
+    columns (about half on each side): the content-based minimum column
+    width is header label / cell texts (plus tree indentation) + this
+    allowance, so content is fully visible and columns are never narrower
+    than their content. No stylesheet cell padding is used.
     """
 
     def __init__(

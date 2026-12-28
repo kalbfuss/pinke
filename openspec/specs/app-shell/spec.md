@@ -152,30 +152,25 @@ columns (see line-item-estimation).
 - **WHEN** the user adjusts column widths, quits, and relaunches the application
 - **THEN** the table shows the adjusted widths again
 
-### Requirement: Uniform padding inside table cells
-Every table and tree of the application SHALL inset every cell's content
-and every header section's label by the same horizontal padding on both
-sides, so column contents and header labels do not sit flush against the
-column edges. The content-based minimum column width SHALL include that
-padding on both sides, so padded content is always fully shown. Column
-resizing by dragging header boundaries SHALL remain available exactly as
-before.
+### Requirement: Column width provides the spacing between columns
+Every table and tree SHALL size each column from its content plus a fixed
+spacing allowance, so the content is fully visible and keeps sufficient
+distance to the neighboring columns; no stylesheet cell padding SHALL be
+used for this. Columns SHALL never become narrower than their content, and
+the user SHALL still be able to adjust column widths by dragging header
+boundaries.
 
-#### Scenario: All tables and trees use the same cell padding
-- **WHEN** any columned view of the application is shown (overview tree, line-item tree, CBS tables, allocation table, dialog tables)
-- **THEN** every cell's content is inset by the same horizontal padding on both sides in all of them
+#### Scenario: Content fully visible with spacing to neighbors
+- **WHEN** a column's width is derived from its content
+- **THEN** the width is the content plus the spacing allowance, so the content is fully shown and neighboring column contents keep sufficient distance
 
-#### Scenario: Header sections use the same padding
-- **WHEN** any columned view of the application shows its header row
-- **THEN** every header section's label is inset by the same horizontal padding on both sides as the cells below it
+#### Scenario: Never narrower than the content
+- **WHEN** the user drags a column boundary below the content-based minimum
+- **THEN** the column stops at the minimum (content plus allowance), never narrower than its content
 
-#### Scenario: Minimum column width includes the padding
-- **WHEN** a column's width is derived from its content (header label plus cell texts)
-- **THEN** the derived minimum includes the cell padding on both sides, so the padded content is fully shown
-
-#### Scenario: Column resizing still works
-- **WHEN** the user drags a column boundary of a resizable table (e.g. the project overview)
-- **THEN** the column takes the dragged width (never below the padded content minimum) and the width is persisted, exactly as before the padding was introduced
+#### Scenario: Resizing still works and persists
+- **WHEN** the user drags a column boundary of a resizable table (e.g. the project overview) to a width above the minimum
+- **THEN** the column takes the dragged width and the width is persisted across restarts, exactly as before
 
 ### Requirement: Align table columns by content type
 The system SHALL left-align text columns and right-align numeric columns in every table, and SHALL align each column header the same way as its column's content. Numeric columns are Qty, Unit price, and Total in the line-item table and Total in the project overview; all other columns, including CBS code, are text columns.

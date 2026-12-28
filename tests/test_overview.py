@@ -11,7 +11,6 @@ import pinke.app as app_module
 from pinke.app import MainWindow
 from pinke.cbs import INDENT
 from pinke.dialogs import ColumnsDialog
-from pinke.uistyle import CELL_PADDING_SIDE
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,
@@ -1135,10 +1134,10 @@ def test_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     assert header2.visualIndex(0) == 0  # Name still first
 
 
-def test_column_drag_clamps_at_padding_aware_minimum_and_still_persists(window, qapp):
-    """Column resizing still works with the cell padding: a drag below the
-    content minimum clamps at the minimum (which now includes the padding),
-    and a normal drag applies and persists exactly as before."""
+def test_column_drag_clamps_at_content_minimum_and_still_persists(window, qapp):
+    """Column resizing still works: a drag below the content minimum clamps at
+    the minimum (content plus spacing allowance, never narrower than the
+    content), and a normal drag applies and persists exactly as before."""
     make_project(window, "Demo")
     window.show()
     qapp.processEvents()
@@ -1146,8 +1145,8 @@ def test_column_drag_clamps_at_padding_aware_minimum_and_still_persists(window, 
     header = overview_header(window)
     widths = window.overview.column_widths
     minimum = widths._minimum(2)  # Sponsor
-    assert widths.CELL_PADDING == 2 * CELL_PADDING_SIDE + 12
-    assert minimum >= 2 * CELL_PADDING_SIDE  # the padding is part of the minimum
+    assert widths.CELL_PADDING >= 16  # sufficient spacing allowance
+    assert minimum >= widths.CELL_PADDING  # content + allowance
     header.resizeSection(2, 1)  # drag far below the content minimum
     qapp.processEvents()
     assert header.sectionSize(2) == minimum  # clamped, never below
