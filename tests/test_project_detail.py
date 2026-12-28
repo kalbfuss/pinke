@@ -221,6 +221,29 @@ def test_detail_line_items_rendered_as_tree(window):
     assert item_row.text(6) == "100 CHF"  # converted total ("Grand total" column)
 
 
+def test_expand_to_level_reexpands_collapsed_project_root(window):
+    """Regression: a manually collapsed project root is re-expanded by Expand-to-Level."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "x", 2, 50.0, "011")
+    detail.refresh()
+    tree = detail.items_tree
+    assert [row.text(0) for row in tree_items(tree)] == ["Project", "0", "01", "011", "011.01"]
+
+    # the user collapses the project root manually: only the root row is visible
+    tree.topLevelItem(0).setExpanded(False)
+    assert [row.text(0) for row in tree_items(tree)] == ["Project"]
+
+    # Expand to Level 3 re-expands the root and reveals the rows up to level 3
+    detail.expand_to_level(3)
+    assert tree.topLevelItem(0).isExpanded()
+    assert [row.text(0) for row in tree_items(tree)] == ["Project", "0", "01"]
+
+    # Level 1 still shows only the project root row
+    detail.expand_to_level(1)
+    assert [row.text(0) for row in tree_items(tree)] == ["Project"]
+
+
 def _confirm_deletion(monkeypatch, answer):
     """Patch the delete-confirmation dialog to answer Yes or Cancel."""
     monkeypatch.setattr(

@@ -590,9 +590,12 @@ class ProjectDetailScreen(QWidget):
 
             def apply(item: QTreeWidgetItem, item_level: int) -> None:
                 key = item.data(0, Qt.ItemDataRole.UserRole)
+                # every node follows the same rule — including the project
+                # root, so a manually collapsed root is re-expanded and cannot
+                # hide the deeper levels from this action
+                expanded = item_level < level
+                item.setExpanded(expanded)
                 if key[0] == "entry":
-                    expanded = item_level < level
-                    item.setExpanded(expanded)
                     if expanded:
                         self.collapse_tracker.collapsed.discard(key[1])
                     else:
