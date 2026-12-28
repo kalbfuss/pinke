@@ -8,14 +8,15 @@ generic widgets in ``ui_helpers``.
 """
 from __future__ import annotations
 from collections.abc import Callable
-from PySide6.QtCore import QModelIndex, Qt, Signal
-from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPen
+from PySide6.QtCore import QModelIndex, QRect, Qt, Signal
+from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QStyle,
     QTreeWidget,
     QTreeWidgetItem,
+    QWidget,
 )
 from pinke.models import Currency, format_amount
 from pinke.ui_tables import SortController, _set_header_labels, _sort_key, column_alignment
@@ -314,6 +315,75 @@ class ItemsTree(ConfiguredTree):
     ``("item", item_id)`` for line-item rows, so the screen can tell entry
     rows from item rows.
     """
+
+
+class GroupHeaderBand(QWidget):
+    """First-level group band shown above a tree's own header row.
+
+    Paints one labeled span per column group (e.g. one per project phase),
+    spanning the group's columns including its total column. The spans are
+    aligned to the tree header's section geometry and follow column
+    resizes, moves, and horizontal scrolling. Place the band directly
+    above the tree in a vertical layout with zero margins.
+    """
+
+    def __init__(self, tree: QTreeWidget, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._tree = tree
+        self._groups: list[tuple[str, int, int]] = []  # (label, first col, last col)
+        header = tree.header()
+        header.sectionResized.connect(lambda *_: self.update())
+        header.sectionMoved.connect(lambda *_: self.update())
+        tree.horizontalScrollBar().valueChanged.connect(lambda *_: self.update())
+        self.setFixedHeight(self.fontMetrics().height() + 8)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # purely decorative grouping
+
+    def set_groups(self, groups: list[tuple[str, int, int]]) -> None:
+        """Set the labeled column spans as ``(label, first column, last column)``."""
+        self._groups = list(groups)
+        self.update()
+
+    def group_rects(self) -> list[tuple[str, int, int]]:
+        """The painted spans as ``(label, x, width)`` in band coordinates.
+
+        Hidden sections are skipped; spans without visible columns are
+        omitted. ``x`` includes the tree's frame width so the band aligns
+        with the header sections below it.
+        """
+        header = self._tree.header()
+        offset = self._tree.frameWidth()
+        rects = []
+        for label, first, last in self._groups:
+            x = None
+            width = 0
+            for col in range(first, last + 1):
+                if header.isSectionHidden(col):
+                    continue
+                if x is None:
+                    x = header.sectionViewportPosition(col)
+                width += header.sectionSize(col)
+            if x is not None and width > 0:
+                rects.append((label, offset + x, width))
+        return rects
+
+    def paintEvent(self, event) -> None:
+        """Paint the group spans: a button-colored rect with the centered label."""
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().color(QPalette.ColorRole.Window))
+        for label, x, width in self.group_rects():
+            if not label:
+                continue
+            rect = QRect(x, 1, width, self.height() - 2)
+            painter.fillRect(rect, self.palette().color(QPalette.ColorRole.Button))
+            painter.setPen(self.palette().color(QPalette.ColorRole.ButtonText))
+            text = painter.fontMetrics().elidedText(
+                label, Qt.TextElideMode.ElideRight, width - 8
+            )
+            painter.drawText(
+                rect.adjusted(4, 0, -4, 0),
+                Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter,
+                text,
+            )
 
 
 def retranslate_tree(tree: QTreeWidget) -> None:

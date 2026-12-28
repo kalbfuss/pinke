@@ -47,6 +47,7 @@ from pinke.ui_helpers import (
 )
 from pinke.ui_trees import (
     CollapseTracker,
+    GroupHeaderBand,
     ItemsTree,
     retranslate_tree,
     set_tree_cells,
@@ -143,8 +144,18 @@ class ProjectDetailScreen(QWidget):
         self.panel.delete_button.clicked.connect(self._delete_panel_item)
         self.panel.close_button.clicked.connect(self._close_panel)
 
+        # the tree sits in a container with the phase group band above its header
+        self.tree_container = QWidget()
+        tree_layout = QVBoxLayout(self.tree_container)
+        tree_layout.setContentsMargins(0, 0, 0, 0)
+        tree_layout.setSpacing(0)
+        self.group_band = GroupHeaderBand(self.items_tree, self.tree_container)
+        self.group_band.hide()
+        tree_layout.addWidget(self.group_band)
+        tree_layout.addWidget(self.items_tree, 1)
+
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.items_tree)
+        self.splitter.addWidget(self.tree_container)
         self.splitter.addWidget(self.panel_container)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
@@ -251,8 +262,22 @@ class ProjectDetailScreen(QWidget):
                     parent.addChild(entry_row)
                 self._row_items[("entry", node.code)] = entry_row
                 self._rows.append(("entry", node.code))
-                entry_phase_sums: dict[int, float] = {}
-                entry_sub_sums: dict[int, float] = {}
+                entry_combo_sums: dict[tuple[int | None, int | None], float] = {}
+                entry_phase_sums: dict[int | None, float] = {}
+                entry_grand = 0.0
+
+                def accumulate(
+                    combo_sums: dict, phase_sums: dict, grand: float
+                ) -> None:
+                    for key, amount in combo_sums.items():
+                        entry_combo_sums[key] = entry_combo_sums.get(key, 0.0) + amount
+                    for phase_id, amount in phase_sums.items():
+                        entry_phase_sums[phase_id] = (
+                            entry_phase_sums.get(phase_id, 0.0) + amount
+                        )
+                    nonlocal entry_grand
+                    entry_grand += grand
+
                 for line_item, display_code in node.items:
                     item_row = QTreeWidgetItem()
                     item_currency = (
@@ -272,14 +297,11 @@ class ProjectDetailScreen(QWidget):
                         ),
                         currency,
                     )
-                    phase_sums, sub_sums = self._alloc_sums(
-                        line_item, allocations.get(line_item.id, [])
+                    combo_sums, phase_sums, grand = self._alloc_sums(
+                        line_item, self._item_allocations(allocations, line_item)
                     )
-                    self._set_group_cells(item_row, phase_sums, sub_sums, currency)
-                    for phase_id, amount in phase_sums.items():
-                        entry_phase_sums[phase_id] = entry_phase_sums.get(phase_id, 0.0) + amount
-                    for sub_id, amount in sub_sums.items():
-                        entry_sub_sums[sub_id] = entry_sub_sums.get(sub_id, 0.0) + amount
+                    self._set_group_cells(item_row, combo_sums, phase_sums, grand, currency)
+                    accumulate(combo_sums, phase_sums, grand)
                     item_row.setData(
                         0, Qt.ItemDataRole.UserRole, ("item", line_item.id)
                     )
@@ -293,14 +315,13 @@ class ProjectDetailScreen(QWidget):
                     self._rows.append(("item", line_item.id))
                 for child in node.children:
                     for line_item, _code in child_items(child):
-                        phase_sums, sub_sums = self._alloc_sums(
-                            line_item, allocations.get(line_item.id, [])
+                        combo_sums, phase_sums, grand = self._alloc_sums(
+                            line_item, self._item_allocations(allocations, line_item)
                         )
-                        for phase_id, amount in phase_sums.items():
-                            entry_phase_sums[phase_id] = entry_phase_sums.get(phase_id, 0.0) + amount
-                        for sub_id, amount in sub_sums.items():
-                            entry_sub_sums[sub_id] = entry_sub_sums.get(sub_id, 0.0) + amount
-                self._set_group_cells(entry_row, entry_phase_sums, entry_sub_sums, currency)
+                        accumulate(combo_sums, phase_sums, grand)
+                self._set_group_cells(
+                    entry_row, entry_combo_sums, entry_phase_sums, entry_grand, currency
+                )
                 entry_row.setExpanded(node.code not in self.collapse_tracker.collapsed)
                 build(node.children, entry_row)
 
@@ -326,89 +347,105 @@ class ProjectDetailScreen(QWidget):
         self.panel.update_totals()
 
     def _apply_group_columns(self, phases: list, subprojects: list) -> None:
-        """Append the phase/subproject column groups after the static columns.
+        """Append the two-level phase/subproject column groups after the static columns.
 
-        One column per configured phase and per configured subproject (project-
-        currency amounts), each non-empty group closed by a "Grand total" column
-        with the group's sum. Groups without entries are left out entirely.
+        First level: one group per configured phase, shown as a labeled span
+        in the band above the header. Second level: inside each phase group,
+        one column per configured subproject headed with the subproject's
+        name, followed by a "Total" column for the phase. The last column on
+        the far right is the "Grand total". With subprojects but no phases, a
+        single unnamed group holds the subproject columns; with neither, no
+        group columns are added.
         """
         base = len(ITEM_COLUMNS)
-        self._phase_columns: dict[int, int] = {}
-        self._subproject_columns: dict[int, int] = {}
-        self._phase_grand_column: int | None = None
-        self._subproject_grand_column: int | None = None
+        self._combo_columns: dict[tuple[int | None, int], int] = {}
+        self._phase_total_columns: dict[int, int] = {}
+        self._grand_total_column: int | None = None
         col = base
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         header_item = self.items_tree.headerItem()
-        if phases:
-            for phase in phases:
-                self._phase_columns[phase.id] = col
-                header_item.setText(col, phase.name)
-                header_item.setTextAlignment(col, right)
-                self.items_tree.header().resizeSection(col, 110)
-                col += 1
-            self._phase_grand_column = col
-            header_item.setText(col, tr("Grand total"))
-            header_item.setTextAlignment(col, right)
-            self.items_tree.header().resizeSection(col, 110)
-            col += 1
-        if subprojects:
+        groups = [(phase.id, phase.name) for phase in phases]
+        if not groups and subprojects:
+            groups = [(None, "")]  # one unnamed group so the subproject columns show
+        band_groups: list[tuple[str, int, int]] = []
+        for phase_id, phase_name in groups:
+            first = col
             for sub in subprojects:
-                self._subproject_columns[sub.id] = col
+                self._combo_columns[(phase_id, sub.id)] = col
                 header_item.setText(col, sub.name)
-                header_item.setTextAlignment(col, right)
-                self.items_tree.header().resizeSection(col, 110)
                 col += 1
-            self._subproject_grand_column = col
+            if phase_id is not None:
+                self._phase_total_columns[phase_id] = col
+                header_item.setText(col, tr("Total"))
+                col += 1
+            band_groups.append((phase_name, first, col - 1))
+        if groups:
+            self._grand_total_column = col
             header_item.setText(col, tr("Grand total"))
-            header_item.setTextAlignment(col, right)
-            self.items_tree.header().resizeSection(col, 110)
             col += 1
         self.items_tree.setColumnCount(col)
+        for c in range(base, col):
+            header_item.setTextAlignment(c, right)
+            self.items_tree.header().resizeSection(c, 110)
+        self.group_band.set_groups(band_groups)
+        self.group_band.setVisible(any(label for label, _f, _l in band_groups))
+
+    def _item_allocations(
+        self, allocations: dict[int, list[LineItemAllocation]], item: LineItem
+    ) -> list[LineItemAllocation]:
+        """The item's allocation rows; a legacy item without rows counts as one
+        unassigned allocation of its whole quantity (as in the editor panel)."""
+        rows = allocations.get(item.id)
+        if rows:
+            return rows
+        return [LineItemAllocation(line_item_id=item.id, quantity=item.quantity)]
 
     def _alloc_sums(
         self, item: LineItem, allocations: list[LineItemAllocation]
-    ) -> tuple[dict[int, float], dict[int, float]]:
-        """Per-phase and per-subproject sums of the item's converted allocation amounts."""
-        phase_sums: dict[int, float] = {}
-        sub_sums: dict[int, float] = {}
+    ) -> tuple[dict[tuple[int | None, int | None], float], dict[int | None, float], float]:
+        """Per-combination sums, per-phase sums, and the grand total of the item.
+
+        All amounts are converted into the project's primary currency.
+        """
+        combo_sums: dict[tuple[int | None, int | None], float] = {}
+        phase_sums: dict[int | None, float] = {}
+        grand = 0.0
         for alloc in allocations:
             amount = self.storage.convert_amount(
                 self.project.id, item.currency_code, alloc.quantity * item.unit_price
             )
-            if alloc.phase_id is not None:
-                phase_sums[alloc.phase_id] = phase_sums.get(alloc.phase_id, 0.0) + amount
-            if alloc.subproject_id is not None:
-                sub_sums[alloc.subproject_id] = sub_sums.get(alloc.subproject_id, 0.0) + amount
-        return phase_sums, sub_sums
+            key = (alloc.phase_id, alloc.subproject_id)
+            combo_sums[key] = combo_sums.get(key, 0.0) + amount
+            phase_sums[alloc.phase_id] = phase_sums.get(alloc.phase_id, 0.0) + amount
+            grand += amount
+        return combo_sums, phase_sums, grand
 
     def _set_group_cells(
         self,
         row: QTreeWidgetItem,
-        phase_sums: dict[int, float],
-        sub_sums: dict[int, float],
+        combo_sums: dict[tuple[int | None, int | None], float],
+        phase_sums: dict[int | None, float],
+        grand: float,
         currency: Currency | None,
     ) -> None:
-        """Write the grouped project-currency amounts and group grand totals into a row."""
+        """Write the grouped project-currency amounts into a row.
+
+        Each (phase, subproject) column shows the converted total for exactly
+        that combination (empty when zero); each phase "Total" column and the
+        "Grand total" column always show their formatted amount.
+        """
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        phase_total = 0.0
-        for phase_id, col in self._phase_columns.items():
+        for (phase_id, sub_id), col in self._combo_columns.items():
+            amount = combo_sums.get((phase_id, sub_id), 0.0)
+            row.setText(col, format_amount(amount, currency) if amount else "")
+            row.setTextAlignment(col, right)
+        for phase_id, col in self._phase_total_columns.items():
             amount = phase_sums.get(phase_id, 0.0)
-            phase_total += amount
-            row.setText(col, format_amount(amount, currency) if amount else "")
+            row.setText(col, format_amount(amount, currency))
             row.setTextAlignment(col, right)
-        if self._phase_grand_column is not None:
-            row.setText(self._phase_grand_column, format_amount(phase_total, currency))
-            row.setTextAlignment(self._phase_grand_column, right)
-        sub_total = 0.0
-        for sub_id, col in self._subproject_columns.items():
-            amount = sub_sums.get(sub_id, 0.0)
-            sub_total += amount
-            row.setText(col, format_amount(amount, currency) if amount else "")
-            row.setTextAlignment(col, right)
-        if self._subproject_grand_column is not None:
-            row.setText(self._subproject_grand_column, format_amount(sub_total, currency))
-            row.setTextAlignment(self._subproject_grand_column, right)
+        if self._grand_total_column is not None:
+            row.setText(self._grand_total_column, format_amount(grand, currency))
+            row.setTextAlignment(self._grand_total_column, right)
 
     def _restore_selection(self) -> None:
         """Reselect the previous row, expanding its ancestors to reveal it."""

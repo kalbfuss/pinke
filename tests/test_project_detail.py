@@ -1017,8 +1017,8 @@ def test_save_with_duplicate_phase_subproject_combination_fails(window):
 
 
 def test_tree_group_columns_show_phase_and_subproject_totals(window):
-    """The items tree gets one column per phase/subproject plus a Grand total column
-    per group; item rows and entry rows show the grouped project-currency amounts."""
+    """Two-level grouping: a phase band above the header, one column per subproject
+    headed with its name, a phase "Total" column, and the "Grand total" last."""
     project = make_project(window)
     phase = window.storage.create_phase(project.id, "Planning")
     sub = window.storage.create_subproject(project.id, "Part A")
@@ -1030,6 +1030,7 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
     detail.refresh()
 
     tree = detail.items_tree
+    # columns: 7 = (Planning, Part A) headed "Part A", 8 = phase "Total", 9 = "Grand total"
     assert tree_headers(tree) == [
         "CBS code",
         "Description",
@@ -1038,25 +1039,126 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
         "Total in local currency",
         "Currency",
         "Total",
-        "Planning",
-        "Grand total",
         "Part A",
+        "Total",
         "Grand total",
     ]
+    # the first level (phase) is a labeled band above the column headers
+    assert not detail.group_band.isHidden()
+    assert [label for label, _x, _w in detail.group_band.group_rects()] == ["Planning"]
+    # the band span covers the phase's columns 7..8 (subproject + phase Total)
+    _label, x, width = detail.group_band.group_rects()[0]
+    assert x == tree.frameWidth() + tree.header().sectionViewportPosition(7)
+    assert width == sum(tree.header().sectionSize(c) for c in (7, 8))
     rows = tree_items(tree)
     item_row = rows[-1]
     assert item_row.text(6) == "50.00 CHF"  # plain Total column
-    assert item_row.text(7) == "20.00 CHF"  # Planning column (2 x 10)
-    assert item_row.text(8) == "20.00 CHF"  # phase group grand total
-    assert item_row.text(9) == "20.00 CHF"  # Part A column
-    assert item_row.text(10) == "20.00 CHF"  # subproject group grand total
+    assert item_row.text(7) == "20.00 CHF"  # (Planning, Part A): 2 x 10
+    assert item_row.text(8) == "20.00 CHF"  # phase Total: only the Planning allocation
+    assert item_row.text(9) == "50.00 CHF"  # Grand total: all allocations (2+3) x 10
     entry_row = rows[2]  # the "011" entry row aggregates its subtree
     assert entry_row.text(6) == "50.00 CHF"
     assert entry_row.text(7) == "20.00 CHF"
     assert entry_row.text(8) == "20.00 CHF"
+    assert entry_row.text(9) == "50.00 CHF"
     # headers of the group columns are right-aligned like the numeric columns
     assert tree.headerItem().textAlignment(7) & Qt.AlignRight
     assert tree.headerItem().textAlignment(8) & Qt.AlignRight
+    assert tree.headerItem().textAlignment(9) & Qt.AlignRight
+
+
+def test_tree_two_level_grouping_multiple_phases(window):
+    """Each phase gets its own band span with its subproject columns + Total;
+    the Grand total is the last column on the far right."""
+    project = make_project(window)
+    p1 = window.storage.create_phase(project.id, "Planning")
+    p2 = window.storage.create_phase(project.id, "Execution")
+    s1 = window.storage.create_subproject(project.id, "Part A")
+    s2 = window.storage.create_subproject(project.id, "Part B")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 6, 10.0, "011")
+    window.storage.set_allocations(
+        item.id,
+        [(p1.id, s1.id, 1.0), (p2.id, s2.id, 2.0), (p2.id, None, 3.0)],
+    )
+    detail.refresh()
+
+    tree = detail.items_tree
+    # 7 static + P1: s1, s2, Total (7..9) + P2: s1, s2, Total (10..12) + Grand (13)
+    assert tree_headers(tree)[7:] == [
+        "Part A",
+        "Part B",
+        "Total",
+        "Part A",
+        "Part B",
+        "Total",
+        "Grand total",
+    ]
+    assert [label for label, _x, _w in detail.group_band.group_rects()] == [
+        "Planning",
+        "Execution",
+    ]
+    item_row = item_rows(detail)[0]
+    assert item_row.text(7) == "10.00 CHF"  # (P1, A): 1 x 10
+    assert item_row.text(8) == ""  # (P1, B): nothing
+    assert item_row.text(9) == "10.00 CHF"  # P1 Total
+    assert item_row.text(10) == ""  # (P2, A): nothing
+    assert item_row.text(11) == "20.00 CHF"  # (P2, B): 2 x 10
+    assert item_row.text(12) == "50.00 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
+    assert item_row.text(13) == "60.00 CHF"  # Grand total: all allocations
+
+
+def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(window):
+    """An allocation with a phase but no subproject lands only in the phase
+    Total and the Grand total; one with a subproject but no phase only in the
+    Grand total."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 3, 10.0, "011")
+    window.storage.set_allocations(
+        item.id, [(phase.id, None, 1.0), (None, sub.id, 2.0)]
+    )
+    detail.refresh()
+    item_row = item_rows(detail)[0]
+    assert tree_headers(detail.items_tree)[7:] == ["Part A", "Total", "Grand total"]
+    assert item_row.text(7) == ""  # (Planning, Part A): no such combination
+    assert item_row.text(8) == "10.00 CHF"  # phase Total includes the no-subproject row
+    assert item_row.text(9) == "30.00 CHF"  # Grand total includes both rows
+
+
+def test_tree_group_columns_legacy_item_without_allocations(window):
+    """A legacy item without stored allocations shows its full total in the
+    Grand total column and empty group cells."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")  # no allocations
+    detail.refresh()
+    item_row = item_rows(detail)[0]
+    assert tree_headers(detail.items_tree)[7:] == ["Part A", "Total", "Grand total"]
+    assert item_row.text(7) == ""
+    assert item_row.text(8) == "0.00 CHF"
+    assert item_row.text(9) == "100.00 CHF"  # the whole quantity counts as unassigned
+
+
+def test_tree_subprojects_without_phases_show_unnamed_group(window):
+    """With subprojects but no phases, the subproject columns appear in one
+    group without a phase band; the Grand total is the last column."""
+    project = make_project(window)
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
+    window.storage.set_allocations(item.id, [(None, sub.id, 2.0)])
+    detail.refresh()
+    tree = detail.items_tree
+    assert tree_headers(tree)[7:] == ["Part A", "Grand total"]
+    assert detail.group_band.isHidden()  # no phases -> no band
+    item_row = item_rows(detail)[0]
+    assert item_row.text(7) == "20.00 CHF"
+    assert item_row.text(8) == "20.00 CHF"
 
 
 def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
