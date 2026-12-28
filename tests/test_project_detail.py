@@ -1348,6 +1348,29 @@ def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
     assert x == tree.frameWidth() + header.sectionViewportPosition(6)
 
 
+def test_phase_toggle_button_sits_at_right_phase_boundary(window, qapp):
+    """The [-]/[+] toggle button is aligned to the right edge of the phase
+    span (the phase boundary), not next to the label text."""
+    project = make_project(window)
+    window.storage.create_phase(project.id, "Planning")
+    window.storage.create_phase(project.id, "Execution")
+    window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
+    detail.refresh()
+    band = detail.group_band
+    assert not band.isHidden()
+    qapp.processEvents()
+    rects = band.group_rects()
+    assert [label for label, _x, _w in rects] == ["Planning", "Execution"]
+    for index, (_label, x, width) in enumerate(rects):
+        button = band.toggle_button_rect(index)
+        assert button is not None
+        # right-aligned at the span's right edge (4 px margin), not after the label
+        assert button.x() + button.width() == x + width - 4
+        assert button.x() > x + width // 2
+
+
 def test_total_columns_are_bold_phase_totals_also_italic(window):
     """Phase "Total" and "Grand total" columns are bold (headers and cells);
     the phase "Total" columns are additionally italic."""

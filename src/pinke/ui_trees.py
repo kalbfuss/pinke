@@ -327,9 +327,10 @@ class GroupHeaderBand(QWidget):
     ``CE_HeaderSection`` control), so it shows the same lighter gray as the
     other column captions; the spans are aligned to the tree header's section
     geometry and follow column resizes, moves, and horizontal scrolling.
-    Each labeled span carries an MS-Excel-style boxed toggle button right of
-    the label ("[-]" expanded / "[+]" collapsed); clicking a span emits
-    ``group_clicked`` with the span's index (the collapse/expand toggle).
+    Each labeled span carries an MS-Excel-style boxed toggle button aligned
+    to the span's right edge (the phase boundary; "[-]" expanded / "[+]"
+    collapsed); clicking a span emits ``group_clicked`` with the span's index
+    (the collapse/expand toggle).
     Place the band directly above the tree in a vertical layout with zero
     margins.
     """
@@ -383,6 +384,18 @@ class GroupHeaderBand(QWidget):
                 rects.append((label, offset + x, width))
         return rects
 
+    def toggle_button_rect(self, index: int) -> QRect | None:
+        """The [-]/[+] toggle button's rect of span ``index`` in band coordinates.
+
+        The button is aligned to the span's right edge (the phase boundary),
+        4 px inside, like MS Excel's group buttons — not next to the label.
+        """
+        rects = self.group_rects()
+        if index >= len(rects) or not rects[index][0]:
+            return None
+        _label, x, width = rects[index]
+        return QRect(x + width - 16, (self.height() - 12) // 2, 12, 12)
+
     def _span_at(self, pos: QPoint) -> int | None:
         """The index of the span containing ``pos``, or None."""
         for index, (_label, x, width) in enumerate(self.group_rects()):
@@ -418,9 +431,10 @@ class GroupHeaderBand(QWidget):
         The whole band and each span are drawn via the style's
         ``CE_HeaderSection`` control, so the band shows the same (lighter)
         gray and separators as the column captions below. Each labeled span
-        carries the phase label at its left and, right of the label, a small
-        boxed MS-Excel-style toggle button: "-" ("[-]") while expanded —
-        click collapses the group — and "+" ("[+]") while collapsed.
+        carries the phase label at its left and, aligned to the span's
+        right edge (the phase boundary), a small boxed MS-Excel-style toggle
+        button: "-" ("[-]") while expanded — click collapses the group — and
+        "+" ("[+]") while collapsed.
         """
         painter = QPainter(self)
         header = self._tree.header()
@@ -439,18 +453,15 @@ class GroupHeaderBand(QWidget):
             painter.setPen(text_color)
             metrics = painter.fontMetrics()
             text = metrics.elidedText(
-                label, Qt.TextElideMode.ElideRight, max(0, width - 36)
+                label, Qt.TextElideMode.ElideRight, max(0, width - 24)
             )
-            text_width = metrics.horizontalAdvance(text)
             painter.drawText(
-                QRect(rect.left() + 4, 0, text_width, rect.height()),
+                QRect(rect.left() + 4, 0, metrics.horizontalAdvance(text), rect.height()),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 text,
             )
-            # Excel-style toggle button right of the label: boxed - or +
-            button = QRect(
-                rect.left() + 8 + text_width, (rect.height() - 12) // 2, 12, 12
-            )
+            # Excel-style toggle button at the span's right edge: boxed - or +
+            button = self.toggle_button_rect(index)
             painter.setPen(QPen(text_color, 1))
             painter.drawRect(button)
             painter.drawText(
