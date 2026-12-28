@@ -1810,8 +1810,8 @@ def test_overview_subprojects_tree_column_modes(window):
     assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
 
 
-def test_overview_subprojects_section_flush_under_short_description(window, qapp):
-    """No buffer or gap between the Short description field and the sections."""
+def test_overview_subprojects_section_gap_under_short_description(window, qapp):
+    """A normal gap between the Short description field's bottom edge and the sections."""
     make_project(window)
     select_tree_row(window.overview.tree, 0)
     window.show()
@@ -1821,38 +1821,40 @@ def test_overview_subprojects_section_flush_under_short_description(window, qapp
     layout = panel.content_layout
     assert layout.spacing() == 0  # no implicit gaps; spacers mark the wanted ones
     desc = layout.indexOf(panel.description)
-    assert layout.indexOf(panel.subprojects_label) == desc + 1  # flush below
-    label_spacer = layout.itemAt(desc + 2)  # gap between label and tree
+    field_spacer = layout.itemAt(desc + 1)  # normal gap under the field's drag grip
+    assert field_spacer is not None and field_spacer.widget() is None and field_spacer.layout() is None
+    assert layout.indexOf(panel.subprojects_label) == desc + 2
+    label_spacer = layout.itemAt(desc + 3)  # gap between label and tree
     assert label_spacer is not None and label_spacer.widget() is None and label_spacer.layout() is None
-    assert layout.indexOf(panel.subprojects_tree) == desc + 3
-    buttons_item = layout.itemAt(desc + 4)  # Add/Edit/Delete row follows the tree directly
+    assert layout.indexOf(panel.subprojects_tree) == desc + 4
+    buttons_item = layout.itemAt(desc + 5)  # Add/Edit/Delete row follows the tree directly
     assert buttons_item is not None and buttons_item.layout() is not None
     # the description field itself carries no buffer pane: its height is fixed
     assert panel.description.splitter is None
     assert panel.description.height() == panel.description.maximumHeight()
-    # geometrically flush: the label starts right at the field's bottom edge
-    field_bottom = panel.description.y() + panel.description.height()
-    assert abs(panel.subprojects_label.y() - field_bottom) <= 1
-    # the label->tree gap equals the "Short description" label->edit gap
+    # the label->tree gap and the field->label gap equal the
+    # "Short description" label->edit gap (the style default)
     ref_gap = panel.description.edit.y() - (
         panel.description.label.y() + panel.description.label.height()
     )
+    field_bottom = panel.description.y() + panel.description.height()
+    assert abs(panel.subprojects_label.y() - field_bottom - ref_gap) <= 1
     sub_gap = panel.subprojects_tree.y() - (
         panel.subprojects_label.y() + panel.subprojects_label.height()
     )
     assert abs(sub_gap - ref_gap) <= 1
     # a normal spacer separates the subprojects section from the phases section
-    spacer = layout.itemAt(desc + 5)
+    spacer = layout.itemAt(desc + 6)
     assert spacer is not None and spacer.widget() is None and spacer.layout() is None
-    assert layout.indexOf(panel.phases_label) == desc + 6
-    phases_label_spacer = layout.itemAt(desc + 7)  # same label->tree gap here
+    assert layout.indexOf(panel.phases_label) == desc + 7
+    phases_label_spacer = layout.itemAt(desc + 8)  # same label->tree gap here
     assert (
         phases_label_spacer is not None
         and phases_label_spacer.widget() is None
         and phases_label_spacer.layout() is None
     )
-    assert layout.indexOf(panel.phases_tree) == desc + 8
-    phase_buttons = layout.itemAt(desc + 9)
+    assert layout.indexOf(panel.phases_tree) == desc + 9
+    phase_buttons = layout.itemAt(desc + 10)
     assert phase_buttons is not None and phase_buttons.layout() is not None
     phase_gap = panel.phases_tree.y() - (
         panel.phases_label.y() + panel.phases_label.height()
@@ -1885,18 +1887,18 @@ def test_rebuilt_detail_view_structure(window, qapp):
         panel.scroll_area.horizontalScrollBarPolicy()
         == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     )
-    # top to bottom: close button, gap, form, gap, description editor,
+    # top to bottom: close button, gap, form, gap, description editor, gap,
     # subprojects label, gap, table, buttons, gap, phases label, gap, table,
     # buttons, gap, error label, gap, Save/Delete row, stretch
     assert widget_at(0) is panel.close_button
     form = widget_at(2)
     assert form is not None and isinstance(form.layout(), QFormLayout)
     assert layout.indexOf(panel.description) == 4
-    assert layout.indexOf(panel.subprojects_label) == 5
-    assert layout.indexOf(panel.subprojects_tree) == 7
-    assert layout.indexOf(panel.phases_label) == 10
-    assert layout.indexOf(panel.phases_tree) == 12
-    assert widget_at(15) is panel.error_label
+    assert layout.indexOf(panel.subprojects_label) == 6
+    assert layout.indexOf(panel.subprojects_tree) == 8
+    assert layout.indexOf(panel.phases_label) == 11
+    assert layout.indexOf(panel.phases_tree) == 13
+    assert widget_at(16) is panel.error_label
     action_row = layout.itemAt(layout.count() - 2).layout()
     assert action_row is not None
     assert action_row.indexOf(panel.save_button) >= 0  # Save/Delete last
@@ -1924,8 +1926,8 @@ def test_rebuilt_detail_view_structure(window, qapp):
         assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
     # each section's button row: Add, Edit, Delete in order
     for row_index, add, edit, delete in (
-        (8, panel.add_subproject_button, panel.edit_subproject_button, panel.delete_subproject_button),
-        (13, panel.add_phase_button, panel.edit_phase_button, panel.delete_phase_button),
+        (9, panel.add_subproject_button, panel.edit_subproject_button, panel.delete_subproject_button),
+        (14, panel.add_phase_button, panel.edit_phase_button, panel.delete_phase_button),
     ):
         row = layout.itemAt(row_index).layout()
         assert row is not None

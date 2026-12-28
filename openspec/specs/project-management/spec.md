@@ -236,10 +236,10 @@ plus Add/Edit/Delete buttons above the panel's Save/Delete. Add SHALL open a
 dialog of at least 480x320; Edit SHALL open it prefilled for the selected row
 (double-click is equivalent); the list SHALL support drag'n'drop reordering;
 Save SHALL store pending subproject changes first. The subprojects section
-SHALL sit flush directly under the "Short description" field, with no buffer
-or spacing between the field and the section label; between the section label
-and the tree SHALL be the same gap as between the "Short description" label
-and its text field.
+SHALL sit under the "Short description" field with the panel's normal gap
+between the field's bottom edge (its drag grip) and the section label;
+between the section label and the tree SHALL be the same gap as between the
+"Short description" label and its text field.
 
 #### Scenario: Create a subproject in the detail view
 - **WHEN** the user selects a project in the overview, activates the Add button of the subprojects section, enters a name and a description in the dialog, and accepts
@@ -259,7 +259,7 @@ and its text field.
 
 #### Scenario: The subprojects section sits flush under the short description
 - **WHEN** the project detail view is shown
-- **THEN** the "Subprojects" label directly follows the "Short description" field with no buffer or spacing between them, and the same gap separates the label from the subprojects tree as separates the "Short description" label from its text field (gaps elsewhere in the panel remain)
+- **THEN** the panel's normal gap separates the bottom edge of the "Short description" field (its drag grip) from the "Subprojects" label, and the same gap separates the label from the subprojects tree as separates the "Short description" label from its text field (gaps elsewhere in the panel remain)
 
 #### Scenario: Edit a subproject via the Edit button or a double-click
 - **WHEN** the user selects a subproject row and activates the Edit button (or double-clicks the row), changes the name or description in the prefilled dialog, and accepts
@@ -334,9 +334,10 @@ out top to bottom as: an X close button in the top-right corner; a form with
 the fields Name, Folder, CBS template, Currency, Sponsor, Project manager,
 and Location in this order; the "Short description" text editor whose height
 the user adjusts with the mouse at its bottom edge (visible grip, persisted);
-directly flush under it the "Subprojects" section (label, normal gap, a
-table with the columns "Pos." and "Name", then the Add/Edit/Delete buttons);
-a normal gap; the "Project phases" section with the same structure; and last
+under it with the panel's normal gap the "Subprojects" section (label,
+normal gap, a table with the columns "Pos." and "Name", then the
+Add/Edit/Delete buttons); a normal gap; the "Project phases" section with
+the same structure; and last
 the Save and Delete buttons. Both tables SHALL show the position as two
 digits ("01", "02", …), the "Pos." column SHALL be exactly as wide as its
 content requires, and the "Name" column SHALL take the remaining width. The

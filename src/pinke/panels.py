@@ -279,12 +279,12 @@ class ProjectEditorPanel(EditorPanelBase):
 
         The scroll area shows a vertical scrollbar when the view's height is
         not sufficient for every element (horizontally the content always
-        fits). The content layout uses spacing 0 with explicit spacers:
-        flush between the description field and the subprojects label, the
-        style-default gap between each section label and its tree and between
-        the two sections, gaps around the form, the error label, and the
-        action buttons, and a trailing stretch so spare space stays at the
-        bottom.
+        fits). The content layout uses spacing 0 with explicit spacers: the
+        style-default gap between the description field's bottom edge (its
+        drag grip) and the subprojects label, between each section label and
+        its tree, and between the two sections, gaps around the form, the
+        error label, and the action buttons, and a trailing stretch so spare
+        space stays at the bottom.
         """
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
@@ -306,7 +306,8 @@ class ProjectEditorPanel(EditorPanelBase):
         # the description field has a fixed, user-dragged height: growing it
         # pushes the sections below down instead of shrinking a buffer
         layout.addWidget(self.description)
-        layout.addWidget(self.subprojects_label)  # flush under the field
+        layout.addSpacing(gap)  # normal gap under the field's bottom edge (grip)
+        layout.addWidget(self.subprojects_label)
         layout.addSpacing(gap)  # label -> tree, like description label -> edit
         layout.addWidget(self.subprojects_tree)
         layout.addLayout(self._subprojects_buttons)
