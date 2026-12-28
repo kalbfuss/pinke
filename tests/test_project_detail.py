@@ -1,6 +1,7 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
 from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
@@ -1262,9 +1263,9 @@ def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qap
     assert header.isSectionHidden(2)  # Qty not in the stored visible set
 
 
-def test_group_band_uses_window_background(window, qapp):
-    """The phase band spans are painted in the same gray as the other captions
-    (the window background), not the darker button gray."""
+def test_group_band_matches_header_background(window, qapp):
+    """The phase band is painted like the tree's header row (the same lighter
+    gray as the column captions), not in the darker button gray."""
     project = make_project(window)
     window.storage.create_phase(project.id, "Planning")
     window.storage.create_subproject(project.id, "Part A")
@@ -1272,22 +1273,37 @@ def test_group_band_uses_window_background(window, qapp):
     window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
     detail.refresh()
     band = detail.group_band
+    header = detail.items_tree.header()
     assert not band.isHidden()
     qapp.processEvents()
     _label, x, width = band.group_rects()[0]
-    sample = x + width // 2
-    image = band.grab().toImage()
-    painted = image.pixelColor(sample, band.height() // 2)
-    window_color = band.palette().color(band.palette().ColorRole.Window)
-    button_color = band.palette().color(band.palette().ColorRole.Button)
-    assert painted.name() == window_color.name()
-    if button_color.name() != window_color.name():
-        assert painted.name() != button_color.name()
+    col = 6  # the phase's first group column
+
+    def modal_row_color(img, x0, x1, y):
+        counts = {}
+        for xx in range(x0, x1):
+            name = img.pixelColor(xx, y).name()
+            counts[name] = counts.get(name, 0) + 1
+        return max(counts, key=counts.get)
+
+    band_img = band.grab().toImage()
+    header_img = header.grab().toImage()
+    band_px = modal_row_color(band_img, x + 2, x + width - 2, band.height() // 2)
+    hx = header.sectionViewportPosition(col)
+    header_px = modal_row_color(
+        header_img, hx + 2, hx + header.sectionSize(col) - 2, header.height() // 2
+    )
+    assert band_px == header_px  # same gray as the header captions
+    button_color = band.palette().color(QPalette.ColorRole.Button).name()
+    if button_color != header_px:
+        assert band_px != button_color  # not the darker button gray
 
 
 def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
     """Clicking a phase's band span collapses the group to its "Total" column
-    only; clicking again expands it. The state survives a refresh."""
+    only — the subproject columns are removed from the layout (not hidden),
+    so no gap appears; clicking again expands the group. The collapsed state
+    survives a refresh."""
     project = make_project(window)
     phase = window.storage.create_phase(project.id, "Planning")
     sub = window.storage.create_subproject(project.id, "Part A")
@@ -1298,7 +1314,6 @@ def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
     tree = detail.items_tree
     header = tree.header()
     band = detail.group_band
-    combo_col, total_col, grand_col = 6, 7, 8
     assert tree_headers(tree)[6:] == ["Part A", "Total", "Grand total"]
 
     def click_band_span():
@@ -1311,25 +1326,26 @@ def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
         )
         qapp.processEvents()
 
-    # collapse: only the phase "Total" column of the group stays visible
+    # collapse: the subproject column is gone, only the phase "Total" remains
     click_band_span()
-    assert header.isSectionHidden(combo_col)
+    assert tree_headers(tree)[6:] == ["Total", "Grand total"]
+    assert tree.columnCount() == 8  # 6 static + Total + Grand total
+    total_col = 6
     assert not header.isSectionHidden(total_col)
-    assert not header.isSectionHidden(grand_col)
-    # the band span shrank to the "Total" column
+    # no gap: the band span covers exactly the "Total" column and aligns with it
     _label, x, width = band.group_rects()[0]
     assert width == header.sectionSize(total_col)
+    assert x == tree.frameWidth() + header.sectionViewportPosition(total_col)
     # the collapsed state survives a refresh
     detail.refresh()
-    assert header.isSectionHidden(combo_col)
-    assert not header.isSectionHidden(total_col)
+    assert tree_headers(tree)[6:] == ["Total", "Grand total"]
 
-    # expand again: all group columns visible
+    # expand again: all group columns are back, band span aligned again
     click_band_span()
-    assert not header.isSectionHidden(combo_col)
-    assert not header.isSectionHidden(total_col)
+    assert tree_headers(tree)[6:] == ["Part A", "Total", "Grand total"]
     _label, x, width = band.group_rects()[0]
-    assert width == sum(header.sectionSize(c) for c in (combo_col, total_col))
+    assert width == sum(header.sectionSize(c) for c in (6, 7))
+    assert x == tree.frameWidth() + header.sectionViewportPosition(6)
 
 
 def test_total_columns_are_bold_phase_totals_also_italic(window):

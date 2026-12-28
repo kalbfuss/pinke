@@ -9,11 +9,12 @@ generic widgets in ``ui_helpers``.
 from __future__ import annotations
 from collections.abc import Callable
 from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPalette, QPen, QPolygon
+from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QStyle,
+    QStyleOptionHeader,
     QTreeWidget,
     QTreeWidgetItem,
     QWidget,
@@ -321,14 +322,16 @@ class GroupHeaderBand(QWidget):
     """First-level group band shown above a tree's own header row.
 
     Paints one labeled span per column group (e.g. one per project phase),
-    spanning the group's visible columns including its total column. The spans
-    use the same background color as the other captions (the window
-    background), and they are aligned to the tree header's section geometry,
-    following column resizes, moves, and horizontal scrolling. Clicking a
-    labeled span emits ``group_clicked`` with the span's index (the
-    collapse/expand toggle); a small triangle at the span's left edge shows
-    the state (pointing right = collapsed, down = expanded). Place the band
-    directly above the tree in a vertical layout with zero margins.
+    spanning the group's visible columns including its total column. The band
+    is painted exactly like the tree's own header row (via the style's
+    ``CE_HeaderSection`` control), so it shows the same lighter gray as the
+    other column captions; the spans are aligned to the tree header's section
+    geometry and follow column resizes, moves, and horizontal scrolling.
+    Each labeled span carries an MS-Excel-style boxed toggle button right of
+    the label ("[-]" expanded / "[+]" collapsed); clicking a span emits
+    ``group_clicked`` with the span's index (the collapse/expand toggle).
+    Place the band directly above the tree in a vertical layout with zero
+    margins.
     """
 
     group_clicked = Signal(int)
@@ -355,14 +358,6 @@ class GroupHeaderBand(QWidget):
         """
         self._groups = list(groups)
         self._collapsed = set(collapsed or ())
-        self.update()
-
-    def set_collapsed(self, index: int, collapsed: bool) -> None:
-        """Mark span ``index`` collapsed or expanded and repaint."""
-        if collapsed:
-            self._collapsed.add(index)
-        else:
-            self._collapsed.discard(index)
         self.update()
 
     def group_rects(self) -> list[tuple[str, int, int]]:
@@ -418,41 +413,50 @@ class GroupHeaderBand(QWidget):
         super().leaveEvent(event)
 
     def paintEvent(self, event) -> None:
-        """Paint the spans in the window background (like the other captions).
+        """Paint the band exactly like the tree's own header row.
 
-        Each labeled span carries a small state triangle at its left edge
-        (right = collapsed, down = expanded) and the centered label.
+        The whole band and each span are drawn via the style's
+        ``CE_HeaderSection`` control, so the band shows the same (lighter)
+        gray and separators as the column captions below. Each labeled span
+        carries the phase label at its left and, right of the label, a small
+        boxed MS-Excel-style toggle button: "-" ("[-]") while expanded —
+        click collapses the group — and "+" ("[+]") while collapsed.
         """
         painter = QPainter(self)
-        window = self.palette().color(QPalette.ColorRole.Window)
-        painter.fillRect(self.rect(), window)
+        header = self._tree.header()
+        style = self.style()
+        opt = QStyleOptionHeader()
+        opt.initFrom(header)
+        opt.rect = self.rect()
+        style.drawControl(QStyle.ControlElement.CE_HeaderSection, opt, painter, header)
         text_color = self.palette().color(QPalette.ColorRole.WindowText)
         for index, (label, x, width) in enumerate(self.group_rects()):
             if not label:
                 continue
-            rect = QRect(x, 1, width, self.height() - 2)
-            painter.fillRect(rect, window)
-            cx = rect.left() + 8
-            cy = rect.center().y()
-            if index in self._collapsed:  # collapsed: pointing right
-                triangle = QPolygon(
-                    [QPoint(cx - 3, cy - 4), QPoint(cx - 3, cy + 4), QPoint(cx + 4, cy)]
-                )
-            else:  # expanded: pointing down
-                triangle = QPolygon(
-                    [QPoint(cx - 4, cy - 3), QPoint(cx + 4, cy - 3), QPoint(cx, cy + 4)]
-                )
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(text_color)
-            painter.drawPolygon(triangle)
+            rect = QRect(x, 0, width, self.height())
+            opt.rect = rect
+            style.drawControl(QStyle.ControlElement.CE_HeaderSection, opt, painter, header)
             painter.setPen(text_color)
-            text = painter.fontMetrics().elidedText(
-                label, Qt.TextElideMode.ElideRight, width - 20
+            metrics = painter.fontMetrics()
+            text = metrics.elidedText(
+                label, Qt.TextElideMode.ElideRight, max(0, width - 36)
             )
+            text_width = metrics.horizontalAdvance(text)
             painter.drawText(
-                rect.adjusted(16, 0, -4, 0),
-                Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter,
+                QRect(rect.left() + 4, 0, text_width, rect.height()),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 text,
+            )
+            # Excel-style toggle button right of the label: boxed - or +
+            button = QRect(
+                rect.left() + 8 + text_width, (rect.height() - 12) // 2, 12, 12
+            )
+            painter.setPen(QPen(text_color, 1))
+            painter.drawRect(button)
+            painter.drawText(
+                button,
+                Qt.AlignmentFlag.AlignCenter,
+                "+" if index in self._collapsed else "-",
             )
 
 

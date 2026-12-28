@@ -362,13 +362,13 @@ class ProjectDetailScreen(QWidget):
         column on the far right is always the bold "Grand total" (even without
         phases/subprojects — it carries the row's project-currency total).
         With subprojects but no phases, a single unnamed group holds the
-        subproject columns. A phase in ``_collapsed_phases`` shows only its
-        "Total" column; its subproject columns are hidden.
+        subproject columns. A phase in ``_collapsed_phases`` gets no
+        subproject columns at all — only its "Total" column is created —
+        so collapsing leaves no gap (no hidden sections) in the table.
         """
         base = len(ITEM_COLUMNS)
         self._combo_columns: dict[tuple[int | None, int], int] = {}
         self._phase_total_columns: dict[int, int] = {}
-        self._phase_combo_columns: dict[int, list[int]] = {}
         self._band_phase_ids: list[int | None] = []
         self._grand_total_column: int | None = None
         col = base
@@ -381,15 +381,13 @@ class ProjectDetailScreen(QWidget):
         band_groups: list[tuple[str, int, int]] = []
         for phase_id, phase_name in groups:
             first = col
-            combo_cols: list[int] = []
-            for sub in subprojects:
-                self._combo_columns[(phase_id, sub.id)] = col
-                header_item.setText(col, sub.name)
-                combo_cols.append(col)
-                col += 1
+            if phase_id is None or phase_id not in self._collapsed_phases:
+                for sub in subprojects:
+                    self._combo_columns[(phase_id, sub.id)] = col
+                    header_item.setText(col, sub.name)
+                    col += 1
             if phase_id is not None:
                 self._phase_total_columns[phase_id] = col
-                self._phase_combo_columns[phase_id] = combo_cols
                 header_item.setText(col, tr("Total"))
                 header_item.setFont(col, self._phase_total_font)
                 col += 1
@@ -404,11 +402,6 @@ class ProjectDetailScreen(QWidget):
         for c in range(base, col):
             header_item.setTextAlignment(c, right)
             header.resizeSection(c, 110)
-        # a collapsed phase shows only its "Total" column
-        for phase_id, combo_cols in self._phase_combo_columns.items():
-            hidden = phase_id in self._collapsed_phases
-            for c in combo_cols:
-                header.setSectionHidden(c, hidden)
         self.group_band.set_groups(
             band_groups,
             collapsed={
@@ -418,23 +411,24 @@ class ProjectDetailScreen(QWidget):
             },
         )
         self.group_band.setVisible(any(label for label, _f, _l in band_groups))
+        self.column_config.column_widths.refresh_layout()
 
     def _on_group_clicked(self, index: int) -> None:
-        """Toggle the clicked phase group: collapsed shows only its "Total" column."""
+        """Toggle the clicked phase group and rebuild the tree.
+
+        A collapsed phase shows only its "Total" column; the columns are
+        rebuilt (not hidden), so no gap appears in the table.
+        """
         if index >= len(self._band_phase_ids):
             return
         phase_id = self._band_phase_ids[index]
         if phase_id is None:
             return
-        collapsed = phase_id not in self._collapsed_phases
-        if collapsed:
-            self._collapsed_phases.add(phase_id)
-        else:
+        if phase_id in self._collapsed_phases:
             self._collapsed_phases.discard(phase_id)
-        for c in self._phase_combo_columns.get(phase_id, []):
-            self.items_tree.header().setSectionHidden(c, collapsed)
-        self.group_band.set_collapsed(index, collapsed)
-        self.column_config.column_widths.refresh_layout()
+        else:
+            self._collapsed_phases.add(phase_id)
+        self.refresh()
 
     def _item_allocations(
         self, allocations: dict[int, list[LineItemAllocation]], item: LineItem
