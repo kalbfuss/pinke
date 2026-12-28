@@ -1,6 +1,7 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -202,14 +203,14 @@ def test_detail_line_items_rendered_as_tree(window):
         "Unit price",
         "Total in local currency",
         "Currency",
-        "Total",
+        "Grand total",
     ]
     # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
     rows = tree_items(tree)
     assert [row.text(0) for row in rows] == ["0", "01", "011", "011.01"]
     entry_row = rows[2]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
-    # entry rows aggregate exclusively in the default currency (column 6)
+    # entry rows aggregate exclusively in the "Grand total" column (column 6)
     assert entry_row.text(4) == ""
     assert entry_row.text(5) == ""
     assert entry_row.text(6) == "100.00 CHF"  # aggregated subtree total
@@ -220,7 +221,7 @@ def test_detail_line_items_rendered_as_tree(window):
     assert item_row.text(3) == "50.00 CHF"
     assert item_row.text(4) == "100.00 CHF"  # total in the item's currency
     assert item_row.text(5) == "CHF"  # the item's currency
-    assert item_row.text(6) == "100.00 CHF"  # converted total
+    assert item_row.text(6) == "100.00 CHF"  # converted total ("Grand total" column)
 
 
 def _confirm_deletion(monkeypatch, answer):
@@ -435,7 +436,7 @@ def test_detail_tree_aggregates_higher_levels(window):
         kind, key = row.data(0, Qt.ItemDataRole.UserRole)
         by_code.setdefault(key, row)
     # both leaves sit under 01, whose parent 0 aggregates everything
-    # (entry rows aggregate in the default-currency column 6 only)
+    # (entry rows aggregate in the "Grand total" column 6 only)
     assert by_code["01"].text(6) == "110.00 CHF"  # 100.00 + 10.00
     assert by_code["0"].text(6) == "110.00 CHF"
     assert by_code["011"].text(6) == "100.00 CHF"
@@ -843,7 +844,7 @@ def test_items_default_columns_hide_numeric_except_total(window):
     header = items_header(detail)
     hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
     assert hidden == [2, 3, 4]  # Qty, Unit price, Total in local currency
-    assert not header.isSectionHidden(6)  # Total (project currency) visible
+    assert not header.isSectionHidden(6)  # "Grand total" (project currency) visible
     assert header.visualIndex(0) == 0  # CBS code first
 
 
@@ -874,7 +875,7 @@ def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkey
     assert header.isSectionHidden(5)  # Currency hidden
     assert not header.isSectionHidden(1)  # Description shown
     assert settings.value("columns/project-itemsVisible") == (
-        "code,description,total_default"
+        "code,description"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
@@ -898,7 +899,7 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # CBS code still first
     assert win.settings.value("columns/project-itemsOrder") == (
-        "code,total,description,qty,price,currency,total_default"
+        "code,total,description,qty,price,currency"
     )
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
@@ -1085,7 +1086,7 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
     detail.refresh()
 
     tree = detail.items_tree
-    # columns: 7 = (Planning, Part A) headed "Part A", 8 = phase "Total", 9 = "Grand total"
+    # columns: 6 = (Planning, Part A) headed "Part A", 7 = phase "Total", 8 = "Grand total"
     assert tree_headers(tree) == [
         "CBS code",
         "Description",
@@ -1093,7 +1094,6 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
         "Unit price",
         "Total in local currency",
         "Currency",
-        "Total",
         "Part A",
         "Total",
         "Grand total",
@@ -1101,25 +1101,23 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
     # the first level (phase) is a labeled band above the column headers
     assert not detail.group_band.isHidden()
     assert [label for label, _x, _w in detail.group_band.group_rects()] == ["Planning"]
-    # the band span covers the phase's columns 7..8 (subproject + phase Total)
+    # the band span covers the phase's columns 6..7 (subproject + phase Total)
     _label, x, width = detail.group_band.group_rects()[0]
-    assert x == tree.frameWidth() + tree.header().sectionViewportPosition(7)
-    assert width == sum(tree.header().sectionSize(c) for c in (7, 8))
+    assert x == tree.frameWidth() + tree.header().sectionViewportPosition(6)
+    assert width == sum(tree.header().sectionSize(c) for c in (6, 7))
     rows = tree_items(tree)
     item_row = rows[-1]
-    assert item_row.text(6) == "50.00 CHF"  # plain Total column
-    assert item_row.text(7) == "20.00 CHF"  # (Planning, Part A): 2 x 10
-    assert item_row.text(8) == "20.00 CHF"  # phase Total: only the Planning allocation
-    assert item_row.text(9) == "50.00 CHF"  # Grand total: all allocations (2+3) x 10
+    assert item_row.text(6) == "20.00 CHF"  # (Planning, Part A): 2 x 10
+    assert item_row.text(7) == "20.00 CHF"  # phase Total: only the Planning allocation
+    assert item_row.text(8) == "50.00 CHF"  # Grand total: all allocations (2+3) x 10
     entry_row = rows[2]  # the "011" entry row aggregates its subtree
-    assert entry_row.text(6) == "50.00 CHF"
+    assert entry_row.text(6) == "20.00 CHF"
     assert entry_row.text(7) == "20.00 CHF"
-    assert entry_row.text(8) == "20.00 CHF"
-    assert entry_row.text(9) == "50.00 CHF"
+    assert entry_row.text(8) == "50.00 CHF"
     # headers of the group columns are right-aligned like the numeric columns
+    assert tree.headerItem().textAlignment(6) & Qt.AlignRight
     assert tree.headerItem().textAlignment(7) & Qt.AlignRight
     assert tree.headerItem().textAlignment(8) & Qt.AlignRight
-    assert tree.headerItem().textAlignment(9) & Qt.AlignRight
 
 
 def test_tree_two_level_grouping_multiple_phases(window):
@@ -1139,8 +1137,8 @@ def test_tree_two_level_grouping_multiple_phases(window):
     detail.refresh()
 
     tree = detail.items_tree
-    # 7 static + P1: s1, s2, Total (7..9) + P2: s1, s2, Total (10..12) + Grand (13)
-    assert tree_headers(tree)[7:] == [
+    # 6 static + P1: s1, s2, Total (6..8) + P2: s1, s2, Total (9..11) + Grand (12)
+    assert tree_headers(tree)[6:] == [
         "Part A",
         "Part B",
         "Total",
@@ -1154,13 +1152,13 @@ def test_tree_two_level_grouping_multiple_phases(window):
         "Execution",
     ]
     item_row = item_rows(detail)[0]
-    assert item_row.text(7) == "10.00 CHF"  # (P1, A): 1 x 10
-    assert item_row.text(8) == ""  # (P1, B): nothing
-    assert item_row.text(9) == "10.00 CHF"  # P1 Total
-    assert item_row.text(10) == ""  # (P2, A): nothing
-    assert item_row.text(11) == "20.00 CHF"  # (P2, B): 2 x 10
-    assert item_row.text(12) == "50.00 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
-    assert item_row.text(13) == "60.00 CHF"  # Grand total: all allocations
+    assert item_row.text(6) == "10.00 CHF"  # (P1, A): 1 x 10
+    assert item_row.text(7) == ""  # (P1, B): nothing
+    assert item_row.text(8) == "10.00 CHF"  # P1 Total
+    assert item_row.text(9) == ""  # (P2, A): nothing
+    assert item_row.text(10) == "20.00 CHF"  # (P2, B): 2 x 10
+    assert item_row.text(11) == "50.00 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
+    assert item_row.text(12) == "60.00 CHF"  # Grand total: all allocations
 
 
 def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(window):
@@ -1177,10 +1175,10 @@ def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(windo
     )
     detail.refresh()
     item_row = item_rows(detail)[0]
-    assert tree_headers(detail.items_tree)[7:] == ["Part A", "Total", "Grand total"]
-    assert item_row.text(7) == ""  # (Planning, Part A): no such combination
-    assert item_row.text(8) == "10.00 CHF"  # phase Total includes the no-subproject row
-    assert item_row.text(9) == "30.00 CHF"  # Grand total includes both rows
+    assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
+    assert item_row.text(6) == ""  # (Planning, Part A): no such combination
+    assert item_row.text(7) == "10.00 CHF"  # phase Total includes the no-subproject row
+    assert item_row.text(8) == "30.00 CHF"  # Grand total includes both rows
 
 
 def test_tree_group_columns_legacy_item_without_allocations(window):
@@ -1193,10 +1191,10 @@ def test_tree_group_columns_legacy_item_without_allocations(window):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")  # no allocations
     detail.refresh()
     item_row = item_rows(detail)[0]
-    assert tree_headers(detail.items_tree)[7:] == ["Part A", "Total", "Grand total"]
-    assert item_row.text(7) == ""
-    assert item_row.text(8) == "0.00 CHF"
-    assert item_row.text(9) == "100.00 CHF"  # the whole quantity counts as unassigned
+    assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
+    assert item_row.text(6) == ""
+    assert item_row.text(7) == "0.00 CHF"
+    assert item_row.text(8) == "100.00 CHF"  # the whole quantity counts as unassigned
 
 
 def test_tree_subprojects_without_phases_show_unnamed_group(window):
@@ -1209,15 +1207,16 @@ def test_tree_subprojects_without_phases_show_unnamed_group(window):
     window.storage.set_allocations(item.id, [(None, sub.id, 2.0)])
     detail.refresh()
     tree = detail.items_tree
-    assert tree_headers(tree)[7:] == ["Part A", "Grand total"]
+    assert tree_headers(tree)[6:] == ["Part A", "Grand total"]
     assert detail.group_band.isHidden()  # no phases -> no band
     item_row = item_rows(detail)[0]
+    assert item_row.text(6) == "20.00 CHF"
     assert item_row.text(7) == "20.00 CHF"
-    assert item_row.text(8) == "20.00 CHF"
 
 
 def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
-    """No group columns appear when the project has no phases/subprojects."""
+    """No phase/subproject group columns appear without phases/subprojects,
+    but the "Grand total" column is always the last column."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -1229,8 +1228,132 @@ def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
         "Unit price",
         "Total in local currency",
         "Currency",
-        "Total",
+        "Grand total",
     ]
+    assert detail.group_band.isHidden()  # no phases -> no band
+    item_row = item_rows(detail)[0]
+    assert item_row.text(6) == "100.00 CHF"  # Grand total carries the row total
+
+
+def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qapp):
+    """A persisted column config naming the removed static "Total" column
+    (total_default) is tolerated: the key is dropped, no error, the
+    project-currency total shows in the "Grand total" column."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(
+        "columns/project-itemsVisible", "code,description,details,total_default"
+    )
+    settings.setValue(
+        "columns/project-itemsOrder",
+        "code,description,details,qty,price,total,currency,total_default",
+    )
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    project = make_project(win)
+    detail = open_project_tab(win, project)
+    win.show()
+    qapp.processEvents()
+    assert detail.column_config.visible_keys() == ["code", "description"]
+    headers = tree_headers(detail.items_tree)
+    assert "Total" not in headers[:6]  # no static "Total" column
+    assert headers[-1] == "Grand total"
+    header = items_header(detail)
+    assert not header.isSectionHidden(0) and not header.isSectionHidden(1)
+    assert header.isSectionHidden(2)  # Qty not in the stored visible set
+
+
+def test_group_band_uses_window_background(window, qapp):
+    """The phase band spans are painted in the same gray as the other captions
+    (the window background), not the darker button gray."""
+    project = make_project(window)
+    window.storage.create_phase(project.id, "Planning")
+    window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
+    detail.refresh()
+    band = detail.group_band
+    assert not band.isHidden()
+    qapp.processEvents()
+    _label, x, width = band.group_rects()[0]
+    sample = x + width // 2
+    image = band.grab().toImage()
+    painted = image.pixelColor(sample, band.height() // 2)
+    window_color = band.palette().color(band.palette().ColorRole.Window)
+    button_color = band.palette().color(band.palette().ColorRole.Button)
+    assert painted.name() == window_color.name()
+    if button_color.name() != window_color.name():
+        assert painted.name() != button_color.name()
+
+
+def test_phase_group_collapse_and_expand_via_band_click(window, qapp):
+    """Clicking a phase's band span collapses the group to its "Total" column
+    only; clicking again expands it. The state survives a refresh."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
+    window.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
+    detail.refresh()
+    tree = detail.items_tree
+    header = tree.header()
+    band = detail.group_band
+    combo_col, total_col, grand_col = 6, 7, 8
+    assert tree_headers(tree)[6:] == ["Part A", "Total", "Grand total"]
+
+    def click_band_span():
+        _label, x, width = band.group_rects()[0]
+        QTest.mouseClick(
+            band,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            QPoint(x + width // 2, band.height() // 2),
+        )
+        qapp.processEvents()
+
+    # collapse: only the phase "Total" column of the group stays visible
+    click_band_span()
+    assert header.isSectionHidden(combo_col)
+    assert not header.isSectionHidden(total_col)
+    assert not header.isSectionHidden(grand_col)
+    # the band span shrank to the "Total" column
+    _label, x, width = band.group_rects()[0]
+    assert width == header.sectionSize(total_col)
+    # the collapsed state survives a refresh
+    detail.refresh()
+    assert header.isSectionHidden(combo_col)
+    assert not header.isSectionHidden(total_col)
+
+    # expand again: all group columns visible
+    click_band_span()
+    assert not header.isSectionHidden(combo_col)
+    assert not header.isSectionHidden(total_col)
+    _label, x, width = band.group_rects()[0]
+    assert width == sum(header.sectionSize(c) for c in (combo_col, total_col))
+
+
+def test_total_columns_are_bold_phase_totals_also_italic(window):
+    """Phase "Total" and "Grand total" columns are bold (headers and cells);
+    the phase "Total" columns are additionally italic."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 10.0, "011")
+    window.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
+    detail.refresh()
+    tree = detail.items_tree
+    header_item = tree.headerItem()
+    total_col, grand_col = 7, 8
+    phase_header_font = header_item.font(total_col)
+    assert phase_header_font.bold() and phase_header_font.italic()
+    grand_header_font = header_item.font(grand_col)
+    assert grand_header_font.bold() and not grand_header_font.italic()
+    item_row = item_rows(detail)[0]
+    assert item_row.font(total_col).bold() and item_row.font(total_col).italic()
+    assert item_row.font(grand_col).bold() and not item_row.font(grand_col).italic()
+    # a plain group column is neither bold nor italic
+    assert not header_item.font(6).bold() and not item_row.font(6).italic()
 
 
 def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
@@ -1241,7 +1364,7 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     settings.setValue(
         "columns/project-items",
-        "code:100,description:180,qty:60,price:80,total:120,currency:70,total_default:110",
+        "code:100,description:180,qty:60,price:80,total:120,currency:70",
     )
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
@@ -1272,7 +1395,6 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
         "price",
         "total",
         "currency",
-        "total_default",
     }
     # saving a new item from the panel keeps the tree populated
     detail.add_item()

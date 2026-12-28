@@ -60,7 +60,6 @@ ITEM_COLUMNS: list[tuple[str, str, bool]] = [
     ("price", "Unit price", False),
     ("total", "Total in local currency", False),
     ("currency", "Currency", False),
-    ("total_default", "Total", False),
 ]
 """Line-item table columns as (key, header msgid, locked) in display order.
 
@@ -69,22 +68,22 @@ header state. The locked CBS-code column is always visible and first (the
 analog of the overview's Name). ``description`` carries the CBS entry's
 title from the project's template on entry rows and the line item's own
 text on item rows. ``currency`` is the line item's currency code; ``total``
-is the line total
-in the item's own currency ("Total in local currency"), ``total_default``
-the converted total in the project's primary currency, shown as "Total"
-(the only column entry rows aggregate).
+is the line total in the item's own currency ("Total in local currency").
+The converted total in the project's primary currency is NOT a static
+column anymore — it lives in the dynamic "Grand total" column appended after
+the configured columns (see ``ProjectDetailScreen._apply_group_columns``).
+Persisted configurations naming the removed ``total_default`` key are
+ignored like any unknown key.
 """
 
 DEFAULT_ITEM_COLUMNS = (
     "code",
     "description",
     "currency",
-    "total_default",
 )
-"""Column keys visible when no configuration is stored: only "Total" (the
-project-currency total) of the numeric columns; Qty, Unit price, and
-"Total in local currency" are hidden by default."""
-"""Column keys visible when no configuration is stored."""
+"""Column keys visible when no configuration is stored: Qty, Unit price, and
+"Total in local currency" are hidden by default; the project-currency total
+is always shown in the dynamic "Grand total" column."""
 
 ITEM_COLUMN_INDEX = {
     key: index for index, (key, _label, _locked) in enumerate(ITEM_COLUMNS)

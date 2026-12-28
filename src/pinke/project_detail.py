@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -19,7 +20,6 @@ from pinke.models import (
     LineItem,
     LineItemAllocation,
     Project,
-    converted_total,
     format_amount,
     line_total,
 )
@@ -97,7 +97,7 @@ class ProjectDetailScreen(QWidget):
         self._rows: list[tuple[str, object]] = []  # visible rows in display order
         self.collapse_tracker = CollapseTracker()  # entry codes the user collapsed
         self._syncing = False  # True while the tree is rebuilt programmatically
-
+        self._collapsed_phases: set[int] = set()  # phase ids with collapsed columns
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
         self.template_label = QLabel("")
@@ -112,7 +112,6 @@ class ProjectDetailScreen(QWidget):
                 ITEM_COLUMN_INDEX["qty"],
                 ITEM_COLUMN_INDEX["price"],
                 ITEM_COLUMN_INDEX["total"],
-                ITEM_COLUMN_INDEX["total_default"],
             ),
         )
         self.column_config = ColumnConfig(
@@ -125,6 +124,12 @@ class ProjectDetailScreen(QWidget):
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths
+        bold = self.items_tree.font()
+        bold.setBold(True)
+        self._grand_total_font = bold  # "Grand total" column: bold
+        phase_total_font = QFont(bold)
+        phase_total_font.setItalic(True)
+        self._phase_total_font = phase_total_font  # phase "Total" columns: bold+italic
         self.items_tree.itemSelectionChanged.connect(self._on_selection)
         self.items_tree.itemClicked.connect(self._on_item_clicked)
         self.collapse_tracker.attach(
@@ -151,6 +156,7 @@ class ProjectDetailScreen(QWidget):
         tree_layout.setSpacing(0)
         self.group_band = GroupHeaderBand(self.items_tree, self.tree_container)
         self.group_band.hide()
+        self.group_band.group_clicked.connect(self._on_group_clicked)
         tree_layout.addWidget(self.group_band)
         tree_layout.addWidget(self.items_tree, 1)
 
@@ -202,6 +208,7 @@ class ProjectDetailScreen(QWidget):
         self._selected = None
         self._selected_item_id = None
         self.collapse_tracker.collapsed.clear()
+        self._collapsed_phases.clear()
         self._close_panel()
         self.title_label.setText(project.name)
         template = self.storage.get_template(project.cbs_template_id)
@@ -251,8 +258,8 @@ class ProjectDetailScreen(QWidget):
                 set_tree_cells(
                     self.items_tree,
                     entry_row,
-                    # entry rows aggregate exclusively in the default currency
-                    (node.code, titles.get(node.code, ""), "", "", "", "", node.total),
+                    # entry rows aggregate exclusively in the "Grand total" column
+                    (node.code, titles.get(node.code, ""), "", "", "", ""),
                     currency,
                 )
                 entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
@@ -293,7 +300,6 @@ class ProjectDetailScreen(QWidget):
                             (line_item.unit_price, item_currency),
                             (line_total(line_item), item_currency),
                             line_item.currency_code or "",
-                            (converted_total(line_item), currency),
                         ),
                         currency,
                     )
@@ -352,17 +358,22 @@ class ProjectDetailScreen(QWidget):
         First level: one group per configured phase, shown as a labeled span
         in the band above the header. Second level: inside each phase group,
         one column per configured subproject headed with the subproject's
-        name, followed by a "Total" column for the phase. The last column on
-        the far right is the "Grand total". With subprojects but no phases, a
-        single unnamed group holds the subproject columns; with neither, no
-        group columns are added.
+        name, followed by a bold+italic "Total" column for the phase. The last
+        column on the far right is always the bold "Grand total" (even without
+        phases/subprojects — it carries the row's project-currency total).
+        With subprojects but no phases, a single unnamed group holds the
+        subproject columns. A phase in ``_collapsed_phases`` shows only its
+        "Total" column; its subproject columns are hidden.
         """
         base = len(ITEM_COLUMNS)
         self._combo_columns: dict[tuple[int | None, int], int] = {}
         self._phase_total_columns: dict[int, int] = {}
+        self._phase_combo_columns: dict[int, list[int]] = {}
+        self._band_phase_ids: list[int | None] = []
         self._grand_total_column: int | None = None
         col = base
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        header = self.items_tree.header()
         header_item = self.items_tree.headerItem()
         groups = [(phase.id, phase.name) for phase in phases]
         if not groups and subprojects:
@@ -370,25 +381,60 @@ class ProjectDetailScreen(QWidget):
         band_groups: list[tuple[str, int, int]] = []
         for phase_id, phase_name in groups:
             first = col
+            combo_cols: list[int] = []
             for sub in subprojects:
                 self._combo_columns[(phase_id, sub.id)] = col
                 header_item.setText(col, sub.name)
+                combo_cols.append(col)
                 col += 1
             if phase_id is not None:
                 self._phase_total_columns[phase_id] = col
+                self._phase_combo_columns[phase_id] = combo_cols
                 header_item.setText(col, tr("Total"))
+                header_item.setFont(col, self._phase_total_font)
                 col += 1
             band_groups.append((phase_name, first, col - 1))
-        if groups:
-            self._grand_total_column = col
-            header_item.setText(col, tr("Grand total"))
-            col += 1
+            self._band_phase_ids.append(phase_id)
+        # the "Grand total" is always the last column, also without groups
+        self._grand_total_column = col
+        header_item.setText(col, tr("Grand total"))
+        header_item.setFont(col, self._grand_total_font)
+        col += 1
         self.items_tree.setColumnCount(col)
         for c in range(base, col):
             header_item.setTextAlignment(c, right)
-            self.items_tree.header().resizeSection(c, 110)
-        self.group_band.set_groups(band_groups)
+            header.resizeSection(c, 110)
+        # a collapsed phase shows only its "Total" column
+        for phase_id, combo_cols in self._phase_combo_columns.items():
+            hidden = phase_id in self._collapsed_phases
+            for c in combo_cols:
+                header.setSectionHidden(c, hidden)
+        self.group_band.set_groups(
+            band_groups,
+            collapsed={
+                index
+                for index, phase_id in enumerate(self._band_phase_ids)
+                if phase_id is not None and phase_id in self._collapsed_phases
+            },
+        )
         self.group_band.setVisible(any(label for label, _f, _l in band_groups))
+
+    def _on_group_clicked(self, index: int) -> None:
+        """Toggle the clicked phase group: collapsed shows only its "Total" column."""
+        if index >= len(self._band_phase_ids):
+            return
+        phase_id = self._band_phase_ids[index]
+        if phase_id is None:
+            return
+        collapsed = phase_id not in self._collapsed_phases
+        if collapsed:
+            self._collapsed_phases.add(phase_id)
+        else:
+            self._collapsed_phases.discard(phase_id)
+        for c in self._phase_combo_columns.get(phase_id, []):
+            self.items_tree.header().setSectionHidden(c, collapsed)
+        self.group_band.set_collapsed(index, collapsed)
+        self.column_config.column_widths.refresh_layout()
 
     def _item_allocations(
         self, allocations: dict[int, list[LineItemAllocation]], item: LineItem
@@ -432,7 +478,8 @@ class ProjectDetailScreen(QWidget):
 
         Each (phase, subproject) column shows the converted total for exactly
         that combination (empty when zero); each phase "Total" column and the
-        "Grand total" column always show their formatted amount.
+        "Grand total" column always show their formatted amount, both in bold
+        (the phase "Total" additionally italic).
         """
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         for (phase_id, sub_id), col in self._combo_columns.items():
@@ -443,9 +490,11 @@ class ProjectDetailScreen(QWidget):
             amount = phase_sums.get(phase_id, 0.0)
             row.setText(col, format_amount(amount, currency))
             row.setTextAlignment(col, right)
+            row.setFont(col, self._phase_total_font)
         if self._grand_total_column is not None:
             row.setText(self._grand_total_column, format_amount(grand, currency))
             row.setTextAlignment(self._grand_total_column, right)
+            row.setFont(self._grand_total_column, self._grand_total_font)
 
     def _restore_selection(self) -> None:
         """Reselect the previous row, expanding its ancestors to reveal it."""

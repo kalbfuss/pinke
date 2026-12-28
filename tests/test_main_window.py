@@ -365,7 +365,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Einzelpreis",
         "Gesamt in lokaler Währung",
         "Währung",
-        "Gesamt",
+        "Gesamtsumme",
     ]
     assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
     assert action_texts(win) == [

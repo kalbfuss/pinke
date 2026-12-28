@@ -83,10 +83,10 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     assert rate.currency_code == "EUR"
     assert rate.buy_price == 1.10
     assert emitted == [True]  # rates_changed fired exactly once
-    # the open project view was refreshed: the Total column shows converted values
+    # the open project view was refreshed: the "Grand total" column shows converted values
     assert detail.total_label.text() == "Total: 260.00 CHF"
     rows = _item_rows_by_description(detail)
-    assert rows["eur item"].text(6) == "110.00 CHF"  # "Total" (project currency)
+    assert rows["eur item"].text(6) == "110.00 CHF"  # "Grand total" (project currency)
     assert rows["eur item"].text(4) == "100.00 €"  # "Total in local currency"
     assert rows["eur item"].text(5) == "EUR"
 
@@ -268,7 +268,7 @@ def test_line_item_panel_has_currency_field_defaulting_to_project(window):
 
 
 def test_items_columns_default_visibility(window):
-    """By default Qty, Unit price, and Total in local currency are hidden; Total is shown."""
+    """By default Qty, Unit price, and Total in local currency are hidden; Grand total is shown."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     header = detail.items_tree.header()
@@ -276,4 +276,4 @@ def test_items_columns_default_visibility(window):
     assert header.isSectionHidden(2)  # Qty
     assert header.isSectionHidden(3)  # Unit price
     assert header.isSectionHidden(4)  # Total in local currency
-    assert not header.isSectionHidden(6)  # Total (project currency)
+    assert not header.isSectionHidden(6)  # "Grand total" (project currency)

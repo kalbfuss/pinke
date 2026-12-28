@@ -8,8 +8,8 @@ generic widgets in ``ui_helpers``.
 """
 from __future__ import annotations
 from collections.abc import Callable
-from PySide6.QtCore import QModelIndex, QRect, Qt, Signal
-from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPalette, QPen
+from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt, Signal
+from PySide6.QtGui import QDropEvent, QIcon, QPainter, QPalette, QPen, QPolygon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -321,26 +321,48 @@ class GroupHeaderBand(QWidget):
     """First-level group band shown above a tree's own header row.
 
     Paints one labeled span per column group (e.g. one per project phase),
-    spanning the group's columns including its total column. The spans are
-    aligned to the tree header's section geometry and follow column
-    resizes, moves, and horizontal scrolling. Place the band directly
-    above the tree in a vertical layout with zero margins.
+    spanning the group's visible columns including its total column. The spans
+    use the same background color as the other captions (the window
+    background), and they are aligned to the tree header's section geometry,
+    following column resizes, moves, and horizontal scrolling. Clicking a
+    labeled span emits ``group_clicked`` with the span's index (the
+    collapse/expand toggle); a small triangle at the span's left edge shows
+    the state (pointing right = collapsed, down = expanded). Place the band
+    directly above the tree in a vertical layout with zero margins.
     """
+
+    group_clicked = Signal(int)
+    """Emitted with the clicked span's index in ``_groups``."""
 
     def __init__(self, tree: QTreeWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._tree = tree
         self._groups: list[tuple[str, int, int]] = []  # (label, first col, last col)
+        self._collapsed: set[int] = set()  # indices of the collapsed spans
         header = tree.header()
         header.sectionResized.connect(lambda *_: self.update())
         header.sectionMoved.connect(lambda *_: self.update())
         tree.horizontalScrollBar().valueChanged.connect(lambda *_: self.update())
         self.setFixedHeight(self.fontMetrics().height() + 8)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # purely decorative grouping
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # toggled by mouse click
 
-    def set_groups(self, groups: list[tuple[str, int, int]]) -> None:
-        """Set the labeled column spans as ``(label, first column, last column)``."""
+    def set_groups(
+        self, groups: list[tuple[str, int, int]], collapsed: set[int] | None = None
+    ) -> None:
+        """Set the labeled column spans as ``(label, first column, last column)``.
+
+        ``collapsed`` holds the indices of the spans currently collapsed.
+        """
         self._groups = list(groups)
+        self._collapsed = set(collapsed or ())
+        self.update()
+
+    def set_collapsed(self, index: int, collapsed: bool) -> None:
+        """Mark span ``index`` collapsed or expanded and repaint."""
+        if collapsed:
+            self._collapsed.add(index)
+        else:
+            self._collapsed.discard(index)
         self.update()
 
     def group_rects(self) -> list[tuple[str, int, int]]:
@@ -366,21 +388,69 @@ class GroupHeaderBand(QWidget):
                 rects.append((label, offset + x, width))
         return rects
 
+    def _span_at(self, pos: QPoint) -> int | None:
+        """The index of the span containing ``pos``, or None."""
+        for index, (_label, x, width) in enumerate(self.group_rects()):
+            if x <= pos.x() < x + width:
+                return index
+        return None
+
+    def mouseReleaseEvent(self, event) -> None:
+        """Emit ``group_clicked`` when a labeled span is clicked."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self._span_at(event.position().toPoint())
+            if index is not None and self._groups[index][0]:
+                self.group_clicked.emit(index)
+                event.accept()
+                return
+        super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        """Pointing-hand cursor over a clickable span."""
+        if self._span_at(event.position().toPoint()) is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.unsetCursor()
+        super().leaveEvent(event)
+
     def paintEvent(self, event) -> None:
-        """Paint the group spans: a button-colored rect with the centered label."""
+        """Paint the spans in the window background (like the other captions).
+
+        Each labeled span carries a small state triangle at its left edge
+        (right = collapsed, down = expanded) and the centered label.
+        """
         painter = QPainter(self)
-        painter.fillRect(self.rect(), self.palette().color(QPalette.ColorRole.Window))
-        for label, x, width in self.group_rects():
+        window = self.palette().color(QPalette.ColorRole.Window)
+        painter.fillRect(self.rect(), window)
+        text_color = self.palette().color(QPalette.ColorRole.WindowText)
+        for index, (label, x, width) in enumerate(self.group_rects()):
             if not label:
                 continue
             rect = QRect(x, 1, width, self.height() - 2)
-            painter.fillRect(rect, self.palette().color(QPalette.ColorRole.Button))
-            painter.setPen(self.palette().color(QPalette.ColorRole.ButtonText))
+            painter.fillRect(rect, window)
+            cx = rect.left() + 8
+            cy = rect.center().y()
+            if index in self._collapsed:  # collapsed: pointing right
+                triangle = QPolygon(
+                    [QPoint(cx - 3, cy - 4), QPoint(cx - 3, cy + 4), QPoint(cx + 4, cy)]
+                )
+            else:  # expanded: pointing down
+                triangle = QPolygon(
+                    [QPoint(cx - 4, cy - 3), QPoint(cx + 4, cy - 3), QPoint(cx, cy + 4)]
+                )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(text_color)
+            painter.drawPolygon(triangle)
+            painter.setPen(text_color)
             text = painter.fontMetrics().elidedText(
-                label, Qt.TextElideMode.ElideRight, width - 8
+                label, Qt.TextElideMode.ElideRight, width - 20
             )
             painter.drawText(
-                rect.adjusted(4, 0, -4, 0),
+                rect.adjusted(16, 0, -4, 0),
                 Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter,
                 text,
             )
