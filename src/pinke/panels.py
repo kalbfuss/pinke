@@ -1354,6 +1354,8 @@ class LineItemEditorPanel(EditorPanelBase):
 
         The allocation rows come from storage; a legacy item without stored
         allocations gets a single unassigned row carrying its whole quantity.
+        One empty row is always appended at the end, so further cost rows
+        can be added (filling the last row appends the next empty one).
 
         A legacy item whose code is not a lowest-level entry keeps that
         code as an extra picker entry, so it stays selected and saving
@@ -1382,6 +1384,7 @@ class LineItemEditorPanel(EditorPanelBase):
                     self._new_alloc_row(alloc.phase_id, alloc.subproject_id, f"{alloc.quantity:g}")
             else:
                 self._new_alloc_row(None, None, f"{item.quantity:g}")
+            self._new_alloc_row()  # empty row for adding further costs
         finally:
             self._filling = False
             self._append_pending = False

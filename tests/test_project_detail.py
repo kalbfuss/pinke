@@ -1002,9 +1002,11 @@ def test_save_stores_allocations_and_sums_the_quantity(window):
         (phase.id, sub.id, 2.0),
         (None, None, 3.0),
     ]
-    # edit mode shows the stored rows
-    assert panel.alloc_table.rowCount() == 2
+    # edit mode shows the stored rows plus one empty row for adding more
+    assert panel.alloc_table.rowCount() == 3
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
+    assert panel.alloc_table.item(2, panel.QUANTITY_COL).text() == ""
+    assert panel.alloc_table.item(2, panel.PHASE_COL).text() == "—"
 
 
 def test_save_with_duplicate_phase_subproject_combination_fails(window):
@@ -1285,3 +1287,37 @@ def test_alloc_combo_pick_via_editor_keeps_ids_on_save(window, qapp):
     # the reloaded edit panel shows the names, not the empty entry
     assert panel.alloc_table.item(0, panel.PHASE_COL).text() == "Planung"
     assert panel.alloc_table.item(0, panel.SUBPROJECT_COL).text() == "Building"
+
+
+def test_edit_mode_has_empty_row_for_adding_costs(window, qapp):
+    """Opening an existing item appends one empty row at the end of the
+    allocation table; filling it adds the cost on save."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planung")
+    sub = window.storage.create_subproject(project.id, "Building")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "Parcel", 2, 10.0, "011")
+    window.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
+    detail.refresh()
+    select_item_row(detail, 0)
+    panel = detail.panel
+    qapp.processEvents()
+    # stored row + trailing empty row
+    assert panel.alloc_table.rowCount() == 2
+    assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
+    assert panel.alloc_table.item(1, panel.QUANTITY_COL).text() == ""
+    # fill the empty row: phase Planung again is a duplicate key only with the
+    # same subproject; use no subproject here
+    _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planung", phase.id)
+    set_alloc_qty(panel, "3", row=1)
+    qapp.processEvents()
+    assert panel.alloc_table.rowCount() == 3  # another empty row was appended
+    panel.save_button.click()
+    qapp.processEvents()
+    assert panel.error_label.text() == ""
+    allocs = window.storage.allocations_for_item(item.id)
+    assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
+        (phase.id, sub.id, 2.0),
+        (phase.id, None, 3.0),
+    ]
+    assert window.storage.line_items_for_project(project.id)[0].quantity == 5.0
