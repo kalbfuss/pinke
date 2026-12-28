@@ -5,6 +5,7 @@ from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
+    QFormLayout,
     QHeaderView,
     QToolButton,
     QTreeWidget,
@@ -1862,6 +1863,75 @@ def test_overview_subprojects_section_flush_under_short_description(window, qapp
     # gaps are kept elsewhere: a spacer item sits between the form and the description
     form_spacer = layout.itemAt(desc - 1)
     assert form_spacer is not None and form_spacer.widget() is None and form_spacer.layout() is None
+
+
+def test_rebuilt_detail_view_structure(window, qapp):
+    """The rebuilt detail view lists its elements in the specified order."""
+    make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = window.overview.panel
+    layout = panel.content_layout
+
+    def widget_at(index):
+        item = layout.itemAt(index)
+        return item.widget() if item is not None else None
+
+    # scroll area wraps the content; horizontal scrollbar stays off
+    assert panel.scroll_area.widget() is panel.content
+    assert (
+        panel.scroll_area.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    # top to bottom: close button, gap, form, gap, description editor,
+    # subprojects label, gap, table, buttons, gap, phases label, gap, table,
+    # buttons, gap, error label, gap, Save/Delete row, stretch
+    assert widget_at(0) is panel.close_button
+    form = widget_at(2)
+    assert form is not None and isinstance(form.layout(), QFormLayout)
+    assert layout.indexOf(panel.description) == 4
+    assert layout.indexOf(panel.subprojects_label) == 5
+    assert layout.indexOf(panel.subprojects_tree) == 7
+    assert layout.indexOf(panel.phases_label) == 10
+    assert layout.indexOf(panel.phases_tree) == 12
+    assert widget_at(15) is panel.error_label
+    action_row = layout.itemAt(layout.count() - 2).layout()
+    assert action_row is not None
+    assert action_row.indexOf(panel.save_button) >= 0  # Save/Delete last
+    assert action_row.indexOf(panel.delete_button) >= 0
+    # the form fields in the requested order
+    form_layout = form.layout()
+    assert form_layout.rowCount() == 7
+    expected_fields = [
+        panel.name_input,
+        panel.folder_combo,
+        panel.template_combo,
+        panel.currency_combo,
+        panel.sponsor_input,
+        panel.manager_input,
+        panel.location_input,
+    ]
+    for row, field in enumerate(expected_fields):
+        item = form_layout.itemAt(row, QFormLayout.ItemRole.FieldRole)
+        assert item is not None and item.widget() is field
+    # both tables: two columns, "Pos." content-fitted, "Name" stretching
+    for tree in (panel.subprojects_tree, panel.phases_tree):
+        assert tree.columnCount() == 2
+        header = tree.header()
+        assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.ResizeToContents
+        assert header.sectionResizeMode(1) == QHeaderView.ResizeMode.Stretch
+    # each section's button row: Add, Edit, Delete in order
+    for row_index, add, edit, delete in (
+        (8, panel.add_subproject_button, panel.edit_subproject_button, panel.delete_subproject_button),
+        (13, panel.add_phase_button, panel.edit_phase_button, panel.delete_phase_button),
+    ):
+        row = layout.itemAt(row_index).layout()
+        assert row is not None
+        assert row.indexOf(add) == 0
+        assert row.indexOf(edit) == 1
+        assert row.indexOf(delete) == 2
 
 
 def test_project_panel_scrolls_vertically_when_window_is_short(window, qapp):

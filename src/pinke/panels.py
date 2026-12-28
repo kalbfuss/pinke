@@ -129,27 +129,24 @@ class EditorPanelBase(QWidget):
 
 
 class ProjectEditorPanel(EditorPanelBase):
-    """Editable detail panel right of the project tree: all data + actions.
+    """Rebuilt project detail view: the editable panel right of the project tree.
 
     Two modes: editing an existing project (``show_project``) and creating a
-    new one (``show_new``). The panel is pure presentation and user input;
-    the owning ``ProjectListScreen`` reads ``field_values()`` and calls the
-    storage. A folder picker below the name field chooses the containing
-    folder (top level when none is picked), complementing drag'n'drop; the
-    screen reads ``selected_folder_id()`` on Save. The short description is a
-    push-mode ``DescriptionField`` whose height
-    the user drags at the field's bottom edge; an adjusted height is
-    persisted in QSettings and restored on the next start, and enlarging
-    the field pushes the content below it down. All content lives in a
-    vertical scroll area, so a short view shows a vertical scrollbar
-    instead of clipping elements. Above the
-    Save/Delete buttons a "Subprojects" section lists the project's
-    subprojects (position + name only), flush under the short description,
-    followed by a "Project phases" section with a normal gap between the
-    two sections; both offer Add/Edit/Delete buttons and drag'n'drop
-    reordering, kept as pending changes and
-    stored when the owning screen saves the panel. All texts go through
-    ``tr()`` and follow the active language.
+    new one (``show_new``). The panel is pure presentation and user input; the
+    owning ``ProjectListScreen`` reads ``field_values()`` and calls the
+    storage. Built top to bottom: the X close button in the top-right
+    corner, the form (Name, Folder, CBS template, Currency, Sponsor, Project
+    manager, Location), the push-mode ``DescriptionField`` for the short
+    description (height dragged at its bottom edge, persisted, pushing the
+    content below down), the Subprojects section, the Project phases section
+    (each a label, a Pos./Name table, and an Add/Edit/Delete row), and last
+    the Save/Delete buttons. All content lives in a vertical scroll area
+    (horizontal scrollbar off), so a short view shows a vertical scrollbar
+    instead of clipping elements. The panel's width is adjusted at its left
+    edge and persisted by the owning screen's ``PanelWidthController``.
+    Subproject/phase changes are kept as pending and stored only when the
+    owning screen saves the panel. All texts go through ``tr()`` and follow
+    the active language.
     """
 
     def __init__(
@@ -159,14 +156,34 @@ class ProjectEditorPanel(EditorPanelBase):
         self.storage = storage
         self.settings = settings
         self.project_id: int | None = None
+        """The edited project's id in edit mode, None in create mode."""
+        self.folder_id: int | None = None
+        """The target folder in create mode (None = top level)."""
         self._pending_order: list[int] | None = None
         """Subproject ids in the drag'n'drop order, not yet stored."""
         self._pending_phase_order: list[int] | None = None
         """Phase ids in the drag'n'drop order, not yet stored."""
-        """The edited project's id in edit mode, None in create mode."""
-        self.folder_id: int | None = None
-        """The target folder in create mode (None = top level)."""
 
+        self._build_fields()
+        self.description = DescriptionField(
+            settings,
+            DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_DESCRIPTION_HEIGHT,
+            self,
+            push_down=True,
+        )
+        # aliases kept for call sites and tests
+        self.description_label = self.description.label
+        self.description_edit = self.description.edit
+        self._build_sections()
+        self._assemble_layout()
+        self._load_templates()
+        self._load_currencies()
+        self._load_folders()
+        self.retranslate()
+
+    def _build_fields(self) -> None:
+        """Create the seven labeled form fields in display order."""
         self.name_label = QLabel()
         self.folder_label = QLabel()
         self.template_label = QLabel()
@@ -192,6 +209,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
 
+    def _build_form(self) -> QWidget:
+        """Assemble the form widget with the fields in display order."""
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
@@ -201,63 +220,72 @@ class ProjectEditorPanel(EditorPanelBase):
         form.addRow(self.sponsor_label, self.sponsor_input)
         form.addRow(self.manager_label, self.manager_input)
         form.addRow(self.location_label, self.location_input)
+        return form_widget
 
-        self.description = DescriptionField(
-            settings,
-            DESCRIPTION_HEIGHT_SETTING_KEY,
-            DEFAULT_DESCRIPTION_HEIGHT,
-            self,
-            push_down=True,
-        )
-        # aliases kept for call sites and tests
-        self.description_label = self.description.label
-        self.description_edit = self.description.edit
+    def _make_list_tree(self) -> ReorderableTree:
+        """A two-column reorderable table: "Pos." fits its content, "Name" stretches.
 
+        The tree is height-capped so each section stays compact; overflow of
+        the whole panel content is handled by the scroll area.
+        """
+        tree = ReorderableTree(["Pos.", "Name"], numeric_columns=(0,))
+        header = tree.header()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        tree.setMinimumHeight(60)
+        tree.setMaximumHeight(90)
+        return tree
+
+    def _make_button_row(
+        self,
+    ) -> tuple[QPushButton, QPushButton, QPushButton, QHBoxLayout]:
+        """An Add/Edit/Delete button row with a trailing stretch."""
+        add_button = QPushButton()
+        edit_button = QPushButton()
+        delete_button = QPushButton()
+        buttons = QHBoxLayout()
+        buttons.addWidget(add_button)
+        buttons.addWidget(edit_button)
+        buttons.addWidget(delete_button)
+        buttons.addStretch(1)
+        return add_button, edit_button, delete_button, buttons
+
+    def _build_sections(self) -> None:
+        """Create the subprojects and phases sections (label, table, buttons)."""
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
-        self.subprojects_tree = ReorderableTree(["Pos.", "Name"], numeric_columns=(0,))
-        # the position column fits its two-digit content, the name column
-        # takes the remaining width
-        subprojects_header = self.subprojects_tree.header()
-        subprojects_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        subprojects_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        # fixed-height, scrollable list; the cap keeps the section compact, so
-        # overflow of the whole panel content is handled by the scroll area
-        self.subprojects_tree.setMinimumHeight(60)
-        self.subprojects_tree.setMaximumHeight(90)
+        self.subprojects_tree = self._make_list_tree()
         self.subprojects_tree.reordered.connect(self._on_subprojects_reordered)
-        self.add_subproject_button = QPushButton()
-        self.edit_subproject_button = QPushButton()
-        self.delete_subproject_button = QPushButton()
-        subproject_buttons = QHBoxLayout()
-        subproject_buttons.addWidget(self.add_subproject_button)
-        subproject_buttons.addWidget(self.edit_subproject_button)
-        subproject_buttons.addWidget(self.delete_subproject_button)
-        subproject_buttons.addStretch(1)
+        (
+            self.add_subproject_button,
+            self.edit_subproject_button,
+            self.delete_subproject_button,
+            self._subprojects_buttons,
+        ) = self._make_button_row()
 
         self.phases_label = QLabel()
         self.phases_label.setWordWrap(True)
-        self.phases_tree = ReorderableTree(["Pos.", "Name"], numeric_columns=(0,))
-        # same column behavior as the subprojects tree: Pos. fits its
-        # two-digit content, Name takes the remaining width
-        phases_header = self.phases_tree.header()
-        phases_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        phases_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.phases_tree.setMinimumHeight(60)
-        self.phases_tree.setMaximumHeight(90)
+        self.phases_tree = self._make_list_tree()
         self.phases_tree.reordered.connect(self._on_phases_reordered)
-        self.add_phase_button = QPushButton()
-        self.edit_phase_button = QPushButton()
-        self.delete_phase_button = QPushButton()
-        phase_buttons = QHBoxLayout()
-        phase_buttons.addWidget(self.add_phase_button)
-        phase_buttons.addWidget(self.edit_phase_button)
-        phase_buttons.addWidget(self.delete_phase_button)
-        phase_buttons.addStretch(1)
+        (
+            self.add_phase_button,
+            self.edit_phase_button,
+            self.delete_phase_button,
+            self._phases_buttons,
+        ) = self._make_button_row()
 
-        # All panel content lives in a scroll area: when the view's height is
-        # not sufficient for every element, a vertical scrollbar appears
-        # instead of clipping; horizontally the content always fits.
+    def _assemble_layout(self) -> None:
+        """Place all content in a scroll area with explicit spacers.
+
+        The scroll area shows a vertical scrollbar when the view's height is
+        not sufficient for every element (horizontally the content always
+        fits). The content layout uses spacing 0 with explicit spacers:
+        flush between the description field and the subprojects label, the
+        style-default gap between each section label and its tree and between
+        the two sections, gaps around the form, the error label, and the
+        action buttons, and a trailing stretch so spare space stays at the
+        bottom.
+        """
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(
@@ -273,25 +301,20 @@ class ProjectEditorPanel(EditorPanelBase):
         layout.setSpacing(0)  # no implicit gaps; spacers mark the wanted ones
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addSpacing(gap)
-        layout.addWidget(form_widget)
+        layout.addWidget(self._build_form())
         layout.addSpacing(gap)
         # the description field has a fixed, user-dragged height: growing it
         # pushes the sections below down instead of shrinking a buffer
         layout.addWidget(self.description)
-        # the subprojects section sits flush under the short description:
-        # no spacing between the field and its label
-        layout.addWidget(self.subprojects_label)
-        # same gap between the section label and its tree as between the
-        # "Short description" label and its text field (the style default)
-        layout.addSpacing(gap)
+        layout.addWidget(self.subprojects_label)  # flush under the field
+        layout.addSpacing(gap)  # label -> tree, like description label -> edit
         layout.addWidget(self.subprojects_tree)
-        layout.addLayout(subproject_buttons)
-        # normal gap between the subprojects and phases sections
-        layout.addSpacing(gap)
+        layout.addLayout(self._subprojects_buttons)
+        layout.addSpacing(gap)  # between the two sections
         layout.addWidget(self.phases_label)
-        layout.addSpacing(gap)
+        layout.addSpacing(gap)  # label -> tree
         layout.addWidget(self.phases_tree)
-        layout.addLayout(phase_buttons)
+        layout.addLayout(self._phases_buttons)
         layout.addSpacing(gap)
         layout.addWidget(self.error_label)
         layout.addSpacing(gap)
@@ -301,11 +324,6 @@ class ProjectEditorPanel(EditorPanelBase):
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(self.scroll_area)
-
-        self._load_templates()
-        self._load_currencies()
-        self._load_folders()
-        self.retranslate()
 
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
