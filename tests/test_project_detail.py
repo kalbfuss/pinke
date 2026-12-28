@@ -628,10 +628,10 @@ def test_detail_screen_amounts_use_the_projects_currency(window):
     detail = open_project_tab(window, project)
     detail.refresh()
 
-    assert project_total_text(detail) == "$100"
+    assert project_total_text(detail) == "$ 100"
     item_row = item_rows(detail)[0]
-    assert item_row.text(3) == "$50"
-    assert item_row.text(4) == "$100"
+    assert item_row.text(3) == "$ 50"
+    assert item_row.text(4) == "$ 100"
 
 
 def test_detail_screen_amounts_follow_a_currency_change(window):

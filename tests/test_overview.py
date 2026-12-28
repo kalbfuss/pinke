@@ -895,7 +895,7 @@ def test_overview_total_uses_the_projects_currency(window):
         tree_row(window.overview.tree, r)[0]: tree_row(window.overview.tree, r)
         for r in range(len(tree_items(window.overview.tree)))
     }
-    assert rows["Dollar"][TOTAL_COLUMN] == "$100"
+    assert rows["Dollar"][TOTAL_COLUMN] == "$ 100"
     assert rows["Euro"][TOTAL_COLUMN] == "100 €"
 
 

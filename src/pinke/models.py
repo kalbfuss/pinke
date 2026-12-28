@@ -246,14 +246,14 @@ def format_amount(value: float, currency: Currency | None = None) -> str:
     replaceable through the custom-separator override. When a ``currency`` is
     given, its symbol is placed before or after the amount as recorded in
     ``symbol_position``; a currency without a symbol falls back to its
-    3-letter code. A symbol before the amount is written without a space
-    ("$100"), everything else with one ("100 €", "100 CHF", "CHF 100").
+    3-letter code. The currency token is always separated from the amount
+    by a space, whether it stands before or after it ("$ 100", "CHF 100",
+    "100 €", "100 CHF").
     """
     amount = format_number(value)
     if currency is None:
         return amount
     token = currency.symbol or currency.code
     if currency.symbol_position == PREFIX:
-        separator = "" if currency.symbol else " "
-        return f"{token}{separator}{amount}"
+        return f"{token} {amount}"
     return f"{amount} {token}"

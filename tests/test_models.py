@@ -75,11 +75,11 @@ def test_format_amount_with_suffix_symbol():
 
 
 def test_format_amount_with_prefix_symbol():
-    """A currency symbol before the amount is written without a space."""
+    """A currency symbol before the amount is separated by a space."""
     from pinke.models import Currency, PREFIX
 
     usd = Currency(code="USD", symbol="$", symbol_position=PREFIX)
-    assert format_amount(100, usd) == "$100"
+    assert format_amount(100, usd) == "$ 100"
 
 
 def test_format_amount_currency_without_symbol_falls_back_to_code():

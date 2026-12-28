@@ -48,8 +48,9 @@ configured currencies.
 The system SHALL render every displayed cost figure — the overview Total
 column, line-item unit prices and totals, and the project total — with the
 project's primary currency: the currency symbol placed before or after the
-amount as configured for that currency, or the 3-letter code after the
-amount when the currency has no symbol.
+amount as configured for that currency and separated from the amount by a
+space, or the 3-letter code after the amount when the currency has no
+symbol.
 
 #### Scenario: Currency with a symbol after the amount
 - **WHEN** a project uses EUR (€ after the amount) and a cost figure is displayed
@@ -57,12 +58,11 @@ amount when the currency has no symbol.
 
 #### Scenario: Currency with a symbol before the amount
 - **WHEN** a project uses USD ($ before the amount) and a cost figure is displayed
-- **THEN** the figure reads "$<amount>"
+- **THEN** the figure reads "$ <amount>"
 
 #### Scenario: Currency without a symbol
 - **WHEN** a project uses CHF (no symbol) and a cost figure is displayed
 - **THEN** the figure reads "<amount> CHF"
-
 ### Requirement: Exchange-rate table per project
 The system SHALL store one exchange-rate table per project in the
 `exchange_rates` table: one row per currency used by the project's line
