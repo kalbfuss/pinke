@@ -24,6 +24,7 @@ from pinke.i18n import (
 from pinke.project_detail import ProjectDetailScreen
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
+    project_total_text,
     menu_action,
     action_texts,
     table_headers,
@@ -260,7 +261,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Währung",
         "Gesamtsumme",
     ]
-    assert detail.total_label.text() == "Gesamt: 0 CHF"  # German decimal comma
+    assert project_total_text(detail) == "0 CHF"  # German decimal comma
     assert action_texts(win) == [
         "Position hinzufügen",
         "Löschen",
@@ -465,7 +466,7 @@ def test_undo_refreshes_open_project_tab(window):
 
     window.undo()
     assert len(item_rows(detail)) == 0
-    assert detail.total_label.text() == "Total: 0 CHF"
+    assert project_total_text(detail) == "0 CHF"
 
 
 def test_redo_closes_tabs_of_newly_deleted_projects(window):
@@ -560,7 +561,7 @@ def test_preferences_custom_separators_apply_immediately(window, monkeypatch):
     project = make_project(window, "Demo")
     window.storage.add_line_item(project.id, "x", 1, 1234567.891, "011")
     detail = open_project_tab(window, project)
-    assert detail.total_label.text() == "Total: 1,234,568 CHF"
+    assert project_total_text(detail) == "1,234,568 CHF"
 
     def fill(dialog):
         dialog.decimals_spin.setValue(2)
@@ -576,7 +577,7 @@ def test_preferences_custom_separators_apply_immediately(window, monkeypatch):
     assert window.settings.value(GROUP_SEPARATOR_SETTING_KEY) == ","
     assert decimal_separator_override() == "."
     assert group_separator_override() == ","
-    assert detail.total_label.text() == "Total: 1,234,567.89 CHF"
+    assert project_total_text(detail) == "1,234,567.89 CHF"
 
 
 def test_preferences_identical_separators_stay_open_with_error(window, monkeypatch):
@@ -638,7 +639,7 @@ def test_preferences_number_format_applies_immediately(window, monkeypatch):
     project = make_project(window, "Demo")
     window.storage.add_line_item(project.id, "x", 1, 131.5, "011")
     detail = open_project_tab(window, project)
-    assert detail.total_label.text() == "Total: 132 CHF"
+    assert project_total_text(detail) == "132 CHF"
 
     def fill(dialog):
         dialog.decimals_spin.setValue(2)
@@ -651,7 +652,7 @@ def test_preferences_number_format_applies_immediately(window, monkeypatch):
     assert str(window.settings.value(THOUSANDS_SEPARATOR_SETTING_KEY)).lower() == "false"
     assert current_decimals() == 2
     assert current_thousands_separator() is False
-    assert detail.total_label.text() == "Total: 131.50 CHF"
+    assert project_total_text(detail) == "131.50 CHF"
 
 
 def test_preferences_thousands_separator_renders_group_separator(window, monkeypatch):
@@ -659,7 +660,7 @@ def test_preferences_thousands_separator_renders_group_separator(window, monkeyp
     project = make_project(window, "Demo")
     window.storage.add_line_item(project.id, "x", 1, 1234567.891, "011")
     detail = open_project_tab(window, project)
-    assert detail.total_label.text() == "Total: 1,234,568 CHF"
+    assert project_total_text(detail) == "1,234,568 CHF"
 
     def fill(dialog):
         dialog.decimals_spin.setValue(2)
@@ -669,7 +670,7 @@ def test_preferences_thousands_separator_renders_group_separator(window, monkeyp
 
     assert current_decimals() == 2
     assert current_thousands_separator() is True
-    assert detail.total_label.text() == "Total: 1,234,567.89 CHF"
+    assert project_total_text(detail) == "1,234,567.89 CHF"
 
 
 def test_number_format_persists_across_restarts(tmp_path, qtbot):

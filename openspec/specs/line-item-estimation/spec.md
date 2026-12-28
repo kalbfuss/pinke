@@ -66,7 +66,7 @@ confirmation SHALL the line item be removed from the project.
 - **THEN** the line item is kept, the selection and the detail panel stay unchanged
 
 ### Requirement: Compute the project total
-The system SHALL display the project total as the sum of quantity × unit price over all line items, formatted as a currency amount with two decimal places.
+The system SHALL display the project total as the sum of quantity × unit price over all line items, formatted as a currency amount per the active number format, on the project root row's "Grand total" cell of the line-item tree; the detail view header SHALL NOT show a separate "Total" line.
 
 #### Scenario: Total with several line items
 - **WHEN** a project has line items of 2 × 50.00 and 3 × 10.50
@@ -196,16 +196,17 @@ that entry's node and marked with a warning icon.
 The project detail cost tree SHALL offer an Expand-to-level toolbar action
 that opens a menu directly below the toolbar button, listing every level
 present in the tree as "Level 1", "Level 2", … up to the tree's maximum
-depth (top-level entries are level 1); choosing a level shows exactly the
-rows up to that level, keeping the expansion state for the session.
+depth (the project root node is level 1, top-level entries are level 2);
+choosing a level shows exactly the rows up to that level, keeping the
+expansion state for the session.
 
 #### Scenario: Show the first two levels
 - **WHEN** the user opens the Expand-to-level menu and chooses Level 2
-- **THEN** all entry and line-item rows up to level 2 are visible and deeper nodes are collapsed
+- **THEN** all rows up to level 2 (project node plus top-level entry rows) are visible and deeper nodes are collapsed
 
 #### Scenario: Show only the top level
 - **WHEN** the user opens the Expand-to-level menu and chooses Level 1
-- **THEN** only the top-level entry rows are visible
+- **THEN** only the project root row is visible
 
 #### Scenario: Choose a level beyond the tree depth
 - **WHEN** the user chooses the highest level offered in the menu (the tree's maximum depth, at or beyond the deepest entry)
@@ -640,3 +641,23 @@ also with the currency appended.
 #### Scenario: Costs display with the currency, editing stays raw
 - **WHEN** a direct cost is entered in a cost cell with the unit of measure deactivated
 - **THEN** the cell displays the amount with the item's currency appended, and opening the editor shows the raw number without the currency
+
+### Requirement: Project root node and decluttered detail header
+The line-item tree SHALL have the project itself as its topmost node with the
+CBS code "Project" (translated); all entry rows SHALL be children of that
+node, and the project row SHALL show the aggregated project total in its
+"Grand total" column. The header of the project detail view SHALL show only
+the project title — no CBS template name next to it and no "Total" line under
+the heading.
+
+#### Scenario: Project node is the tree root
+- **WHEN** a project detail view is shown
+- **THEN** the topmost tree row carries the CBS code "Project" and all entry rows are its children
+
+#### Scenario: Project node shows the project total
+- **WHEN** a project has line items of 2 × 50.00 and 3 × 10.50
+- **THEN** the project root row's "Grand total" column shows the sum 131.50 (formatted per the active number format)
+
+#### Scenario: Header shows only the project title
+- **WHEN** the project detail view is displayed
+- **THEN** the project's name is shown as the heading, with no template name right of it and no total line under it

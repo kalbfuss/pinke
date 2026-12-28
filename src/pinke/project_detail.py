@@ -74,8 +74,10 @@ def _collapse_key(item: QTreeWidgetItem):
 class ProjectDetailScreen(QWidget):
     """Project detail tab: line items as a hierarchical CBS tree plus a panel.
 
-    The tree lists the template's CBS entries that carry costs (plus their
-    ancestors) with the subtree costs aggregated on the entry rows; line
+    The tree shows the project itself as the root row (CBS code "Project",
+    project total in the "Grand total" cell); below it the template's CBS
+    entries that carry costs (plus their ancestors) with the subtree costs
+    aggregated on the entry rows; line
     items are child rows of their entry, numbered when an entry has
     several. Selecting an item row opens the editable line-item panel
     right of the tree; the toolbar expands or collapses all entry nodes.
@@ -100,12 +102,9 @@ class ProjectDetailScreen(QWidget):
         self._collapsed_phases: set[int] = set()  # phase ids with collapsed columns
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
-        self.template_label = QLabel("")
         header = QHBoxLayout()
         header.addWidget(self.title_label)
-        header.addWidget(self.template_label)
 
-        self.total_label = QLabel("")
         self.items_tree = ItemsTree(
             [label for _key, label, _locked in ITEM_COLUMNS],
             numeric_columns=(
@@ -180,7 +179,6 @@ class ProjectDetailScreen(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
-        layout.addWidget(self.total_label)
         layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
 
@@ -188,9 +186,6 @@ class ProjectDetailScreen(QWidget):
 
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
-        self.total_label.setText(
-            trf("Total: {amount}", amount=format_amount(0, self._currency()))
-        )
         retranslate_tree(self.items_tree)
         self.column_config.retranslate()
         self.panel.retranslate()
@@ -211,14 +206,12 @@ class ProjectDetailScreen(QWidget):
         self._collapsed_phases.clear()
         self._close_panel()
         self.title_label.setText(project.name)
-        template = self.storage.get_template(project.cbs_template_id)
-        self.template_label.setText(template.name if template else "")
         self.error_label.setText("")
         self.title_changed.emit(project.name)
         self.refresh()
 
     def refresh(self) -> None:
-        """Rebuild the cost tree and the total from storage.
+        """Rebuild the cost tree (project root row plus CBS entries) from storage.
 
         Entry rows show the aggregated subtree total as a raw float;
         line-item rows show their own values. The localized entry titles
@@ -251,6 +244,19 @@ class ProjectDetailScreen(QWidget):
         self._row_items = {}
         self._rows = []
         self._apply_group_columns(phases, subprojects)
+
+        # the project itself is the tree's root row; all entry rows are its children
+        project_row = QTreeWidgetItem()
+        set_tree_cells(
+            self.items_tree,
+            project_row,
+            (tr("Project"), "", "", "", "-", ""),
+            currency,
+        )
+        project_row.setData(0, Qt.ItemDataRole.UserRole, ("project", self.project.id))
+        self.items_tree.addTopLevelItem(project_row)
+        self._row_items[("project", self.project.id)] = project_row
+        self._rows.append(("project", self.project.id))
 
         def build(nodes: list[CostNode], parent: QTreeWidgetItem | None) -> None:
             for node in nodes:
@@ -339,17 +345,31 @@ class ProjectDetailScreen(QWidget):
                 entry_row.setExpanded(node.code not in self.collapse_tracker.collapsed)
                 build(node.children, entry_row)
 
-        build(cost_tree(entries, items), None)
+        build(cost_tree(entries, items), project_row)
+        # the project root aggregates every line item into its group and grand-total cells
+        project_combo_sums: dict[tuple[int | None, int | None], float] = {}
+        project_phase_sums: dict[int | None, float] = {}
+        project_grand = 0.0
+        for line_item in items:
+            combo_sums, phase_sums, grand = self._alloc_sums(
+                line_item, self._item_allocations(allocations, line_item)
+            )
+            for key, amount in combo_sums.items():
+                project_combo_sums[key] = project_combo_sums.get(key, 0.0) + amount
+            for phase_id, amount in phase_sums.items():
+                project_phase_sums[phase_id] = project_phase_sums.get(phase_id, 0.0) + amount
+            project_grand += grand
+        self._set_group_cells(
+            project_row, project_combo_sums, project_phase_sums, project_grand, currency
+        )
+        # the root row always shows the project total, even when zero (no "-")
+        if self._grand_total_column is not None:
+            project_row.setText(
+                self._grand_total_column, format_amount(project_grand, currency)
+            )
+        project_row.setExpanded(True)
         self._restore_selection()
         self._syncing = False
-        self.total_label.setText(
-            trf(
-                "Total: {amount}",
-                amount=format_amount(
-                    self.storage.project_total(self.project.id), currency
-                ),
-            )
-        )
         if (
             not self.panel.creating
             and self.panel.item_id is not None

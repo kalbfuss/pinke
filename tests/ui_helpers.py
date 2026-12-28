@@ -120,6 +120,12 @@ def select_tree_row(tree, row_index):
     tree.setCurrentItem(tree_items(tree)[row_index])
 
 
+def project_total_text(detail):
+    """The project root row's "Grand total" cell text of the detail tree."""
+    root = tree_items(detail.items_tree)[0]
+    return root.text(detail._grand_total_column)
+
+
 def item_rows(detail):
     """The visible line-item rows of the project detail tree (no entry rows)."""
     return [

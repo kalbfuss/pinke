@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
 from ui_helpers import (
+    project_total_text,
     trigger_action,
     tree_items,
     tree_headers,
@@ -39,13 +40,23 @@ def set_alloc_qty(panel, qty, row=0):
     QApplication.processEvents()  # run the deferred empty-row append
 
 
+def test_detail_header_shows_only_the_project_title(window):
+    """The detail header holds only the project title: no template name, no total line."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    header = detail.layout().itemAt(0).layout()
+    assert header.count() == 1
+    assert header.itemAt(0).widget() is detail.title_label
+    assert detail.title_label.text() == "Demo"
+
+
 def test_detail_add_item_via_panel(window):
     """Add item opens the panel in create mode; Save adds the line item."""
     project = make_project(window)
     phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
-    assert detail.total_label.text() == "Total: 0 CHF"
+    assert project_total_text(detail) == "0 CHF"
 
     trigger_action(window, "Add item")
     panel = detail.panel
@@ -55,7 +66,7 @@ def test_detail_add_item_via_panel(window):
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
-    assert detail.total_label.text() == "Total: 100 CHF"
+    assert project_total_text(detail) == "100 CHF"
     assert len(item_rows(detail)) == 1
     assert item_rows(detail)[0].text(1) == "a"  # text in the Description column
     assert not panel.creating  # switches to edit mode after saving
@@ -66,7 +77,7 @@ def test_detail_add_item_via_panel(window):
     panel.price_input.setText("10.5")
     panel._select_code("011")
     panel.save_button.click()
-    assert detail.total_label.text() == "Total: 132 CHF"
+    assert project_total_text(detail) == "132 CHF"
     assert len(item_rows(detail)) == 2
 
 
@@ -83,7 +94,7 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
     panel.save_button.click()
     assert window.storage.line_items_for_project(project.id) == []
     assert len(item_rows(detail)) == 0
-    assert detail.total_label.text() == "Total: 0 CHF"
+    assert project_total_text(detail) == "0 CHF"
     assert "greater than zero" in panel.error_label.text()
     assert not panel.isHidden()  # the panel stays open on invalid input
 
@@ -188,16 +199,19 @@ def test_detail_line_items_rendered_as_tree(window):
         "Currency",
         "Grand total",
     ]
-    # hierarchy 0 -> 01 -> 011 (entry) -> item row, all expanded
+    # hierarchy Project -> 0 -> 01 -> 011 (entry) -> item row, all expanded
     rows = tree_items(tree)
-    assert [row.text(0) for row in rows] == ["0", "01", "011", "011.01"]
-    entry_row = rows[2]
+    assert [row.text(0) for row in rows] == ["Project", "0", "01", "011", "011.01"]
+    project_row = rows[0]
+    assert project_row.data(0, Qt.ItemDataRole.UserRole) == ("project", project.id)
+    assert project_row.text(6) == "100 CHF"  # project total on the root row
+    entry_row = rows[3]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
     # entry rows aggregate exclusively in the "Grand total" column (column 6)
     assert entry_row.text(4) == "-"  # no local-currency total on entry rows
     assert entry_row.text(5) == ""
     assert entry_row.text(6) == "100 CHF"  # aggregated subtree total
-    item_row = rows[3]
+    item_row = rows[4]
     assert item_row.text(0) == "011.01"  # a single item is numbered 01
     assert item_row.text(1) == "a"  # the item's text in the Description column
     assert item_row.text(2) == "2"
@@ -228,7 +242,7 @@ def test_detail_delete_acts_on_selected_row(window, monkeypatch):
 
     trigger_action(window, "Delete")
     assert len(window.storage.line_items_for_project(project.id)) == 1
-    assert detail.total_label.text() == "Total: 32 CHF"
+    assert project_total_text(detail) == "32 CHF"
     assert detail._selected_item_id is None
 
     # Delete without a selection shows an error
@@ -253,7 +267,7 @@ def test_detail_delete_cancel_keeps_item_selection_and_panel(window, monkeypatch
     panel.delete_button.click()  # panel path, cancelled
     assert len(window.storage.line_items_for_project(project.id)) == 1
     assert not panel.isHidden()
-    assert detail.total_label.text() == "Total: 100 CHF"
+    assert project_total_text(detail) == "100 CHF"
 
 
 def test_detail_selecting_row_opens_edit_panel(window):
@@ -284,7 +298,7 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert items[0].description == "edited"
     assert items[0].quantity == 1
     assert items[0].unit_price == 99.0
-    assert detail.total_label.text() == "Total: 99 CHF"
+    assert project_total_text(detail) == "99 CHF"
     assert item_rows(detail)[0].text(1) == "edited"
 
 
@@ -301,7 +315,7 @@ def test_detail_panel_delete_removes_item(window, monkeypatch):
     panel.delete_button.click()
     assert window.storage.line_items_for_project(project.id) == []
     assert panel.isHidden()
-    assert detail.total_label.text() == "Total: 0 CHF"
+    assert project_total_text(detail) == "0 CHF"
 
 
 def test_detail_panel_allows_empty_description(window):
@@ -590,7 +604,7 @@ def test_detail_screen_amounts_use_the_projects_currency(window):
     detail = open_project_tab(window, project)
     detail.refresh()
 
-    assert detail.total_label.text() == "Total: $100"
+    assert project_total_text(detail) == "$100"
     item_row = item_rows(detail)[0]
     assert item_row.text(3) == "$50"
     assert item_row.text(4) == "$100"
@@ -601,14 +615,14 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     project = make_project(window)
     window.storage.add_line_item(project.id, "a", 1, 10.0, "011")
     detail = open_project_tab(window, project)
-    assert detail.total_label.text() == "Total: 10 CHF"
+    assert project_total_text(detail) == "10 CHF"
 
     window.storage.update_project(
         project.id, project.name, project.cbs_template_id, currency_code="EUR"
     )
     detail.project = window.storage.get_project(project.id)
     detail.refresh()
-    assert detail.total_label.text() == "Total: 10 €"
+    assert project_total_text(detail) == "10 €"
 
 
 def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
@@ -1071,6 +1085,7 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
         qapp.processEvents()
     # the tree renders although group columns exist beyond the registry
     assert [row.text(0) for row in tree_items(detail.items_tree)] == [
+        "Project",
         "0",
         "01",
         "011",
@@ -1353,7 +1368,7 @@ def test_detail_save_without_unit_stores_direct_cost(window):
     assert item.use_unit is False
     assert item.quantity == 200.0
     assert item.total_default == 200.0
-    assert detail.total_label.text() == "Total: 200 CHF"
+    assert project_total_text(detail) == "200 CHF"
 
     row = item_rows(detail)[0]
     assert row.text(2) == "-"  # Qty column

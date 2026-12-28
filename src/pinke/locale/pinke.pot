@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 18:39+0000\n"
+"POT-Creation-Date: 2026-12-28 19:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -87,8 +87,8 @@ msgid "New folder"
 msgstr ""
 
 #: src/pinke/app.py:514 src/pinke/app.py:539 src/pinke/app.py:562
-#: src/pinke/app.py:572 src/pinke/panels.py:366 src/pinke/panels.py:371
-#: src/pinke/panels.py:374 src/pinke/panels.py:669 src/pinke/panels.py:1258
+#: src/pinke/app.py:572 src/pinke/panels.py:371 src/pinke/panels.py:376
+#: src/pinke/panels.py:379 src/pinke/panels.py:674 src/pinke/panels.py:1263
 msgid "Delete"
 msgstr ""
 
@@ -140,12 +140,12 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
-#: src/pinke/app.py:566 src/pinke/panels.py:364 src/pinke/panels.py:369
+#: src/pinke/app.py:566 src/pinke/panels.py:369 src/pinke/panels.py:374
 msgid "Add"
 msgstr ""
 
-#: src/pinke/app.py:567 src/pinke/panels.py:373 src/pinke/panels.py:668
-#: src/pinke/panels.py:1257
+#: src/pinke/app.py:567 src/pinke/panels.py:378 src/pinke/panels.py:673
+#: src/pinke/panels.py:1262
 msgid "Save"
 msgstr ""
 
@@ -198,7 +198,7 @@ msgid "Code"
 msgstr ""
 
 #: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:292
-#: src/pinke/dialogs.py:373 src/pinke/i18n.py:329 src/pinke/panels.py:1245
+#: src/pinke/dialogs.py:373 src/pinke/i18n.py:329 src/pinke/panels.py:1250
 msgid "Description"
 msgstr ""
 
@@ -246,8 +246,8 @@ msgstr ""
 msgid "Subproject name"
 msgstr ""
 
-#: src/pinke/dialogs.py:304 src/pinke/dialogs.py:385 src/pinke/panels.py:354
-#: src/pinke/panels.py:665
+#: src/pinke/dialogs.py:304 src/pinke/dialogs.py:385 src/pinke/panels.py:359
+#: src/pinke/panels.py:670
 msgid "Name"
 msgstr ""
 
@@ -394,12 +394,12 @@ msgstr ""
 msgid "unit price"
 msgstr ""
 
-#: src/pinke/i18n.py:321
+#: src/pinke/i18n.py:321 src/pinke/project_detail.py:253
 msgid "Project"
 msgstr ""
 
-#: src/pinke/i18n.py:322 src/pinke/panels.py:1195 src/pinke/panels.py:1198
-#: src/pinke/panels.py:1205 src/pinke/project_detail.py:399
+#: src/pinke/i18n.py:322 src/pinke/panels.py:1200 src/pinke/panels.py:1203
+#: src/pinke/panels.py:1210 src/pinke/project_detail.py:419
 msgid "Total"
 msgstr ""
 
@@ -415,7 +415,7 @@ msgstr ""
 msgid "Pos."
 msgstr ""
 
-#: src/pinke/i18n.py:328 src/pinke/panels.py:1244
+#: src/pinke/i18n.py:328 src/pinke/panels.py:1249
 msgid "CBS code"
 msgstr ""
 
@@ -423,15 +423,15 @@ msgstr ""
 msgid "Qty"
 msgstr ""
 
-#: src/pinke/i18n.py:331 src/pinke/panels.py:1248
+#: src/pinke/i18n.py:331 src/pinke/panels.py:1253
 msgid "Unit price"
 msgstr ""
 
-#: src/pinke/i18n.py:332 src/pinke/panels.py:357 src/pinke/panels.py:1249
+#: src/pinke/i18n.py:332 src/pinke/panels.py:362 src/pinke/panels.py:1254
 msgid "Currency"
 msgstr ""
 
-#: src/pinke/i18n.py:333 src/pinke/panels.py:1197 src/pinke/panels.py:1198
+#: src/pinke/i18n.py:333 src/pinke/panels.py:1202 src/pinke/panels.py:1203
 msgid "Local total"
 msgstr ""
 
@@ -573,110 +573,105 @@ msgstr ""
 msgid "clipboard is empty"
 msgstr ""
 
-#: src/pinke/panels.py:355
+#: src/pinke/panels.py:360
 msgid "Folder"
 msgstr ""
 
-#: src/pinke/panels.py:356
+#: src/pinke/panels.py:361
 msgid "CBS template"
 msgstr ""
 
-#: src/pinke/panels.py:358
+#: src/pinke/panels.py:363
 msgid "Sponsor"
 msgstr ""
 
-#: src/pinke/panels.py:359
+#: src/pinke/panels.py:364
 msgid "Project manager"
 msgstr ""
 
-#: src/pinke/panels.py:360
+#: src/pinke/panels.py:365
 msgid "Location"
 msgstr ""
 
-#: src/pinke/panels.py:361 src/pinke/panels.py:666
+#: src/pinke/panels.py:366 src/pinke/panels.py:671
 msgid "Short description"
 msgstr ""
 
-#: src/pinke/panels.py:362
+#: src/pinke/panels.py:367
 msgid "Subprojects"
 msgstr ""
 
-#: src/pinke/panels.py:365 src/pinke/panels.py:370
+#: src/pinke/panels.py:370 src/pinke/panels.py:375
 msgid "Edit"
 msgstr ""
 
-#: src/pinke/panels.py:367
+#: src/pinke/panels.py:372
 msgid "Project phases"
 msgstr ""
 
-#: src/pinke/panels.py:372
+#: src/pinke/panels.py:377
 msgid "Project name"
 msgstr ""
 
-#: src/pinke/panels.py:375 src/pinke/panels.py:670 src/pinke/panels.py:1259
+#: src/pinke/panels.py:380 src/pinke/panels.py:675 src/pinke/panels.py:1264
 msgid "Close"
 msgstr ""
 
-#: src/pinke/panels.py:667
+#: src/pinke/panels.py:672
 msgid "Folder name"
 msgstr ""
 
-#: src/pinke/panels.py:766 src/pinke/panels.py:860
+#: src/pinke/panels.py:771 src/pinke/panels.py:865
 msgid "Search CBS codes"
 msgstr ""
 
-#: src/pinke/panels.py:1193
+#: src/pinke/panels.py:1198
 msgid "Quantity"
 msgstr ""
 
-#: src/pinke/panels.py:1201
+#: src/pinke/panels.py:1206
 msgid "Project phase"
 msgstr ""
 
-#: src/pinke/panels.py:1202
+#: src/pinke/panels.py:1207
 msgid "Subproject"
 msgstr ""
 
-#: src/pinke/panels.py:1246
+#: src/pinke/panels.py:1251
 msgid "Use unit of measure"
 msgstr ""
 
-#: src/pinke/panels.py:1247
+#: src/pinke/panels.py:1252
 msgid "Unit of measure"
 msgstr ""
 
-#: src/pinke/panels.py:1255 src/pinke/panels.py:1370
-#: src/pinke/project_detail.py:406
+#: src/pinke/panels.py:1260 src/pinke/panels.py:1375
+#: src/pinke/project_detail.py:426
 msgid "Grand total"
 msgstr ""
 
-#: src/pinke/panels.py:1256
+#: src/pinke/panels.py:1261
 msgid "Notes"
 msgstr ""
 
-#: src/pinke/project_detail.py:192 src/pinke/project_detail.py:347
-#, python-brace-format
-msgid "Total: {amount}"
-msgstr ""
-
-#: src/pinke/project_detail.py:325
+#: src/pinke/project_detail.py:331
 msgid "CBS code is not a lowest-level entry"
 msgstr ""
 
-#: src/pinke/project_detail.py:715 src/pinke/storage.py:1418
+#: src/pinke/project_detail.py:735 src/pinke/storage.py:1418
 msgid "line item does not exist"
 msgstr ""
 
-#: src/pinke/project_detail.py:743
+#: src/pinke/project_detail.py:763
 msgid "Delete line item"
 msgstr ""
 
-#: src/pinke/project_detail.py:744
+#: src/pinke/project_detail.py:764
 #, python-brace-format
 msgid "Delete the line item \"{label}\"?"
 msgstr ""
 
-#: src/pinke/project_detail.py:759
+#: src/pinke/project_detail.py:779
 msgid "select a line item first"
 msgstr ""
 

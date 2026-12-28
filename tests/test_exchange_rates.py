@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QDialog
 
 from pinke.dialogs import ExchangeRatesDialog
 from ui_helpers import (
+    project_total_text,
     fake_dialog_exec,
     make_project,
     open_project_tab,
@@ -57,7 +58,7 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     project = _make_project_with_items(window)
     detail = open_project_tab(window, project)
     detail.refresh()
-    assert detail.total_label.text() == "Total: 250 CHF"  # rates 1.0
+    assert project_total_text(detail) == "250 CHF"  # rates 1.0
 
     emitted = []
 
@@ -73,7 +74,7 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     assert rate.buy_price == 1.10
     assert emitted == [True]  # rates_changed fired exactly once
     # the open project view was refreshed: the "Grand total" column shows converted values
-    assert detail.total_label.text() == "Total: 260 CHF"
+    assert project_total_text(detail) == "260 CHF"
     rows = _item_rows_by_description(detail)
     assert rows["eur item"].text(6) == "110 CHF"  # "Grand total" (project currency)
     assert rows["eur item"].text(4) == "100 €"  # "Local total" column
