@@ -345,6 +345,11 @@ class ProjectEditorPanel(EditorPanelBase):
         self.add_action_buttons(layout)
         layout.addStretch(1)  # spare space stays at the bottom
         self.scroll_area.setWidget(self.content)
+        # setWidget re-enables auto-fill on the content widget, so turn it off
+        # afterwards, on viewport and content: neither paints its own (darker)
+        # Window color, the panel blends into the window like other plain widgets
+        self.scroll_area.viewport().setAutoFillBackground(False)
+        self.content.setAutoFillBackground(False)
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         outer_layout.addWidget(self.scroll_area)

@@ -129,6 +129,15 @@ vertical-resize cursor — so the height can be adjusted with the mouse.
 - **WHEN** the project detail view is shown
 - **THEN** the description field's bottom edge shows a thin grip strip (grip line, vertical-resize cursor on hover) that can be dragged with the mouse to change the field height
 
+### Requirement: The project detail panel blends with the window background
+The editable detail panel right of the project overview tree SHALL NOT paint
+its own darker background; it SHALL show the same background as the rest of
+the window (the scroll area's viewport SHALL NOT auto-fill a separate color).
+
+#### Scenario: Panel background matches the window
+- **WHEN** the project detail panel is open right of the overview tree
+- **THEN** the panel's background is the same lighter gray as the rest of the window, not a darker gray
+
 ### Requirement: Adjust and persist the panel width
 The system SHALL let the user adjust the detail panel's width by dragging
 its left edge, with the tree taking the remaining width, and SHALL persist
