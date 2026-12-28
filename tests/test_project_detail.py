@@ -1,6 +1,6 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -750,19 +750,36 @@ def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
     assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 €"
     assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"  # rate 1.0
 
-    # direct costs (no unit of measure) + foreign currency: local column hidden
+    # direct costs (no unit of measure) + foreign currency: the cost column is
+    # headed "Local total", the local-total column is hidden
     panel.use_unit_checkbox.setChecked(False)
-    assert table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Cost in local currency"
+    assert table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Local total"
     assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert not table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     set_alloc_qty(panel, "100")  # the quantity is now the direct cost in EUR
     assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
+    # the grand total of the entered costs sits in the cost column's last cell,
+    # and the entered cost displays with the currency (edit value stays raw)
+    totals_row = table.rowCount() - 1
+    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100.00 €"
+    assert table.item(0, panel.QUANTITY_COL).text() == "100"  # raw edit value
+    assert panel._cost_delegate.displayText("100", QLocale()) == "100.00 €"
 
-    # direct costs + project currency: both total columns hidden
+    # direct costs + project currency: cost column headed "Total", both total
+    # columns hidden, grand total in the cost column's last cell
     panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("CHF"))
+    assert table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Total"
     assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     assert table.item(0, panel.QUANTITY_COL).text() == "100"  # the direct cost itself
+    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100.00 CHF"
+    assert panel._cost_delegate.displayText("100", QLocale()) == "100.00 CHF"
+
+    # back in unit mode the cost cells display the raw number again
+    panel.use_unit_checkbox.setChecked(True)
+    assert table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Quantity"
+    assert panel._cost_delegate.displayText("100", QLocale()) == "100"
+    assert table.item(totals_row, panel.QUANTITY_COL).text() == ""
 
 
 def test_alloc_table_choices_limited_to_the_projects_entries(window):
@@ -1339,12 +1356,11 @@ def test_detail_save_without_unit_stores_direct_cost(window):
     assert row.text(3) == "-"  # Unit price column
     assert row.text(4) == "200.00 CHF"  # "Local total" column
 
-    # edit mode: checkbox unchecked, fields locked, cost column header
+    # edit mode: checkbox unchecked, fields locked, cost column headed "Total"
+    # (item currency = project currency: the entered cost is the item's total)
     assert not panel.use_unit_checkbox.isChecked()
     assert not panel.unit_combo.isEnabled() and not panel.price_input.isEnabled()
-    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == (
-        "Cost in local currency"
-    )
+    assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Total"
     assert panel.field_values()["use_unit"] is False
 
 

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 15:45+0000\n"
+"POT-Creation-Date: 2026-12-28 17:23+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -89,7 +89,7 @@ msgstr "Neuer Ordner"
 
 #: src/pinke/app.py:506 src/pinke/app.py:531 src/pinke/app.py:554
 #: src/pinke/app.py:564 src/pinke/panels.py:366 src/pinke/panels.py:371
-#: src/pinke/panels.py:374 src/pinke/panels.py:669 src/pinke/panels.py:1215
+#: src/pinke/panels.py:374 src/pinke/panels.py:669 src/pinke/panels.py:1258
 msgid "Delete"
 msgstr "Löschen"
 
@@ -146,7 +146,7 @@ msgid "Add"
 msgstr "Hinzufügen"
 
 #: src/pinke/app.py:559 src/pinke/panels.py:373 src/pinke/panels.py:668
-#: src/pinke/panels.py:1214
+#: src/pinke/panels.py:1257
 msgid "Save"
 msgstr "Speichern"
 
@@ -199,7 +199,7 @@ msgid "Code"
 msgstr "Code"
 
 #: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:275
-#: src/pinke/dialogs.py:356 src/pinke/i18n.py:198 src/pinke/panels.py:1202
+#: src/pinke/dialogs.py:356 src/pinke/i18n.py:198 src/pinke/panels.py:1245
 msgid "Description"
 msgstr "Beschreibung"
 
@@ -375,8 +375,8 @@ msgstr "Einzelpreis"
 msgid "Project"
 msgstr "Projekt"
 
-#: src/pinke/i18n.py:191 src/pinke/panels.py:1162 src/pinke/panels.py:1169
-#: src/pinke/project_detail.py:399
+#: src/pinke/i18n.py:191 src/pinke/panels.py:1195 src/pinke/panels.py:1198
+#: src/pinke/panels.py:1205 src/pinke/project_detail.py:399
 msgid "Total"
 msgstr "Gesamt"
 
@@ -392,7 +392,7 @@ msgstr "Art"
 msgid "Pos."
 msgstr "Pos."
 
-#: src/pinke/i18n.py:197 src/pinke/panels.py:1201
+#: src/pinke/i18n.py:197 src/pinke/panels.py:1244
 msgid "CBS code"
 msgstr "CBS-Code"
 
@@ -400,15 +400,15 @@ msgstr "CBS-Code"
 msgid "Qty"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:200 src/pinke/panels.py:1205
+#: src/pinke/i18n.py:200 src/pinke/panels.py:1248
 msgid "Unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:201 src/pinke/panels.py:357 src/pinke/panels.py:1206
+#: src/pinke/i18n.py:201 src/pinke/panels.py:357 src/pinke/panels.py:1249
 msgid "Currency"
 msgstr "Währung"
 
-#: src/pinke/i18n.py:202 src/pinke/panels.py:1162
+#: src/pinke/i18n.py:202 src/pinke/panels.py:1197 src/pinke/panels.py:1198
 msgid "Local total"
 msgstr "Summe in lokaler Währung"
 
@@ -568,7 +568,7 @@ msgstr "Projektphasen"
 msgid "Project name"
 msgstr "Projektname"
 
-#: src/pinke/panels.py:375 src/pinke/panels.py:670 src/pinke/panels.py:1216
+#: src/pinke/panels.py:375 src/pinke/panels.py:670 src/pinke/panels.py:1259
 msgid "Close"
 msgstr "Schließen"
 
@@ -580,36 +580,32 @@ msgstr "Ordnername"
 msgid "Search CBS codes"
 msgstr "CBS-Codes suchen"
 
-#: src/pinke/panels.py:1160
+#: src/pinke/panels.py:1193
 msgid "Quantity"
 msgstr "Menge"
 
-#: src/pinke/panels.py:1160
-msgid "Cost in local currency"
-msgstr "Kosten in lokaler Währung"
-
-#: src/pinke/panels.py:1165
+#: src/pinke/panels.py:1201
 msgid "Project phase"
 msgstr "Projektphase"
 
-#: src/pinke/panels.py:1166
+#: src/pinke/panels.py:1202
 msgid "Subproject"
 msgstr "Unterprojekt"
 
-#: src/pinke/panels.py:1203
+#: src/pinke/panels.py:1246
 msgid "Use unit of measure"
 msgstr "Mengeneinheit verwenden"
 
-#: src/pinke/panels.py:1204
+#: src/pinke/panels.py:1247
 msgid "Unit of measure"
 msgstr "Mengeneinheit"
 
-#: src/pinke/panels.py:1212 src/pinke/panels.py:1327
+#: src/pinke/panels.py:1255 src/pinke/panels.py:1370
 #: src/pinke/project_detail.py:406
 msgid "Grand total"
 msgstr "Gesamtsumme"
 
-#: src/pinke/panels.py:1213
+#: src/pinke/panels.py:1256
 msgid "Notes"
 msgstr "Notizen"
 

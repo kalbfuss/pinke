@@ -969,6 +969,33 @@ class _ComboDelegate(QStyledItemDelegate):
         model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
 
 
+class _CostColumnDelegate(QStyledItemDelegate):
+    """Displays direct-cost cells with their currency, without changing the edit value.
+
+    In direct-cost mode (no unit of measure) the quantity column holds the cost
+    in the item's currency; the painted text appends the currency. The model
+    keeps the raw number in DisplayRole and EditRole, so editing still works
+    on the plain number.
+    """
+
+    def __init__(self, panel, parent=None) -> None:
+        super().__init__(parent)
+        self._panel = panel
+
+    def displayText(self, value, locale) -> str:
+        """The cost formatted with the item's currency in direct-cost mode, else raw."""
+        panel = self._panel
+        if panel.project is not None and not panel.use_unit_checkbox.isChecked():
+            try:
+                amount = parse_number(str(value), "cost")
+            except ValidationError:
+                return str(value)
+            currency = panel._local_currency()
+            if currency is not None:
+                return format_amount(amount, currency)
+        return str(value)
+
+
 class LineItemEditorPanel(EditorPanelBase):
     """Editable detail panel for a line item: CBS code, description, the
     "Use unit of measure" checkbox with the unit-of-measure picker, unit
@@ -1077,10 +1104,12 @@ class LineItemEditorPanel(EditorPanelBase):
         self.alloc_table.setColumnWidth(self.QUANTITY_COL, 90)
         self._phase_delegate = _ComboDelegate()
         self._subproject_delegate = _ComboDelegate()
+        self._cost_delegate = _CostColumnDelegate(self)
         self.alloc_table.setItemDelegateForColumn(self.PHASE_COL, self._phase_delegate)
         self.alloc_table.setItemDelegateForColumn(
             self.SUBPROJECT_COL, self._subproject_delegate
         )
+        self.alloc_table.setItemDelegateForColumn(self.QUANTITY_COL, self._cost_delegate)
         # a single click opens the combo editor of a phase/subproject cell
         self.alloc_table.viewport().installEventFilter(self)
 
@@ -1149,16 +1178,23 @@ class LineItemEditorPanel(EditorPanelBase):
     def _apply_alloc_headers(self) -> None:
         """Set the allocation table's header labels and total-column visibility.
 
-        The quantity column is headed "Quantity" when the unit of measure is
-        used and "Cost in local currency" when direct costs are entered.
+        The quantity/cost column is headed "Quantity" when the unit of measure
+        is used, "Total" when direct costs are entered in the project's
+        currency, and "Local total" when direct costs are entered in a foreign
+        currency.
         The local-total column is hidden for direct costs (no unit of measure)
         and labeled "Total" when the item's currency is the project's
         currency; the project-currency "Total" column is shown only when the
         currencies differ. Otherwise the local column is labeled "Local total".
         """
         use_unit = self.use_unit_checkbox.isChecked()
-        qty_header = tr("Quantity") if use_unit else tr("Cost in local currency")
         same_currency = self._uses_project_currency()
+        if use_unit:
+            qty_header = tr("Quantity")
+        elif same_currency:
+            qty_header = tr("Total")
+        else:
+            qty_header = tr("Local total")
         local_header = tr("Total") if same_currency else tr("Local total")
         self.alloc_table.setHorizontalHeaderLabels(
             [
@@ -1182,6 +1218,13 @@ class LineItemEditorPanel(EditorPanelBase):
         )
         project_currency = self.project.currency_code or self.storage.default_currency_code()
         return currency_code == project_currency
+
+    def _local_currency(self):
+        """The Currency object of the panel's selected (item) currency, or None."""
+        code = selected_currency_code(self.currency_combo)
+        if not code and self.project is not None:
+            code = self.project.currency_code
+        return self.storage.get_currency(code) if code else None
 
     def _on_use_unit_toggled(self, checked: bool) -> None:
         """Lock or unlock the unit of measure and unit price fields.
@@ -1486,6 +1529,13 @@ class LineItemEditorPanel(EditorPanelBase):
             if default_total_cell is not None:
                 default_total_cell.setText(
                     format_amount(grand_default, default_currency)
+                )
+            # in direct-cost mode the cost column's last cell shows the grand
+            # total of the entered costs, with the item's currency
+            qty_total_cell = self.alloc_table.item(totals_row, self.QUANTITY_COL)
+            if qty_total_cell is not None:
+                qty_total_cell.setText(
+                    format_amount(grand_local, local_currency) if not use_unit else ""
                 )
         finally:
             self._filling = False
