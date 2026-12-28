@@ -10,11 +10,16 @@ from pinke.app import (
 )
 from pinke.dialogs import PreferencesDialog
 from pinke.i18n import (
+    CUSTOM_SEPARATORS_SETTING_KEY,
+    DECIMAL_SEPARATOR_SETTING_KEY,
     DECIMALS_SETTING_KEY,
+    GROUP_SEPARATOR_SETTING_KEY,
     LANGUAGE_SETTING_KEY,
     THOUSANDS_SEPARATOR_SETTING_KEY,
     current_decimals,
     current_thousands_separator,
+    decimal_separator_override,
+    group_separator_override,
 )
 from pinke.project_detail import ProjectDetailScreen
 from pinke.undo import UNDO_STEPS_SETTING_KEY
@@ -531,7 +536,7 @@ def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
 
 
 def test_preferences_number_format_defaults(window):
-    """The General tab defaults to 0 decimal places and the separator on."""
+    """The General tab defaults to 0 decimals, separator on, no custom separators."""
     dialog = PreferencesDialog(window.settings, window.storage, window)
     assert dialog.decimals_spin.minimum() == 0
     assert dialog.decimals_spin.maximum() == 6
@@ -539,6 +544,93 @@ def test_preferences_number_format_defaults(window):
     assert dialog.separator_check.isChecked()
     assert dialog.selected_decimals() == 0
     assert dialog.selected_thousands_separator() is True
+    assert not dialog.custom_separators_check.isChecked()
+    assert not dialog.decimal_separator_edit.isEnabled()
+    assert not dialog.group_separator_edit.isEnabled()
+    # the fields are prefilled with the locale's separator characters
+    assert dialog.decimal_separator_edit.text() == "."
+    assert dialog.group_separator_edit.text() == ","
+    assert dialog.selected_custom_separators() is False
+    assert dialog.selected_decimal_separator() == ""
+    assert dialog.selected_group_separator() == ""
+
+
+def test_preferences_custom_separators_apply_immediately(window, monkeypatch):
+    """Custom separator characters persist and re-render amounts at once."""
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "x", 1, 1234567.891, "011")
+    detail = open_project_tab(window, project)
+    assert detail.total_label.text() == "Total: 1,234,568 CHF"
+
+    def fill(dialog):
+        dialog.decimals_spin.setValue(2)
+        dialog.custom_separators_check.setChecked(True)
+        dialog.decimal_separator_edit.setText(".")
+        dialog.group_separator_edit.setText(",")
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert str(window.settings.value(CUSTOM_SEPARATORS_SETTING_KEY)).lower() == "true"
+    assert window.settings.value(DECIMAL_SEPARATOR_SETTING_KEY) == "."
+    assert window.settings.value(GROUP_SEPARATOR_SETTING_KEY) == ","
+    assert decimal_separator_override() == "."
+    assert group_separator_override() == ","
+    assert detail.total_label.text() == "Total: 1,234,567.89 CHF"
+
+
+def test_preferences_identical_separators_stay_open_with_error(window, monkeypatch):
+    """Same character in both separator fields: error shown, nothing persisted."""
+    dialogs = []
+
+    def fill(dialog):
+        dialogs.append(dialog)
+        dialog.custom_separators_check.setChecked(True)
+        dialog.decimal_separator_edit.setText(".")
+        dialog.group_separator_edit.setText(".")
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    dialog = dialogs[0]
+    assert dialog.result() == 0  # not accepted
+    assert dialog.error_label.text() != ""
+    assert window.settings.value(CUSTOM_SEPARATORS_SETTING_KEY) is None
+    assert decimal_separator_override() is None
+    assert group_separator_override() is None
+
+
+def test_preferences_unchecking_custom_separators_clears_them(window, monkeypatch):
+    """Unchecking 'Custom separators' clears the stored characters."""
+    window.settings.setValue(CUSTOM_SEPARATORS_SETTING_KEY, True)
+    window.settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, ".")
+    window.settings.setValue(GROUP_SEPARATOR_SETTING_KEY, ",")
+
+    def fill(dialog):
+        dialog.custom_separators_check.setChecked(False)
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert str(window.settings.value(CUSTOM_SEPARATORS_SETTING_KEY)).lower() == "false"
+    assert window.settings.value(DECIMAL_SEPARATOR_SETTING_KEY) == ""
+    assert window.settings.value(GROUP_SEPARATOR_SETTING_KEY) == ""
+    assert decimal_separator_override() is None
+    assert group_separator_override() is None
+
+
+def test_custom_separators_persist_across_restarts(tmp_path, qtbot):
+    """Saved separator overrides are applied when a new window opens."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(DECIMALS_SETTING_KEY, 2)
+    settings.setValue(CUSTOM_SEPARATORS_SETTING_KEY, True)
+    settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, ".")
+    settings.setValue(GROUP_SEPARATOR_SETTING_KEY, " ")
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    assert current_decimals() == 2
+    assert decimal_separator_override() == "."
+    assert group_separator_override() == " "
 
 
 def test_preferences_number_format_applies_immediately(window, monkeypatch):

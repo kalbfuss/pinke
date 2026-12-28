@@ -8,12 +8,14 @@ from babel.messages.pofile import read_po
 from PySide6.QtCore import QLocale, QSettings
 
 from pinke.i18n import (
+    DECIMAL_SEPARATOR_SETTING_KEY,
     DECIMALS_SETTING_KEY,
     DEFAULT_DECIMALS,
     DEFAULT_THOUSANDS_SEPARATOR,
     ENGLISH,
     FALLBACK_LANGUAGE,
     GERMAN,
+    GROUP_SEPARATOR_SETTING_KEY,
     LOCALE_DIR,
     MAX_DECIMALS,
     SYSTEM,
@@ -25,6 +27,9 @@ from pinke.i18n import (
     current_decimals,
     current_language,
     current_thousands_separator,
+    decimal_separator_override,
+    format_number,
+    group_separator_override,
     language_choices,
     resolve_language,
     resolve_number_format,
@@ -162,7 +167,7 @@ def test_amount_locale_omits_group_separator_when_disabled():
 
 def test_resolve_number_format_defaults(tmp_path):
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, True)
+    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, True, None, None)
 
 
 def test_resolve_number_format_reads_saved_values_across_ini_roundtrip(tmp_path):
@@ -171,18 +176,84 @@ def test_resolve_number_format_reads_saved_values_across_ini_roundtrip(tmp_path)
     settings = QSettings(path, QSettings.IniFormat)
     settings.setValue(DECIMALS_SETTING_KEY, 3)
     settings.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, False)
+    settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, ".")
+    settings.setValue(GROUP_SEPARATOR_SETTING_KEY, " ")
     settings.sync()
     reloaded = QSettings(path, QSettings.IniFormat)
-    assert resolve_number_format(reloaded) == (3, False)
+    assert resolve_number_format(reloaded) == (3, False, ".", " ")
     reloaded.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, "false")
-    assert resolve_number_format(reloaded) == (3, False)
+    assert resolve_number_format(reloaded) == (3, False, ".", " ")
+
+
+def test_resolve_number_format_empty_separators_mean_locale(tmp_path):
+    """Empty stored separator values resolve to None (follow the locale)."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, "")
+    settings.setValue(GROUP_SEPARATOR_SETTING_KEY, "")
+    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, True, None, None)
 
 
 def test_resolve_number_format_malformed_falls_back_to_defaults(tmp_path):
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     settings.setValue(DECIMALS_SETTING_KEY, "not-a-number")
     settings.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, None)
-    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, False)
+    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, False, None, None)
+
+
+def test_separator_overrides_default_to_none():
+    assert decimal_separator_override() is None
+    assert group_separator_override() is None
+
+
+def test_set_number_format_stores_separator_overrides():
+    set_number_format(2, True, ".", "'")
+    assert decimal_separator_override() == "."
+    assert group_separator_override() == "'"
+    set_number_format(0, True)
+    assert decimal_separator_override() is None
+    assert group_separator_override() is None
+
+
+def test_format_number_applies_decimal_override():
+    """A custom decimal separator replaces the locale's in the rendered text."""
+    set_language(ENGLISH)
+    set_number_format(2, True, ",", None)
+    try:
+        assert format_number(1234567.891) == "1,234,567,89"
+    finally:
+        set_number_format(0, True)
+
+
+def test_format_number_applies_group_override_before_decimal():
+    """Group replacement runs first, so a custom decimal equal to the locale's
+    group separator cannot clobber already-replaced group separators."""
+    set_language(GERMAN)  # locale: group ".", decimal ","
+    set_number_format(2, True, ".", ",")
+    try:
+        assert format_number(1234567.891) == "1,234,567.89"
+    finally:
+        set_language(ENGLISH)
+        set_number_format(0, True)
+
+
+def test_format_number_group_override_with_zero_decimals():
+    """With 0 decimals only the group separator is replaced (no decimal point)."""
+    set_language(ENGLISH)
+    set_number_format(0, True, None, " ")
+    try:
+        assert format_number(1234567.891) == "1 234 568"
+    finally:
+        set_number_format(0, True)
+
+
+def test_format_number_group_override_ignored_when_separator_disabled():
+    """With the thousands separator off, no group character is rendered."""
+    set_language(ENGLISH)
+    set_number_format(2, False, None, "'")
+    try:
+        assert format_number(1234567.891) == "1234567.89"
+    finally:
+        set_number_format(0, True)
 
 
 def test_every_source_msgid_is_translated_in_the_german_catalog():

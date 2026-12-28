@@ -200,3 +200,28 @@ def test_require_unit_code_rejects_empty_and_too_long_codes(code):
 
     with pytest.raises(ValidationError):
         require_unit_code(code)
+
+
+def test_require_separator_accepts_a_single_character():
+    from pinke.validation import require_separator
+
+    assert require_separator(".", "decimal separator") == "."
+    assert require_separator(" ", "group separator") == " "
+
+
+@pytest.mark.parametrize("text", ["", ".x", "..", None])
+def test_require_separator_rejects_not_exactly_one_character(text):
+    from pinke.validation import require_separator
+
+    with pytest.raises(ValidationError) as excinfo:
+        require_separator(text, "decimal separator")
+    assert "decimal separator must be a single character" in str(excinfo.value)
+
+
+def test_require_distinct_separators():
+    from pinke.validation import require_distinct_separators
+
+    require_distinct_separators(".", ",")  # different: fine
+    with pytest.raises(ValidationError) as excinfo:
+        require_distinct_separators(".", ".")
+    assert "must differ" in str(excinfo.value)

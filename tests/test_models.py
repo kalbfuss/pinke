@@ -98,6 +98,19 @@ def test_format_amount_without_currency_stays_plain():
     assert format_amount(100, None) == "100"
 
 
+def test_format_amount_with_custom_separators():
+    """Custom separator overrides replace the locale's characters."""
+    from pinke.i18n import set_language, set_number_format
+
+    set_language("de")
+    set_number_format(2, True, ".", ",")
+    try:
+        assert format_amount(1234567.891) == "1,234,567.89"
+    finally:
+        set_language("en")
+        set_number_format(0, True)
+
+
 def test_convert_to_default_uses_buy_for_costs_and_sell_for_credits():
     import pytest
 

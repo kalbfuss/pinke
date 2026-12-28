@@ -38,6 +38,15 @@ DECIMALS_SETTING_KEY = "format/decimals"
 THOUSANDS_SEPARATOR_SETTING_KEY = "format/thousands_separator"
 """QSettings key of the persisted thousands-separator preference."""
 
+CUSTOM_SEPARATORS_SETTING_KEY = "format/custom_separators"
+"""QSettings key of the persisted custom-separators preference."""
+
+DECIMAL_SEPARATOR_SETTING_KEY = "format/decimal_separator"
+"""QSettings key of the custom decimal separator (empty = follow the locale)."""
+
+GROUP_SEPARATOR_SETTING_KEY = "format/group_separator"
+"""QSettings key of the custom group separator (empty = follow the locale)."""
+
 DEFAULT_DECIMALS = 0
 """Default number of decimal places for displayed cost amounts."""
 
@@ -65,6 +74,8 @@ LANGUAGE_ENDONYMS: dict[str, str] = {
 _active_language = ENGLISH
 _active_decimals = DEFAULT_DECIMALS
 _active_thousands_separator = DEFAULT_THOUSANDS_SEPARATOR
+_active_decimal_separator: str | None = None
+_active_group_separator: str | None = None
 _translations: dict[tuple[str, str], gettext.NullTranslations] = {}
 
 
@@ -119,15 +130,24 @@ LANGUAGE_LOCALES: dict[str, QLocale] = {
 """The QLocale matching each supported interface language."""
 
 
-def set_number_format(decimals: int, thousands_separator: bool) -> None:
+def set_number_format(
+    decimals: int,
+    thousands_separator: bool,
+    decimal_separator: str | None = None,
+    group_separator: str | None = None,
+) -> None:
     """Set the active number format for displayed amounts.
 
-    ``decimals`` is clamped to 0..MAX_DECIMALS. The separator characters are
-    not set here; they always follow the active language's locale.
+    ``decimals`` is clamped to 0..MAX_DECIMALS. The separator overrides are
+    single characters; None (the default) keeps the locale's character of
+    the active language.
     """
     global _active_decimals, _active_thousands_separator
+    global _active_decimal_separator, _active_group_separator
     _active_decimals = min(max(int(decimals), 0), MAX_DECIMALS)
     _active_thousands_separator = bool(thousands_separator)
+    _active_decimal_separator = decimal_separator
+    _active_group_separator = group_separator
 
 
 def current_decimals() -> int:
@@ -140,12 +160,32 @@ def current_thousands_separator() -> bool:
     return _active_thousands_separator
 
 
-def resolve_number_format(settings: QSettings) -> tuple[int, bool]:
+def decimal_separator_override() -> str | None:
+    """The custom decimal separator, or None when the locale's is used."""
+    return _active_decimal_separator
+
+
+def group_separator_override() -> str | None:
+    """The custom group separator, or None when the locale's is used."""
+    return _active_group_separator
+
+
+def _settings_str(settings: QSettings, key: str) -> str | None:
+    """A QSettings string value as str|None; empty or missing means None."""
+    value = settings.value(key, "")
+    if value is None:
+        return None
+    text = str(value)
+    return text if text else None
+
+
+def resolve_number_format(settings: QSettings) -> tuple[int, bool, str | None, str | None]:
     """Read the persisted number-format preference from QSettings.
 
-    Returns (decimals, thousands_separator); missing or malformed values fall
-    back to the defaults (0 decimals, separator on). INI roundtrips may yield
-    strings for the bool, so strings are interpreted case-insensitively.
+    Returns (decimals, thousands_separator, decimal_separator, group_separator);
+    missing or malformed values fall back to the defaults (0 decimals,
+    separator on, locale separators). INI roundtrips may yield strings for
+    the bool, so strings are interpreted case-insensitively.
     """
     try:
         decimals = int(settings.value(DECIMALS_SETTING_KEY, DEFAULT_DECIMALS))
@@ -156,7 +196,12 @@ def resolve_number_format(settings: QSettings) -> tuple[int, bool]:
     )
     if isinstance(separator, str):
         separator = separator.strip().lower() == "true"
-    return decimals, bool(separator)
+    return (
+        decimals,
+        bool(separator),
+        _settings_str(settings, DECIMAL_SEPARATOR_SETTING_KEY),
+        _settings_str(settings, GROUP_SEPARATOR_SETTING_KEY),
+    )
 
 
 def amount_locale() -> QLocale:
@@ -171,6 +216,32 @@ def amount_locale() -> QLocale:
     if not _active_thousands_separator:
         locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
     return locale
+
+
+def format_number(value: float) -> str:
+    """Format a number with the active decimals and separator overrides.
+
+    The base rendering comes from the language's locale (decimal places from
+    the preference). Custom separator characters replace the locale's: the
+    text is split at the locale's decimal point, the locale's group separator
+    in the integer part is replaced with the custom group character (group
+    first, so a custom decimal character equal to the locale's group separator
+    cannot clobber already-replaced groups), and the parts are rejoined with
+    the custom decimal character. With 0 decimals no decimal point is
+    rendered, so only the group replacement applies.
+    """
+    locale = amount_locale()
+    text = locale.toString(float(value), "f", _active_decimals)
+    dec = _active_decimal_separator
+    grp = _active_group_separator
+    if dec is None and grp is None:
+        return text
+    head, point, tail = text.partition(locale.decimalPoint())
+    if grp is not None:
+        head = head.replace(locale.groupSeparator(), grp)
+    if not point:
+        return head
+    return head + (dec if dec is not None else point) + tail
 
 
 def tr(text: str) -> str:
@@ -262,6 +333,8 @@ def _declare_variable_msgids() -> None:
     tr("Local total")
     tr("buy price")
     tr("sell price")
+    tr("decimal separator")
+    tr("group separator")
     # exchange-rate table headers, looked up via make_table's header list
     tr("Buy price")
     tr("Sell price")

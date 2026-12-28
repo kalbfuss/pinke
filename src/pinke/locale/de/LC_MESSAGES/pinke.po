@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 18:17+0000\n"
+"POT-Creation-Date: 2026-12-28 18:27+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -26,7 +26,7 @@ msgstr "Aktionen"
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:310 src/pinke/dialogs.py:719
+#: src/pinke/app.py:310 src/pinke/dialogs.py:755
 msgid "Language"
 msgstr "Sprache"
 
@@ -125,7 +125,7 @@ msgstr "Bis Ebene aufklappen…"
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:552 src/pinke/dialogs.py:811
+#: src/pinke/app.py:552 src/pinke/dialogs.py:902
 msgid "Exchange rates"
 msgstr "Wechselkurse"
 
@@ -150,11 +150,11 @@ msgstr "Hinzufügen"
 msgid "Save"
 msgstr "Speichern"
 
-#: src/pinke/app.py:568 src/pinke/dialogs.py:108
+#: src/pinke/app.py:568 src/pinke/dialogs.py:114
 msgid "Up"
 msgstr "Nach oben"
 
-#: src/pinke/app.py:569 src/pinke/dialogs.py:109
+#: src/pinke/app.py:569 src/pinke/dialogs.py:115
 msgid "Down"
 msgstr "Nach unten"
 
@@ -193,13 +193,13 @@ msgstr "Benutzer"
 msgid "select a template first"
 msgstr "Zuerst eine Vorlage auswählen"
 
-#: src/pinke/cbs_screens.py:266 src/pinke/dialogs.py:200
-#: src/pinke/dialogs.py:212 src/pinke/dialogs.py:538 src/pinke/dialogs.py:547
+#: src/pinke/cbs_screens.py:266 src/pinke/dialogs.py:206
+#: src/pinke/dialogs.py:218 src/pinke/dialogs.py:544 src/pinke/dialogs.py:553
 msgid "Code"
 msgstr "Code"
 
-#: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:286
-#: src/pinke/dialogs.py:367 src/pinke/i18n.py:258 src/pinke/panels.py:1245
+#: src/pinke/cbs_screens.py:267 src/pinke/dialogs.py:292
+#: src/pinke/dialogs.py:373 src/pinke/i18n.py:329 src/pinke/panels.py:1245
 msgid "Description"
 msgstr "Beschreibung"
 
@@ -207,254 +207,274 @@ msgstr "Beschreibung"
 msgid "select an entry first"
 msgstr "Zuerst einen Eintrag auswählen"
 
-#: src/pinke/dialogs.py:83
+#: src/pinke/dialogs.py:89
 msgid "Columns"
 msgstr "Spalten"
 
-#: src/pinke/dialogs.py:172 src/pinke/dialogs.py:203
+#: src/pinke/dialogs.py:178 src/pinke/dialogs.py:209
 msgid "Before the amount"
 msgstr "Vor dem Betrag"
 
-#: src/pinke/dialogs.py:172 src/pinke/dialogs.py:204
+#: src/pinke/dialogs.py:178 src/pinke/dialogs.py:210
 msgid "After the amount"
 msgstr "Nach dem Betrag"
 
-#: src/pinke/dialogs.py:197 src/pinke/dialogs.py:439
+#: src/pinke/dialogs.py:203 src/pinke/dialogs.py:445
 msgid "Edit currency"
 msgstr "Währung bearbeiten"
 
-#: src/pinke/dialogs.py:197 src/pinke/dialogs.py:438
+#: src/pinke/dialogs.py:203 src/pinke/dialogs.py:444
 msgid "Add currency"
 msgstr "Währung hinzufügen"
 
-#: src/pinke/dialogs.py:201 src/pinke/dialogs.py:213
+#: src/pinke/dialogs.py:207 src/pinke/dialogs.py:219
 msgid "Symbol"
 msgstr "Symbol"
 
-#: src/pinke/dialogs.py:214
+#: src/pinke/dialogs.py:220
 msgid "Symbol position"
 msgstr "Symbolposition"
 
-#: src/pinke/dialogs.py:281
+#: src/pinke/dialogs.py:287
 msgid "Edit subproject"
 msgstr "Unterprojekt bearbeiten"
 
-#: src/pinke/dialogs.py:281
+#: src/pinke/dialogs.py:287
 msgid "Add subproject"
 msgstr "Unterprojekt hinzufügen"
 
-#: src/pinke/dialogs.py:285
+#: src/pinke/dialogs.py:291
 msgid "Subproject name"
 msgstr "Name des Unterprojekts"
 
-#: src/pinke/dialogs.py:298 src/pinke/dialogs.py:379 src/pinke/panels.py:354
+#: src/pinke/dialogs.py:304 src/pinke/dialogs.py:385 src/pinke/panels.py:354
 #: src/pinke/panels.py:665
 msgid "Name"
 msgstr "Name"
 
-#: src/pinke/dialogs.py:328
+#: src/pinke/dialogs.py:334
 msgid "subproject does not exist"
 msgstr "Unterprojekt existiert nicht"
 
-#: src/pinke/dialogs.py:362
+#: src/pinke/dialogs.py:368
 msgid "Edit phase"
 msgstr "Phase bearbeiten"
 
-#: src/pinke/dialogs.py:362
+#: src/pinke/dialogs.py:368
 msgid "Add phase"
 msgstr "Phase hinzufügen"
 
-#: src/pinke/dialogs.py:366
+#: src/pinke/dialogs.py:372
 msgid "Phase name"
 msgstr "Phasenname"
 
-#: src/pinke/dialogs.py:409
+#: src/pinke/dialogs.py:415
 msgid "phase does not exist"
 msgstr "Phase existiert nicht"
 
-#: src/pinke/dialogs.py:440 src/pinke/dialogs.py:501
+#: src/pinke/dialogs.py:446 src/pinke/dialogs.py:507
 msgid "Delete currency"
 msgstr "Währung löschen"
 
-#: src/pinke/dialogs.py:487 src/pinke/dialogs.py:497
+#: src/pinke/dialogs.py:493 src/pinke/dialogs.py:503
 msgid "select a currency first"
 msgstr "Zuerst eine Währung auswählen"
 
-#: src/pinke/dialogs.py:502
+#: src/pinke/dialogs.py:508
 #, python-brace-format
 msgid "Delete currency \"{code}\"?"
 msgstr "Währung \"{code}\" löschen?"
 
-#: src/pinke/dialogs.py:535 src/pinke/dialogs.py:605
+#: src/pinke/dialogs.py:541 src/pinke/dialogs.py:611
 msgid "Edit unit"
 msgstr "Einheit bearbeiten"
 
-#: src/pinke/dialogs.py:535 src/pinke/dialogs.py:604
+#: src/pinke/dialogs.py:541 src/pinke/dialogs.py:610
 msgid "Add unit"
 msgstr "Einheit hinzufügen"
 
-#: src/pinke/dialogs.py:539 src/pinke/dialogs.py:548
+#: src/pinke/dialogs.py:545 src/pinke/dialogs.py:554
 msgid "Label"
 msgstr "Bezeichnung"
 
-#: src/pinke/dialogs.py:575 src/pinke/storage.py:1173
+#: src/pinke/dialogs.py:581 src/pinke/storage.py:1173
 msgid "unit of measure does not exist"
 msgstr "Mengeneinheit existiert nicht"
 
-#: src/pinke/dialogs.py:606 src/pinke/dialogs.py:664
+#: src/pinke/dialogs.py:612 src/pinke/dialogs.py:670
 msgid "Delete unit"
 msgstr "Einheit löschen"
 
-#: src/pinke/dialogs.py:650 src/pinke/dialogs.py:660
+#: src/pinke/dialogs.py:656 src/pinke/dialogs.py:666
 msgid "select a unit first"
 msgstr "Zuerst eine Einheit auswählen"
 
-#: src/pinke/dialogs.py:665
+#: src/pinke/dialogs.py:671
 #, python-brace-format
 msgid "Delete unit \"{code}\"?"
 msgstr "Einheit \"{code}\" löschen?"
 
-#: src/pinke/dialogs.py:696
+#: src/pinke/dialogs.py:708
 msgid "Preferences"
 msgstr "Einstellungen"
 
-#: src/pinke/dialogs.py:715
+#: src/pinke/dialogs.py:729
 msgid "The separators follow the selected language."
 msgstr "Die Trennzeichen richten sich nach der gewählten Sprache."
 
-#: src/pinke/dialogs.py:720
+#: src/pinke/dialogs.py:732
+msgid "Custom separators"
+msgstr "Eigene Trennzeichen"
+
+#: src/pinke/dialogs.py:756
 msgid "Maximum undo steps"
 msgstr "Maximale Undo-Schritte"
 
-#: src/pinke/dialogs.py:721
+#: src/pinke/dialogs.py:757
 msgid "Decimal places"
 msgstr "Dezimalstellen"
 
-#: src/pinke/dialogs.py:722
+#: src/pinke/dialogs.py:758
 msgid "Thousands separator"
 msgstr "Tausendertrennzeichen"
 
-#: src/pinke/dialogs.py:729
+#: src/pinke/dialogs.py:760
+msgid "Decimal separator"
+msgstr "Dezimaltrennzeichen"
+
+#: src/pinke/dialogs.py:761
+msgid "Group separator"
+msgstr "Tausendertrennzeichen"
+
+#: src/pinke/dialogs.py:769
 msgid "General"
 msgstr "Allgemein"
 
-#: src/pinke/dialogs.py:730
+#: src/pinke/dialogs.py:770
 msgid "Currencies"
 msgstr "Währungen"
 
-#: src/pinke/dialogs.py:731
+#: src/pinke/dialogs.py:771
 msgid "Units of measure"
 msgstr "Mengeneinheiten"
 
-#: src/pinke/dialogs.py:858
+#: src/pinke/dialogs.py:949
 #, python-brace-format
 msgid "Buy/sell price of 1 unit of each currency in {currency}"
 msgstr "Kauf-/Verkaufspreis von 1 Einheit jeder Währung in {currency}"
 
-#: src/pinke/i18n.py:227
+#: src/pinke/i18n.py:298
 msgid "System language"
 msgstr "Systemsprache"
 
-#: src/pinke/i18n.py:243
+#: src/pinke/i18n.py:314
 msgid "top level"
 msgstr "Oberste Ebene"
 
-#: src/pinke/i18n.py:244
+#: src/pinke/i18n.py:315
 msgid "project name"
 msgstr "Projektname"
 
-#: src/pinke/i18n.py:245
+#: src/pinke/i18n.py:316
 msgid "folder name"
 msgstr "Ordnername"
 
-#: src/pinke/i18n.py:246
+#: src/pinke/i18n.py:317
 msgid "subproject name"
 msgstr "Unterprojektname"
 
-#: src/pinke/i18n.py:247
+#: src/pinke/i18n.py:318
 msgid "phase name"
 msgstr "Phasenname"
 
-#: src/pinke/i18n.py:248
+#: src/pinke/i18n.py:319
 msgid "quantity"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:249
+#: src/pinke/i18n.py:320
 msgid "unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:250
+#: src/pinke/i18n.py:321
 msgid "Project"
 msgstr "Projekt"
 
-#: src/pinke/i18n.py:251 src/pinke/panels.py:1195 src/pinke/panels.py:1198
+#: src/pinke/i18n.py:322 src/pinke/panels.py:1195 src/pinke/panels.py:1198
 #: src/pinke/panels.py:1205 src/pinke/project_detail.py:399
 msgid "Total"
 msgstr "Gesamt"
 
-#: src/pinke/i18n.py:252
+#: src/pinke/i18n.py:323
 msgid "Template"
 msgstr "Vorlage"
 
-#: src/pinke/i18n.py:253
+#: src/pinke/i18n.py:324
 msgid "Kind"
 msgstr "Art"
 
-#: src/pinke/i18n.py:255
+#: src/pinke/i18n.py:326
 msgid "Pos."
 msgstr "Pos."
 
-#: src/pinke/i18n.py:257 src/pinke/panels.py:1244
+#: src/pinke/i18n.py:328 src/pinke/panels.py:1244
 msgid "CBS code"
 msgstr "CBS-Code"
 
-#: src/pinke/i18n.py:259
+#: src/pinke/i18n.py:330
 msgid "Qty"
 msgstr "Menge"
 
-#: src/pinke/i18n.py:260 src/pinke/panels.py:1248
+#: src/pinke/i18n.py:331 src/pinke/panels.py:1248
 msgid "Unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:261 src/pinke/panels.py:357 src/pinke/panels.py:1249
+#: src/pinke/i18n.py:332 src/pinke/panels.py:357 src/pinke/panels.py:1249
 msgid "Currency"
 msgstr "Währung"
 
-#: src/pinke/i18n.py:262 src/pinke/panels.py:1197 src/pinke/panels.py:1198
+#: src/pinke/i18n.py:333 src/pinke/panels.py:1197 src/pinke/panels.py:1198
 msgid "Local total"
 msgstr "Summe in lokaler Währung"
 
-#: src/pinke/i18n.py:263
+#: src/pinke/i18n.py:334
 msgid "buy price"
 msgstr "Kaufpreis"
 
-#: src/pinke/i18n.py:264
+#: src/pinke/i18n.py:335
 msgid "sell price"
 msgstr "Verkaufspreis"
 
-#: src/pinke/i18n.py:266
+#: src/pinke/i18n.py:336
+msgid "decimal separator"
+msgstr "Dezimaltrennzeichen"
+
+#: src/pinke/i18n.py:337
+msgid "group separator"
+msgstr "Tausendertrennzeichen"
+
+#: src/pinke/i18n.py:339
 msgid "Buy price"
 msgstr "Kaufpreis"
 
-#: src/pinke/i18n.py:267
+#: src/pinke/i18n.py:340
 msgid "Sell price"
 msgstr "Verkaufspreis"
 
-#: src/pinke/i18n.py:269
+#: src/pinke/i18n.py:342
 #, python-brace-format
 msgid "template name {name!r} already exists"
 msgstr "Der Vorlagenname {name!r} existiert bereits"
 
-#: src/pinke/i18n.py:270
+#: src/pinke/i18n.py:343
 #, python-brace-format
 msgid "code {code!r} already exists in this template"
 msgstr "Der Code {code!r} existiert bereits in dieser Vorlage"
 
-#: src/pinke/i18n.py:272
+#: src/pinke/i18n.py:345
 msgid "Work hours"
 msgstr "Arbeitsstunden"
 
-#: src/pinke/i18n.py:273
+#: src/pinke/i18n.py:346
 msgid "Pieces"
 msgstr "Stück"
 
@@ -754,52 +774,61 @@ msgstr "{field} muss größer als null sein"
 msgid "{field} must be a number"
 msgstr "{field} muss eine Zahl sein"
 
-#: src/pinke/validation.py:78
+#: src/pinke/validation.py:83
+#, python-brace-format
+msgid "{field} must be a single character"
+msgstr "{field} muss ein einzelnes Zeichen sein"
+
+#: src/pinke/validation.py:91
+msgid "decimal separator and group separator must differ"
+msgstr "Dezimaltrennzeichen und Tausendertrennzeichen müssen verschieden sein"
+
+#: src/pinke/validation.py:97
 msgid "template name must not be empty"
 msgstr "Der Vorlagenname darf nicht leer sein"
 
-#: src/pinke/validation.py:85
+#: src/pinke/validation.py:104
 msgid "CBS code must not be empty"
 msgstr "Der CBS-Code darf nicht leer sein"
 
-#: src/pinke/validation.py:93
+#: src/pinke/validation.py:112
 msgid "currency code must consist of 3 uppercase letters"
 msgstr "Der Währungscode muss aus 3 Großbuchstaben bestehen"
 
-#: src/pinke/validation.py:100
+#: src/pinke/validation.py:119
 msgid "symbol position must be prefix or suffix"
 msgstr "Die Symbolposition muss prefix oder suffix sein"
 
-#: src/pinke/validation.py:112
+#: src/pinke/validation.py:131
 msgid "unit code must not be empty"
 msgstr "Der Einheitencode darf nicht leer sein"
 
-#: src/pinke/validation.py:115
+#: src/pinke/validation.py:134
 #, python-brace-format
 msgid "unit code must be at most {max} characters"
 msgstr "Der Einheitencode darf höchstens {max} Zeichen lang sein"
 
-#: src/pinke/validation.py:131
+#: src/pinke/validation.py:150
 #, python-brace-format
 msgid "CBS code {code!r} is not an entry of the project's template"
 msgstr "Der CBS-Code {code!r} ist kein Eintrag der CBS-Vorlage des Projekts"
 
-#: src/pinke/validation.py:138
+#: src/pinke/validation.py:157
 #, python-brace-format
 msgid "CBS code {code!r} is not a lowest-level entry of the project's template"
 msgstr ""
 "Der CBS-Code {code!r} ist kein Eintrag der untersten Ebene der CBS-"
 "Vorlage des Projekts"
 
-#: src/pinke/validation.py:157
+#: src/pinke/validation.py:176
 msgid "CBS entry cannot be its own parent"
 msgstr "Ein CBS-Eintrag kann nicht sein eigenes Elternelement sein"
 
-#: src/pinke/validation.py:160
+#: src/pinke/validation.py:179
 msgid "CBS parent entry does not exist in this template"
 msgstr "Der CBS-Elterneintrag existiert nicht in dieser Vorlage"
 
-#: src/pinke/validation.py:165
+#: src/pinke/validation.py:184
 msgid "CBS parent reference would create a cycle"
 msgstr "Die CBS-Elternreferenz würde einen Zyklus erzeugen"
 

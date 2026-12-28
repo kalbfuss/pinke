@@ -34,11 +34,15 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.i18n import (
+    CUSTOM_SEPARATORS_SETTING_KEY,
+    DECIMAL_SEPARATOR_SETTING_KEY,
     DECIMALS_SETTING_KEY,
+    GROUP_SEPARATOR_SETTING_KEY,
     LANGUAGE_SETTING_KEY,
     MAX_DECIMALS,
     SYSTEM,
     THOUSANDS_SEPARATOR_SETTING_KEY,
+    amount_locale,
     language_choices,
     resolve_number_format,
     tr,
@@ -54,6 +58,8 @@ from pinke.validation import (
     ValidationError,
     parse_number,
     require_currency_code,
+    require_distinct_separators,
+    require_separator,
     require_symbol_position,
     require_unit_code,
 )
@@ -678,13 +684,19 @@ class PreferencesDialog(QDialog):
 
     The "General" tab offers the language picker ("System language" the
     default, English, German), the maximum undo steps, and the number format
-    for displayed cost amounts (decimal places and thousands separator; the
-    separator characters follow the selected language); accepting persists
-    them to QSettings (``i18n/language``, ``undo/max_steps``, ``format/decimals``,
-    ``format/thousands_separator``) and the caller applies them to the running
-    application. The "Currencies" tab manages the configured currencies directly
-    in the storage (see ``CurrenciesTab``); the "Units of measure" tab manages
-    the configured units of measure the same way (see ``UnitsTab``).
+    for displayed cost amounts: decimal places, thousands separator, and an
+    optional custom-separator override (when "Custom separators" is checked,
+    the entered decimal and group separator characters replace the locale's;
+    otherwise the separators follow the selected language). Accepting
+    validates the separators (single characters, distinct), persists
+    everything to QSettings (``i18n/language``, ``undo/max_steps``,
+    ``format/decimals``, ``format/thousands_separator``,
+    ``format/custom_separators``, ``format/decimal_separator``,
+    ``format/group_separator``), and the caller applies the settings to the
+    running application; on invalid separators the dialog stays open with an
+    error message. The "Currencies" tab manages the configured currencies
+    directly in the storage (see ``CurrenciesTab``); the "Units of measure"
+    tab manages the configured units of measure the same way (see ``UnitsTab``).
     """
 
     def __init__(
@@ -706,7 +718,9 @@ class PreferencesDialog(QDialog):
         self.undo_steps_spin.setRange(0, 999)
         self.undo_steps_spin.setValue(self._saved_undo_steps())
 
-        saved_decimals, saved_separator = resolve_number_format(self.settings)
+        saved_decimals, saved_separator, saved_dec, saved_grp = resolve_number_format(
+            self.settings
+        )
         self.decimals_spin = QSpinBox()
         self.decimals_spin.setRange(0, MAX_DECIMALS)
         self.decimals_spin.setValue(saved_decimals)
@@ -714,13 +728,39 @@ class PreferencesDialog(QDialog):
         self.separator_check.setChecked(saved_separator)
         self.format_hint = QLabel(tr("The separators follow the selected language."))
 
+        locale = amount_locale()
+        self.custom_separators_check = QCheckBox(tr("Custom separators"))
+        self.decimal_separator_edit = make_line_edit(locale.decimalPoint())
+        self.decimal_separator_edit.setMaxLength(1)
+        self.decimal_separator_edit.setText(
+            saved_dec if saved_dec is not None else locale.decimalPoint()
+        )
+        self.group_separator_edit = make_line_edit(locale.groupSeparator())
+        self.group_separator_edit.setMaxLength(1)
+        self.group_separator_edit.setText(
+            saved_grp if saved_grp is not None else locale.groupSeparator()
+        )
+        custom = self.settings.value(CUSTOM_SEPARATORS_SETTING_KEY, False)
+        if isinstance(custom, str):
+            custom = custom.strip().lower() == "true"
+        self.custom_separators_check.setChecked(bool(custom))
+        self.custom_separators_check.toggled.connect(
+            lambda _checked: self._update_separator_fields()
+        )
+        self._update_separator_fields()
+        self.error_label = make_error_label()
+
         general = QWidget()
         form = QFormLayout(general)
         form.addRow(tr("Language"), self.language_combo)
         form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
         form.addRow(tr("Decimal places"), self.decimals_spin)
         form.addRow(tr("Thousands separator"), self.separator_check)
+        form.addRow(self.custom_separators_check)
+        form.addRow(tr("Decimal separator"), self.decimal_separator_edit)
+        form.addRow(tr("Group separator"), self.group_separator_edit)
         form.addRow(self.format_hint)
+        form.addRow(self.error_label)
 
         self.currencies_tab = CurrenciesTab(storage, self)
         self.units_tab = UnitsTab(storage, self)
@@ -765,16 +805,67 @@ class PreferencesDialog(QDialog):
         """Whether displayed amounts use a group separator."""
         return self.separator_check.isChecked()
 
-    def accept(self) -> None:
-        """Persist the chosen preferences, then close with Accept."""
+    def selected_custom_separators(self) -> bool:
+        """Whether the custom separator characters are active."""
+        return self.custom_separators_check.isChecked()
+
+    def selected_decimal_separator(self) -> str:
+        """The entered decimal separator character (empty when not customized)."""
+        if not self.selected_custom_separators():
+            return ""
+        return self.decimal_separator_edit.text()
+
+    def selected_group_separator(self) -> str:
+        """The entered group separator character (empty when not customized)."""
+        if not self.selected_custom_separators():
+            return ""
+        return self.group_separator_edit.text()
+
+    def _update_separator_fields(self) -> None:
+        """Enable the separator fields exactly when custom separators are on."""
+        enabled = self.custom_separators_check.isChecked()
+        self.decimal_separator_edit.setEnabled(enabled)
+        self.group_separator_edit.setEnabled(enabled)
+
+    def save_preferences(self) -> bool:
+        """Validate and persist the chosen preferences.
+
+        Returns False (and shows the error in the dialog's error label) when
+        the custom separators are invalid; nothing is persisted then.
+        """
+        try:
+            if self.selected_custom_separators():
+                decimal = require_separator(
+                    self.decimal_separator_edit.text(), "decimal separator"
+                )
+                group = require_separator(
+                    self.group_separator_edit.text(), "group separator"
+                )
+                require_distinct_separators(decimal, group)
+            else:
+                decimal = group = ""
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return False
         self.settings.setValue(LANGUAGE_SETTING_KEY, self.selected_language())
         self.settings.setValue(UNDO_STEPS_SETTING_KEY, self.selected_undo_steps())
         self.settings.setValue(DECIMALS_SETTING_KEY, self.selected_decimals())
         self.settings.setValue(
             THOUSANDS_SEPARATOR_SETTING_KEY, self.selected_thousands_separator()
         )
+        self.settings.setValue(
+            CUSTOM_SEPARATORS_SETTING_KEY, self.selected_custom_separators()
+        )
+        self.settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, decimal)
+        self.settings.setValue(GROUP_SEPARATOR_SETTING_KEY, group)
         self.settings.sync()
-        super().accept()
+        self.error_label.setText("")
+        return True
+
+    def accept(self) -> None:
+        """Persist the chosen preferences, then close; stay open on invalid input."""
+        if self.save_preferences():
+            super().accept()
 
 
 def _format_rate(value: float) -> str:

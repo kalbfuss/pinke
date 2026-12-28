@@ -72,6 +72,25 @@ def parse_number(text: str, field_name: str) -> float:
             ) from None
 
 
+def require_separator(text: str, field_name: str) -> str:
+    """A custom separator override must be exactly one character.
+
+    The empty string is not valid here — an empty override means "follow the
+    locale" and is handled by the caller, not by this rule.
+    """
+    if text is None or len(text) != 1:
+        raise ValidationError(
+            trf("{field} must be a single character", field=tr(field_name))
+        )
+    return text
+
+
+def require_distinct_separators(decimal_separator: str, group_separator: str) -> None:
+    """The decimal and group separator overrides must differ."""
+    if decimal_separator == group_separator:
+        raise ValidationError(tr("decimal separator and group separator must differ"))
+
+
 def require_template_name(name: str) -> str:
     """A CBS template name must be non-empty."""
     if name is None or not name.strip():
