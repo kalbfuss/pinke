@@ -83,15 +83,15 @@ overview tab.
 - **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project and Add item actions SHALL use the same single white page icon with a plus badge.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project and Add item actions SHALL use the same large white page icon with a plus badge.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project overview tab is active
-- **THEN** the toolbar shows icon actions with tooltips for Add project (displayed as a single white page with a plus badge), Delete (acting on the selected project row), and CBS templates, each exactly once
+- **THEN** the toolbar shows icon actions with tooltips for Add project (displayed as a large white page with a plus badge), Delete (acting on the selected project row), and CBS templates, each exactly once
 
 #### Scenario: Toolbar on a project detail tab
 - **WHEN** a project detail tab is active
-- **THEN** the toolbar shows icon actions with tooltips for Add item (displayed as the same single white page with a plus badge as Add project), Delete (acting on the selected line-item row), and Exchange rates (displayed as a euro sign (€) and opening the project's exchange-rate table in a modal dialog), each exactly once
+- **THEN** the toolbar shows icon actions with tooltips for Add item (displayed as the same large white page with a plus badge as Add project), Delete (acting on the selected line-item row), and Exchange rates (displayed as a euro sign (€) and opening the project's exchange-rate table in a modal dialog), each exactly once
 
 #### Scenario: Toolbar on the CBS overview tab
 - **WHEN** the CBS overview tab is active
@@ -100,7 +100,6 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 #### Scenario: Toolbar on the CBS editor
 - **WHEN** the entry view of a template is displayed in its tab
 - **THEN** the toolbar shows icon actions with tooltips for Add, Save, Up, Down, In, Out, Delete, each exactly once, and they act on the selected entry row
-
 ### Requirement: Permanent project overview tab
 The system SHALL present the project overview as a tab that is always present and cannot be closed.
 

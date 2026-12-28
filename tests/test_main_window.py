@@ -429,6 +429,36 @@ def test_language_menu_clicking_selected_choice_keeps_it(window, qtbot):
     assert window.overview.title_label.text() == "Projekte"
 
 
+def test_page_with_plus_icon_is_a_big_page_with_badge(qapp):
+    """The Add project / Add item icon is a large page with a plus badge: the
+    sheet fills the icon canvas minus the margin (not a small sheet), and the
+    badge with its plus strokes sits on the bottom-right corner."""
+    from pinke.ui_helpers import make_page_with_plus_icon
+
+    size = 32
+    image = make_page_with_plus_icon(size).pixmap(size, size).toImage()
+    margin = size // 8
+
+    def opaque(x, y):
+        return image.pixelColor(x, y).alpha() > 0
+
+    def dark(x, y):
+        c = image.pixelColor(x, y)
+        return c.alpha() > 0 and (c.red() + c.green() + c.blue()) < 3 * 128
+
+    # the page is big: painted at the top-left and top-right inside the
+    # margin box, outside the badge area
+    assert opaque(margin + 1, margin + 1)
+    assert opaque(size - margin - 2, margin + 1)
+    # the badge overlaps the page's bottom-right corner (inside the ellipse)
+    badge = size // 2
+    left = size - badge - margin // 2
+    assert opaque(left + badge - 3, left + badge - 3)
+    # the plus strokes cross the badge center
+    center = left + badge // 2
+    assert dark(center, center)
+
+
 def test_undo_button_reverts_change_and_redo_reapplies(window):
     """The toolbar buttons undo and redo a data change, refreshing views."""
     make_project(window, "Demo")

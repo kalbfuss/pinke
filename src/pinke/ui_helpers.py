@@ -56,11 +56,12 @@ def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
 
 
 def make_page_with_plus_icon(size: int = 32) -> QIcon:
-    """Icon of one white page with a plus badge for creation actions.
+    """Icon of one large white page with a plus badge for creation actions.
 
-    Drawn with QPainter like ``make_pages_icon`` so the single-document
-    symbol is identical on every platform and independent of the desktop
-    icon theme.
+    The page fills the icon canvas minus the margin (a big sheet); the
+    plus badge overlaps its bottom-right corner. Drawn with QPainter like
+    ``make_pages_icon`` so the single-document symbol is identical on
+    every platform and independent of the desktop icon theme.
     """
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -69,10 +70,8 @@ def make_page_with_plus_icon(size: int = 32) -> QIcon:
     painter.setPen(Qt.GlobalColor.black)
     painter.setBrush(Qt.GlobalColor.white)
     margin = size // 8
-    offset = size // 4
-    page_width = size - 2 * margin - offset
-    page_height = size - 2 * margin - offset
-    painter.drawRect(margin, margin + offset, page_width, page_height)
+    page = size - 2 * margin
+    painter.drawRect(margin, margin, page, page)  # big sheet
     badge = size // 2
     left = size - badge - margin // 2
     top = size - badge - margin // 2
