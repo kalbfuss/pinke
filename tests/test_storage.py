@@ -833,6 +833,7 @@ def test_snapshot_captures_all_data_tables(storage):
     assert set(state) == {
         "projects",
         "line_items",
+        "line_item_allocations",
         "exchange_rates",
         "subprojects",
         "project_phases",
@@ -1417,3 +1418,91 @@ def test_migration_from_pre_line_item_currency_database(tmp_path):
         assert s.project_total(1) == 100.0
     finally:
         s.close()
+
+
+def test_set_allocations_replaces_rows_and_sums_quantity(storage):
+    """set_allocations stores the rows, sets the item quantity to their sum,
+    and recomputes the stored converted total."""
+    p = storage.create_project("Demo")
+    phase = storage.create_phase(p.id, "Planning")
+    sub = storage.create_subproject(p.id, "Part A")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    assert storage.allocations_for_item(item.id) == []
+
+    storage.set_allocations(item.id, [(phase.id, sub.id, 2.0), (None, None, 3.0)])
+    rows = storage.allocations_for_item(item.id)
+    assert [(r.phase_id, r.subproject_id, r.quantity) for r in rows] == [
+        (phase.id, sub.id, 2.0),
+        (None, None, 3.0),
+    ]
+    reloaded = storage.line_items_for_project(p.id)[0]
+    assert reloaded.quantity == 5.0  # the sum of the allocation quantities
+    assert reloaded.total_default == 50.0
+    # replacing drops the old rows
+    storage.set_allocations(item.id, [(phase.id, None, 1.5)])
+    rows = storage.allocations_for_item(item.id)
+    assert [(r.phase_id, r.subproject_id, r.quantity) for r in rows] == [(phase.id, None, 1.5)]
+    assert storage.line_items_for_project(p.id)[0].quantity == 1.5
+
+
+def test_set_allocations_validates_ownership_quantities_and_uniqueness(storage):
+    p = storage.create_project("Demo")
+    other = storage.create_project("Other")
+    phase = storage.create_phase(p.id, "Planning")
+    foreign_phase = storage.create_phase(other.id, "Foreign")
+    sub = storage.create_subproject(p.id, "Part A")
+    foreign_sub = storage.create_subproject(other.id, "Foreign")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    with pytest.raises(ValidationError, match="phase does not belong"):
+        storage.set_allocations(item.id, [(foreign_phase.id, None, 1.0)])
+    with pytest.raises(ValidationError, match="subproject does not belong"):
+        storage.set_allocations(item.id, [(None, foreign_sub.id, 1.0)])
+    with pytest.raises(ValidationError, match="greater than zero"):
+        storage.set_allocations(item.id, [(None, None, 0.0)])
+    with pytest.raises(ValidationError, match="only once"):
+        storage.set_allocations(
+            item.id, [(phase.id, sub.id, 1.0), (phase.id, sub.id, 2.0)]
+        )
+    with pytest.raises(ValidationError, match="line item does not exist"):
+        storage.set_allocations(9999, [(None, None, 1.0)])
+    # a failed call leaves the item unchanged
+    assert storage.allocations_for_item(item.id) == []
+    assert storage.line_items_for_project(p.id)[0].quantity == 1
+
+
+def test_allocations_for_project_groups_by_item(storage):
+    p = storage.create_project("Demo")
+    phase = storage.create_phase(p.id, "Planning")
+    item_a = storage.add_line_item(p.id, "a", 2, 10.0, "011")
+    item_b = storage.add_line_item(p.id, "b", 3, 10.0, "011")
+    storage.set_allocations(item_a.id, [(phase.id, None, 2.0)])
+    # the same (phase, subproject) key on another item is fine: uniqueness is per item
+    storage.set_allocations(item_b.id, [(phase.id, None, 1.0), (None, None, 2.0)])
+    grouped = storage.allocations_for_project(p.id)
+    assert set(grouped) == {item_a.id, item_b.id}
+    assert [r.quantity for r in grouped[item_a.id]] == [2.0]
+    assert [r.quantity for r in grouped[item_b.id]] == [1.0, 2.0]
+
+
+def test_delete_line_item_removes_its_allocations(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    storage.set_allocations(item.id, [(None, None, 1.0)])
+    storage.delete_line_item(item.id)
+    assert storage.allocations_for_item(item.id) == []
+    assert storage.allocations_for_project(p.id) == {}
+
+
+def test_allocations_survive_snapshot_restore(storage):
+    """Undo snapshots include the allocation rows and restore them."""
+    p = storage.create_project("Demo")
+    phase = storage.create_phase(p.id, "Planning")
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    storage.set_allocations(item.id, [(phase.id, None, 4.0)])
+    before = storage.snapshot()
+    storage.set_allocations(item.id, [(None, None, 2.0)])
+    assert [r.quantity for r in storage.allocations_for_item(item.id)] == [2.0]
+    storage.restore(before)
+    rows = storage.allocations_for_item(item.id)
+    assert [(r.phase_id, r.subproject_id, r.quantity) for r in rows] == [(phase.id, None, 4.0)]
+    assert storage.line_items_for_project(p.id)[0].quantity == 4.0

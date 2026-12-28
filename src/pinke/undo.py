@@ -115,6 +115,7 @@ class UndoableStorage:
             "add_line_item",
             "update_line_item",
             "delete_line_item",
+            "set_allocations",
             "create_template",
             "rename_template",
             "delete_template",

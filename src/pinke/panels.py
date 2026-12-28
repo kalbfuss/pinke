@@ -3,7 +3,9 @@ presentation and user input next to their tables or trees.
 """
 from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -12,6 +14,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
     QToolButton,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -911,20 +916,70 @@ class CbsCodeCombo(QComboBox):
         return False
 
 
+class _ComboDelegate(QStyledItemDelegate):
+    """Cell editor offering a fixed list of ``(text, userData)`` choices."""
+
+    def __init__(self, choices: list[tuple[str, object]] | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self.choices: list[tuple[str, object]] = choices or []
+
+    def set_choices(self, choices: list[tuple[str, object]]) -> None:
+        """Replace the offered choices (e.g. when the bound project changes)."""
+        self.choices = choices
+
+    def createEditor(self, parent, option, index):
+        """A combo box with the delegate's choices."""
+        combo = QComboBox(parent)
+        for text, data in self.choices:
+            combo.addItem(text, userData=data)
+        return combo
+
+    def setEditorData(self, editor, index) -> None:
+        """Select the cell's current userData in the combo."""
+        data = index.data(Qt.ItemDataRole.UserRole)
+        found = editor.findData(data)
+        editor.setCurrentIndex(found if found >= 0 else 0)
+
+    def setModelData(self, editor, model, index) -> None:
+        """Store the chosen text (DisplayRole) and id (UserRole) in the cell."""
+        model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
+        model.setData(index, editor.currentData(), Qt.ItemDataRole.UserRole)
+
+
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, description, qty, price, currency, notes.
+    """Editable detail panel for a line item: CBS code, description, unit price,
+    currency, the phase/subproject allocation table, and notes.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
-    the owning ``ProjectDetailScreen`` reads ``field_values()``, parses the
-    numeric texts, and calls the storage. Two modes: creating a new line
-    item (``show_new``, Qty defaults to "1") and editing an existing one
-    (``show_item``). The CBS code picker (``CbsCodeCombo``) opens a dropdown
+    the owning ``ProjectDetailScreen`` reads ``field_values()`` and
+    ``allocations()``, parses the numeric texts, and calls the storage. Two
+    modes: creating a new line item (``show_new``) and editing an existing
+    one (``show_item``). The CBS code picker (``CbsCodeCombo``) opens a dropdown
     with a search field at its top edge and drills down the template's
-    levels. The two total fields are read-only labels; at the end sits a
-    "Notes" ``DescriptionField`` whose height the user drags and which is
-    persisted in QSettings. All texts go through ``tr()`` and follow the
-    active language.
+    levels. The allocation table distributes the item's quantity over
+    phase/subproject combinations: its "Project phase" and "Subproject"
+    cells are combo boxes limited to the project's configured entries,
+    "Quantity" is a user-entered number, and a new empty row is appended
+    automatically when the last row is filled. The "Total in local
+    currency" and "Total" columns are computed (quantity x unit price, and
+    the conversion into the project's primary currency), read-only, and
+    shown with a distinct background color; below the table the grand totals
+    in both currencies are shown and the table height follows the row count.
+    At the end sits a "Notes" ``DescriptionField`` whose height the user
+    drags and which is persisted in QSettings. All texts go through ``tr()``
+    and follow the active language.
     """
+
+    PHASE_COL = 0
+    """Allocation table column of the project phase."""
+    SUBPROJECT_COL = 1
+    """Allocation table column of the subproject."""
+    QUANTITY_COL = 2
+    """Allocation table column of the quantity."""
+    TOTAL_LOCAL_COL = 3
+    """Allocation table column of the computed total in local currency."""
+    TOTAL_DEFAULT_COL = 4
+    """Allocation table column of the computed total in the project currency."""
 
     def __init__(
         self, storage: Storage, settings: QSettings, parent: QWidget | None = None
@@ -936,44 +991,67 @@ class LineItemEditorPanel(EditorPanelBase):
         """The bound project; the currency picker defaults to its currency."""
         self.item_id: int | None = None
         """The edited line item's id in edit mode, None in create mode."""
+        self._filling = False
+        """True while the table is filled programmatically (no change handling)."""
 
         self.code_label = QLabel()
         self.description_label = QLabel()
-        self.qty_label = QLabel()
         self.price_label = QLabel()
         self.currency_label = QLabel()
-        self.total_local_label = QLabel()
-        self.total_default_label = QLabel()
         for label in (
             self.code_label,
             self.description_label,
-            self.qty_label,
             self.price_label,
             self.currency_label,
-            self.total_local_label,
-            self.total_default_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = CbsCodeCombo()
         self.description_input = QLineEdit()
-        self.qty_input = QLineEdit()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
-        # the computed totals are plain labels, not editable-looking fields
-        self.total_local_value = QLabel()
-        self.total_local_value.setWordWrap(True)
-        self.total_default_value = QLabel()
-        self.total_default_value.setWordWrap(True)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.code_label, self.code_combo)
         form.addRow(self.description_label, self.description_input)
-        form.addRow(self.qty_label, self.qty_input)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
-        form.addRow(self.total_local_label, self.total_local_value)
-        form.addRow(self.total_default_label, self.total_default_value)
+
+        # the allocation table: phase and subproject cells are combo boxes,
+        # quantity is a plain editable cell, the two totals are read-only
+        # and color-distinguished
+        self.alloc_table = QTableWidget(0, 5)
+        self.alloc_table.verticalHeader().setVisible(False)
+        self.alloc_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.DoubleClicked
+            | QAbstractItemView.EditTrigger.EditKeyPressed
+            | QAbstractItemView.EditTrigger.AnyKeyPressed
+        )
+        header = self.alloc_table.horizontalHeader()
+        for col in (self.PHASE_COL, self.SUBPROJECT_COL, self.QUANTITY_COL):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
+        for col in (self.TOTAL_LOCAL_COL, self.TOTAL_DEFAULT_COL):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+        self.alloc_table.setColumnWidth(self.PHASE_COL, 150)
+        self.alloc_table.setColumnWidth(self.SUBPROJECT_COL, 150)
+        self.alloc_table.setColumnWidth(self.QUANTITY_COL, 90)
+        self._phase_delegate = _ComboDelegate()
+        self._subproject_delegate = _ComboDelegate()
+        self.alloc_table.setItemDelegateForColumn(self.PHASE_COL, self._phase_delegate)
+        self.alloc_table.setItemDelegateForColumn(
+            self.SUBPROJECT_COL, self._subproject_delegate
+        )
+
+        # grand totals below the table
+        self.grand_total_local_label = QLabel()
+        self.grand_total_local_value = QLabel()
+        self.grand_total_local_value.setWordWrap(True)
+        self.grand_total_default_label = QLabel()
+        self.grand_total_default_value = QLabel()
+        self.grand_total_default_value.setWordWrap(True)
+        grand_form = QFormLayout()
+        grand_form.addRow(self.grand_total_local_label, self.grand_total_local_value)
+        grand_form.addRow(self.grand_total_default_label, self.grand_total_default_value)
 
         self.notes = DescriptionField(
             settings, ITEM_NOTES_HEIGHT_SETTING_KEY, DEFAULT_ITEM_NOTES_HEIGHT, self
@@ -985,12 +1063,14 @@ class LineItemEditorPanel(EditorPanelBase):
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(form_widget)
+        layout.addWidget(self.alloc_table)
+        layout.addLayout(grand_form)
         layout.addWidget(self.notes, 1)
         layout.addWidget(self.error_label)
         self.add_action_buttons(layout)
         layout.addStretch(1)
 
-        self.qty_input.textChanged.connect(self.update_totals)
+        self.alloc_table.itemChanged.connect(self._on_alloc_changed)
         self.price_input.textChanged.connect(self.update_totals)
         self.currency_combo.currentIndexChanged.connect(self.update_totals)
 
@@ -1000,11 +1080,19 @@ class LineItemEditorPanel(EditorPanelBase):
         """Re-apply the active language to all texts of the panel."""
         self.code_label.setText(tr("CBS code"))
         self.description_label.setText(tr("Description"))
-        self.qty_label.setText(tr("Qty"))
         self.price_label.setText(tr("Unit price"))
         self.currency_label.setText(tr("Currency"))
-        self.total_local_label.setText(tr("Total in local currency"))
-        self.total_default_label.setText(tr("Total"))
+        self.alloc_table.setHorizontalHeaderLabels(
+            [
+                tr("Project phase"),
+                tr("Subproject"),
+                tr("Quantity"),
+                tr("Total in local currency"),
+                tr("Total"),
+            ]
+        )
+        self.grand_total_local_label.setText(tr("Grand total in local currency"))
+        self.grand_total_default_label.setText(tr("Grand total"))
         self.notes_label.setText(tr("Notes"))
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
@@ -1035,13 +1123,184 @@ class LineItemEditorPanel(EditorPanelBase):
         """
         self.code_combo.set_current_code(code)
 
+    def _set_alloc_choices(self, project: Project) -> None:
+        """Fill the phase/subproject combo delegates with the project's entries."""
+        phases = self.storage.list_phases(project.id)
+        subprojects = self.storage.list_subprojects(project.id)
+        self._phase_delegate.set_choices(
+            [("—", None)] + [(phase.name, phase.id) for phase in phases]
+        )
+        self._subproject_delegate.set_choices(
+            [("—", None)] + [(sub.name, sub.id) for sub in subprojects]
+        )
+
+    def _choice_name(self, choices: list[tuple[str, object]], data: object) -> str:
+        """The display text of a choice, or "—" for the empty entry."""
+        for text, value in choices:
+            if value == data:
+                return text
+        return "—"
+
+    def _new_alloc_row(
+        self,
+        phase_id: int | None = None,
+        subproject_id: int | None = None,
+        quantity: str = "",
+    ) -> None:
+        """Append one allocation row; the total cells are read-only and colored."""
+        row = self.alloc_table.rowCount()
+        self.alloc_table.insertRow(row)
+        phase_item = QTableWidgetItem()
+        phase_item.setText(self._choice_name(self._phase_delegate.choices, phase_id))
+        phase_item.setData(Qt.ItemDataRole.UserRole, phase_id)
+        sub_item = QTableWidgetItem()
+        sub_item.setText(self._choice_name(self._subproject_delegate.choices, subproject_id))
+        sub_item.setData(Qt.ItemDataRole.UserRole, subproject_id)
+        qty_item = QTableWidgetItem(quantity)
+        total_local_item = self._computed_cell()
+        total_default_item = self._computed_cell()
+        for col, cell in (
+            (self.PHASE_COL, phase_item),
+            (self.SUBPROJECT_COL, sub_item),
+            (self.QUANTITY_COL, qty_item),
+            (self.TOTAL_LOCAL_COL, total_local_item),
+            (self.TOTAL_DEFAULT_COL, total_default_item),
+        ):
+            self.alloc_table.setItem(row, col, cell)
+
+    def _computed_cell(self) -> QTableWidgetItem:
+        """A read-only table cell with a distinct (Window) background color."""
+        cell = QTableWidgetItem()
+        cell.setFlags(
+            Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        )
+        cell.setBackground(self.palette().color(QPalette.ColorRole.Window))
+        return cell
+
+    def _row_filled(self, row: int) -> bool:
+        """True when the row has any user content (phase, subproject, quantity)."""
+        for col in (self.PHASE_COL, self.SUBPROJECT_COL, self.QUANTITY_COL):
+            item = self.alloc_table.item(row, col)
+            if item is not None and (
+                item.text().strip() not in ("", "—")
+                or (col != self.QUANTITY_COL and item.data(Qt.ItemDataRole.UserRole) is not None)
+            ):
+                return True
+        return False
+
+    def _on_alloc_changed(self, item: QTableWidgetItem) -> None:
+        """Append a new empty row when the last row was filled; recompute totals."""
+        if self._filling:
+            return
+        if item.row() == self.alloc_table.rowCount() - 1 and self._row_filled(item.row()):
+            self._new_alloc_row()
+        self.update_totals()
+
+    def allocations(self) -> list[tuple[int | None, int | None, str]]:
+        """The filled allocation rows as ``(phase_id, subproject_id, quantity text)``."""
+        rows = []
+        for row in range(self.alloc_table.rowCount()):
+            if not self._row_filled(row):
+                continue
+            phase_item = self.alloc_table.item(row, self.PHASE_COL)
+            sub_item = self.alloc_table.item(row, self.SUBPROJECT_COL)
+            qty_item = self.alloc_table.item(row, self.QUANTITY_COL)
+            rows.append(
+                (
+                    phase_item.data(Qt.ItemDataRole.UserRole) if phase_item else None,
+                    sub_item.data(Qt.ItemDataRole.UserRole) if sub_item else None,
+                    qty_item.text() if qty_item else "",
+                )
+            )
+        return rows
+
+    def update_totals(self) -> None:
+        """Recompute the read-only row totals and the grand totals.
+
+        Per row, "Total in local currency" is quantity x unit price formatted in
+        the selected currency and "Total" converts it into the project's primary
+        currency via the project's exchange-rate table (buy price for costs,
+        sell price for credits). Rows without a valid quantity show empty
+        totals. Empty or invalid price input clears all totals.
+        """
+        self._filling = True
+        try:
+            if self.project is None:
+                return
+            try:
+                price = parse_number(self.price_input.text(), "unit price")
+            except ValidationError:
+                price = None
+            currency_code = selected_currency_code(self.currency_combo) or (
+                self.project.currency_code
+            )
+            local_currency = (
+                self.storage.get_currency(currency_code) if currency_code else None
+            )
+            default_currency = (
+                self.storage.get_currency(self.project.currency_code)
+                if self.project.currency_code
+                else None
+            )
+            grand_local = 0.0
+            grand_default = 0.0
+            for row in range(self.alloc_table.rowCount()):
+                qty_item = self.alloc_table.item(row, self.QUANTITY_COL)
+                qty_text = qty_item.text().strip() if qty_item else ""
+                try:
+                    quantity = parse_number(qty_text, "quantity") if qty_text else None
+                except ValidationError:
+                    quantity = None
+                local_cell = self.alloc_table.item(row, self.TOTAL_LOCAL_COL)
+                default_cell = self.alloc_table.item(row, self.TOTAL_DEFAULT_COL)
+                if quantity is None or price is None:
+                    if local_cell:
+                        local_cell.setText("")
+                    if default_cell:
+                        default_cell.setText("")
+                    continue
+                amount = quantity * price
+                default_amount = self.storage.convert_amount(
+                    self.project.id, currency_code, amount
+                )
+                if local_cell:
+                    local_cell.setText(format_amount(amount, local_currency))
+                if default_cell:
+                    default_cell.setText(format_amount(default_amount, default_currency))
+                grand_local += amount
+                grand_default += default_amount
+            self.grand_total_local_value.setText(
+                format_amount(grand_local, local_currency)
+            )
+            self.grand_total_default_value.setText(
+                format_amount(grand_default, default_currency)
+            )
+        finally:
+            self._filling = False
+        self._adjust_table_height()
+
+    def _adjust_table_height(self) -> None:
+        """Fit the table's fixed height to its current row count."""
+        rows = self.alloc_table.rowCount()
+        header_height = self.alloc_table.horizontalHeader().height()
+        vheader = self.alloc_table.verticalHeader()
+        rows_height = sum(vheader.sectionSize(r) for r in range(rows))
+        if rows and rows_height == 0:
+            rows_height = rows * vheader.defaultSectionSize()
+        height = header_height + rows_height + 2 * self.alloc_table.frameWidth() + 2
+        self.alloc_table.setFixedHeight(max(height, header_height + 4))
+
+    def showEvent(self, event) -> None:
+        """Re-fit the table height once the widget has its real metrics."""
+        super().showEvent(event)
+        self._adjust_table_height()
+
     def show_new(self, project: Project) -> None:
-        """Switch to create mode: empty fields (incl. an empty CBS code), no Delete."""
+        """Switch to create mode: empty fields (incl. an empty CBS code), one empty row."""
         self.project = project
         self.creating = True
         self.item_id = None
         self.description_input.clear()
-        self.qty_input.setText("1")  # default quantity of a new line item
         self.price_input.clear()
         self.notes_edit.clear()
         self._load_codes(project)  # resets the picker: empty field in create mode
@@ -1050,12 +1309,22 @@ class LineItemEditorPanel(EditorPanelBase):
         index = self.currency_combo.findData(code)
         if index >= 0:
             self.currency_combo.setCurrentIndex(index)
+        self._set_alloc_choices(project)
+        self._filling = True
+        try:
+            self.alloc_table.setRowCount(0)
+            self._new_alloc_row()
+        finally:
+            self._filling = False
         self.delete_button.setVisible(False)
         self.set_error("")
         self.update_totals()
 
     def show_item(self, project: Project, item: LineItem) -> None:
         """Switch to edit mode and fill the fields with the item's data.
+
+        The allocation rows come from storage; a legacy item without stored
+        allocations gets a single unassigned row carrying its whole quantity.
 
         A legacy item whose code is not a lowest-level entry keeps that
         code as an extra picker entry, so it stays selected and saving
@@ -1066,7 +1335,6 @@ class LineItemEditorPanel(EditorPanelBase):
         self.item_id = item.id
         self.description_input.setText(item.description)
         self.notes_edit.setPlainText(item.notes or "")
-        self.qty_input.setText(f"{item.quantity:g}")
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
         self._select_code(item.cbs_code)
@@ -1075,58 +1343,32 @@ class LineItemEditorPanel(EditorPanelBase):
         index = self.currency_combo.findData(code)
         if index >= 0:
             self.currency_combo.setCurrentIndex(index)
+        self._set_alloc_choices(project)
+        allocations = self.storage.allocations_for_item(item.id)
+        self._filling = True
+        try:
+            self.alloc_table.setRowCount(0)
+            if allocations:
+                for alloc in allocations:
+                    self._new_alloc_row(alloc.phase_id, alloc.subproject_id, f"{alloc.quantity:g}")
+            else:
+                self._new_alloc_row(None, None, f"{item.quantity:g}")
+        finally:
+            self._filling = False
         self.delete_button.setVisible(True)
         self.set_error("")
         self.update_totals()
 
-    def update_totals(self) -> None:
-        """Refresh the read-only total fields from qty, unit price, and currency.
-
-        "Total in local currency" is qty x unit price formatted in the
-        selected currency; "Total" converts that amount into the project's
-        primary currency through the project's exchange-rate table (buy
-        price for costs, sell price for credits) and formats it in that
-        currency. Empty or invalid numeric input clears both fields.
-        """
-        if self.project is None:
-            self.total_local_value.setText("")
-            self.total_default_value.setText("")
-            return
-        try:
-            quantity = parse_number(self.qty_input.text(), "quantity")
-            unit_price = parse_number(self.price_input.text(), "unit price")
-        except ValidationError:
-            self.total_local_value.setText("")
-            self.total_default_value.setText("")
-            return
-        amount = quantity * unit_price
-        currency_code = (
-            selected_currency_code(self.currency_combo) or self.project.currency_code
-        )
-        local_currency = (
-            self.storage.get_currency(currency_code) if currency_code else None
-        )
-        self.total_local_value.setText(format_amount(amount, local_currency))
-        default_amount = self.storage.convert_amount(
-            self.project.id, currency_code, amount
-        )
-        default_currency = (
-            self.storage.get_currency(self.project.currency_code)
-            if self.project.currency_code
-            else None
-        )
-        self.total_default_value.setText(format_amount(default_amount, default_currency))
-
     def field_values(self) -> dict[str, object]:
         """The raw field texts plus the selected CBS code.
 
-        The numeric texts are parsed by the owning screen (controller
-        coordination), not here.
+        The numeric texts (unit price, allocation quantities) are parsed by the
+        owning screen (controller coordination), not here; the item's quantity
+        is the sum of the allocation quantities.
         """
         return {
             "description": self.description_input.text(),
             "notes": self.notes_edit.toPlainText(),
-            "quantity": self.qty_input.text(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),
             "currency_code": selected_currency_code(self.currency_combo),

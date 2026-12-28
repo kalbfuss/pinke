@@ -31,6 +31,17 @@ def require_positive_quantity(quantity: float) -> float:
     return quantity
 
 
+def require_unique_allocation_keys(keys: list[tuple[int | None, int | None]]) -> None:
+    """Each (phase, subproject) combination may be allocated only once per line item."""
+    seen: set[tuple[int | None, int | None]] = set()
+    for key in keys:
+        if key in seen:
+            raise ValidationError(
+                tr("each project phase and subproject combination may be assigned only once")
+            )
+        seen.add(key)
+
+
 def require_price(price: float) -> float:
     """A unit price may have any sign: negative prices are credits (Gutschriften)."""
     return float(price)

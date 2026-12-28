@@ -17,13 +17,18 @@ from pinke.i18n import tr, trf
 from pinke.models import (
     Currency,
     LineItem,
+    LineItemAllocation,
     Project,
     converted_total,
     format_amount,
     line_total,
 )
 from pinke.uistyle import apply_title_role, make_error_label
-from pinke.validation import ValidationError, parse_number
+from pinke.validation import (
+    ValidationError,
+    parse_number,
+    require_unique_allocation_keys,
+)
 from typing import TYPE_CHECKING
 from pinke.panels import LineItemEditorPanel
 from pinke.ui_columns import (
@@ -50,6 +55,13 @@ from pinke.ui_trees import (
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
+
+
+def child_items(node: CostNode):
+    """All (line item, display code) pairs of a cost node's subtree, in tree order."""
+    yield from node.items
+    for child in node.children:
+        yield from child_items(child)
 
 
 def _collapse_key(item: QTreeWidgetItem):
@@ -204,6 +216,9 @@ class ProjectDetailScreen(QWidget):
             self.storage.entries_for_template(template.id) if template else []
         )
         items = self.storage.line_items_for_project(self.project.id)
+        allocations = self.storage.allocations_for_project(self.project.id)
+        phases = self.storage.list_phases(self.project.id)
+        subprojects = self.storage.list_subprojects(self.project.id)
         titles = (
             {entry.code: localized_entry_title(template, entry) for entry in entries}
             if template
@@ -217,6 +232,7 @@ class ProjectDetailScreen(QWidget):
         self.items_tree.clear()
         self._row_items = {}
         self._rows = []
+        self._apply_group_columns(phases, subprojects)
 
         def build(nodes: list[CostNode], parent: QTreeWidgetItem | None) -> None:
             for node in nodes:
@@ -235,6 +251,8 @@ class ProjectDetailScreen(QWidget):
                     parent.addChild(entry_row)
                 self._row_items[("entry", node.code)] = entry_row
                 self._rows.append(("entry", node.code))
+                entry_phase_sums: dict[int, float] = {}
+                entry_sub_sums: dict[int, float] = {}
                 for line_item, display_code in node.items:
                     item_row = QTreeWidgetItem()
                     item_currency = (
@@ -254,6 +272,14 @@ class ProjectDetailScreen(QWidget):
                         ),
                         currency,
                     )
+                    phase_sums, sub_sums = self._alloc_sums(
+                        line_item, allocations.get(line_item.id, [])
+                    )
+                    self._set_group_cells(item_row, phase_sums, sub_sums, currency)
+                    for phase_id, amount in phase_sums.items():
+                        entry_phase_sums[phase_id] = entry_phase_sums.get(phase_id, 0.0) + amount
+                    for sub_id, amount in sub_sums.items():
+                        entry_sub_sums[sub_id] = entry_sub_sums.get(sub_id, 0.0) + amount
                     item_row.setData(
                         0, Qt.ItemDataRole.UserRole, ("item", line_item.id)
                     )
@@ -265,6 +291,16 @@ class ProjectDetailScreen(QWidget):
                     entry_row.addChild(item_row)
                     self._row_items[("item", line_item.id)] = item_row
                     self._rows.append(("item", line_item.id))
+                for child in node.children:
+                    for line_item, _code in child_items(child):
+                        phase_sums, sub_sums = self._alloc_sums(
+                            line_item, allocations.get(line_item.id, [])
+                        )
+                        for phase_id, amount in phase_sums.items():
+                            entry_phase_sums[phase_id] = entry_phase_sums.get(phase_id, 0.0) + amount
+                        for sub_id, amount in sub_sums.items():
+                            entry_sub_sums[sub_id] = entry_sub_sums.get(sub_id, 0.0) + amount
+                self._set_group_cells(entry_row, entry_phase_sums, entry_sub_sums, currency)
                 entry_row.setExpanded(node.code not in self.collapse_tracker.collapsed)
                 build(node.children, entry_row)
 
@@ -288,6 +324,91 @@ class ProjectDetailScreen(QWidget):
         # exchange-rate changes (via refresh_project_tabs) must also reach
         # the read-only total fields of an open line-item panel
         self.panel.update_totals()
+
+    def _apply_group_columns(self, phases: list, subprojects: list) -> None:
+        """Append the phase/subproject column groups after the static columns.
+
+        One column per configured phase and per configured subproject (project-
+        currency amounts), each non-empty group closed by a "Grand total" column
+        with the group's sum. Groups without entries are left out entirely.
+        """
+        base = len(ITEM_COLUMNS)
+        self._phase_columns: dict[int, int] = {}
+        self._subproject_columns: dict[int, int] = {}
+        self._phase_grand_column: int | None = None
+        self._subproject_grand_column: int | None = None
+        col = base
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        header_item = self.items_tree.headerItem()
+        if phases:
+            for phase in phases:
+                self._phase_columns[phase.id] = col
+                header_item.setText(col, phase.name)
+                header_item.setTextAlignment(col, right)
+                self.items_tree.header().resizeSection(col, 110)
+                col += 1
+            self._phase_grand_column = col
+            header_item.setText(col, tr("Grand total"))
+            header_item.setTextAlignment(col, right)
+            self.items_tree.header().resizeSection(col, 110)
+            col += 1
+        if subprojects:
+            for sub in subprojects:
+                self._subproject_columns[sub.id] = col
+                header_item.setText(col, sub.name)
+                header_item.setTextAlignment(col, right)
+                self.items_tree.header().resizeSection(col, 110)
+                col += 1
+            self._subproject_grand_column = col
+            header_item.setText(col, tr("Grand total"))
+            header_item.setTextAlignment(col, right)
+            self.items_tree.header().resizeSection(col, 110)
+            col += 1
+        self.items_tree.setColumnCount(col)
+
+    def _alloc_sums(
+        self, item: LineItem, allocations: list[LineItemAllocation]
+    ) -> tuple[dict[int, float], dict[int, float]]:
+        """Per-phase and per-subproject sums of the item's converted allocation amounts."""
+        phase_sums: dict[int, float] = {}
+        sub_sums: dict[int, float] = {}
+        for alloc in allocations:
+            amount = self.storage.convert_amount(
+                self.project.id, item.currency_code, alloc.quantity * item.unit_price
+            )
+            if alloc.phase_id is not None:
+                phase_sums[alloc.phase_id] = phase_sums.get(alloc.phase_id, 0.0) + amount
+            if alloc.subproject_id is not None:
+                sub_sums[alloc.subproject_id] = sub_sums.get(alloc.subproject_id, 0.0) + amount
+        return phase_sums, sub_sums
+
+    def _set_group_cells(
+        self,
+        row: QTreeWidgetItem,
+        phase_sums: dict[int, float],
+        sub_sums: dict[int, float],
+        currency: Currency | None,
+    ) -> None:
+        """Write the grouped project-currency amounts and group grand totals into a row."""
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        phase_total = 0.0
+        for phase_id, col in self._phase_columns.items():
+            amount = phase_sums.get(phase_id, 0.0)
+            phase_total += amount
+            row.setText(col, format_amount(amount, currency) if amount else "")
+            row.setTextAlignment(col, right)
+        if self._phase_grand_column is not None:
+            row.setText(self._phase_grand_column, format_amount(phase_total, currency))
+            row.setTextAlignment(self._phase_grand_column, right)
+        sub_total = 0.0
+        for sub_id, col in self._subproject_columns.items():
+            amount = sub_sums.get(sub_id, 0.0)
+            sub_total += amount
+            row.setText(col, format_amount(amount, currency) if amount else "")
+            row.setTextAlignment(col, right)
+        if self._subproject_grand_column is not None:
+            row.setText(self._subproject_grand_column, format_amount(sub_total, currency))
+            row.setTextAlignment(self._subproject_grand_column, right)
 
     def _restore_selection(self) -> None:
         """Reselect the previous row, expanding its ancestors to reveal it."""
@@ -444,8 +565,16 @@ class ProjectDetailScreen(QWidget):
             return
         values = self.panel.field_values()
         try:
-            quantity = parse_number(str(values["quantity"]), "quantity")
             price = parse_number(str(values["unit_price"]), "unit price")
+            parsed: list[tuple[int | None, int | None, float]] = []
+            for phase_id, subproject_id, qty_text in self.panel.allocations():
+                if qty_text.strip():
+                    parsed.append(
+                        (phase_id, subproject_id, parse_number(qty_text, "quantity"))
+                    )
+            require_unique_allocation_keys([(p, s) for p, s, _q in parsed])
+            # the item's quantity is the sum of its allocation quantities
+            quantity = sum(q for _p, _s, q in parsed)
             currency_code = values.get("currency_code") or None
             if self.panel.creating:
                 item = self.storage.add_line_item(
@@ -467,6 +596,8 @@ class ProjectDetailScreen(QWidget):
                     currency_code=currency_code,
                     notes=str(values["notes"]),
                 )
+            if item is not None:
+                self.storage.set_allocations(item.id, parsed)
         except ValidationError as exc:
             self.panel.set_error(str(exc))
             return

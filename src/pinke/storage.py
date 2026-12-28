@@ -31,6 +31,7 @@ from pinke.models import (
     ExchangeRate,
     Folder,
     LineItem,
+    LineItemAllocation,
     Phase,
     Project,
     Subproject,
@@ -52,6 +53,7 @@ from pinke.validation import (
     require_price,
     require_symbol_position,
     require_template_name,
+    require_unique_allocation_keys,
 )
 
 # Versioning must be activated before the row classes below are defined:
@@ -168,6 +170,33 @@ class LineItemRow(Base):
     currency_code = Column(String(3), nullable=True)
     total_default = Column(Float, nullable=True)
     project = relationship("ProjectRow", back_populates="line_items")
+    allocations = relationship(
+        "LineItemAllocationRow", cascade="all, delete-orphan", back_populates="line_item"
+    )
+
+
+class LineItemAllocationRow(Base):
+    """ORM row for the line_item_allocations table: one phase/subproject allocation.
+
+    ``line_item_id`` references the owning line item (cascade delete);
+    ``phase_id`` / ``subproject_id`` reference the project's phase / subproject
+    (NULL = unassigned). The (line_item_id, phase_id, subproject_id)
+    combination is unique per line item (enforced in code, since SQL UNIQUE
+    treats NULLs as distinct).
+    """
+
+    __versioned__ = {}
+    __tablename__ = "line_item_allocations"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    line_item_id = Column(
+        Integer, ForeignKey("line_items.id", ondelete="CASCADE"), nullable=False
+    )
+    phase_id = Column(Integer, ForeignKey("project_phases.id", ondelete="CASCADE"), nullable=True)
+    subproject_id = Column(
+        Integer, ForeignKey("subprojects.id", ondelete="CASCADE"), nullable=True
+    )
+    quantity = Column(Float, nullable=False)
+    line_item = relationship("LineItemRow", back_populates="allocations")
 
 
 class ExchangeRateRow(Base):
@@ -270,6 +299,7 @@ class CbsEntryRow(Base):
 DATA_ROW_CLASSES = (
     ProjectRow,
     LineItemRow,
+    LineItemAllocationRow,
     ExchangeRateRow,
     SubprojectRow,
     PhaseRow,
@@ -280,13 +310,13 @@ DATA_ROW_CLASSES = (
 )
 """All versioned data row classes, in snapshot order (read order is irrelevant)."""
 
-DELETE_ORDER = (LineItemRow, ExchangeRateRow, SubprojectRow, PhaseRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+DELETE_ORDER = (LineItemAllocationRow, LineItemRow, ExchangeRateRow, SubprojectRow, PhaseRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
 """Restore deletion order: children before parents so foreign keys hold."""
 
-INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow)
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow, LineItemAllocationRow)
 """Restore insertion order: parents before children so foreign keys hold."""
 
-UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, LineItemAllocationRow, SubprojectRow, PhaseRow, FolderRow, CbsTemplateRow, CbsEntryRow)
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
@@ -1181,6 +1211,76 @@ class Storage:
         ).scalars()
         return [self._to_line_item(row) for row in rows]
 
+    def allocations_for_item(self, item_id: int) -> list[LineItemAllocation]:
+        """The allocation rows of a line item, in id order."""
+        self._require_open()
+        rows = self._session.execute(
+            select(LineItemAllocationRow)
+            .where(LineItemAllocationRow.line_item_id == item_id)
+            .order_by(LineItemAllocationRow.id)
+        ).scalars()
+        return [self._to_allocation(row) for row in rows]
+
+    def allocations_for_project(self, project_id: int) -> dict[int, list[LineItemAllocation]]:
+        """Allocation rows of all line items of a project, grouped by line item id."""
+        self._require_open()
+        rows = self._session.execute(
+            select(LineItemAllocationRow)
+            .join(LineItemRow, LineItemAllocationRow.line_item_id == LineItemRow.id)
+            .where(LineItemRow.project_id == project_id)
+            .order_by(LineItemAllocationRow.id)
+        ).scalars()
+        result: dict[int, list[LineItemAllocation]] = {}
+        for row in rows:
+            result.setdefault(row.line_item_id, []).append(self._to_allocation(row))
+        return result
+
+    def set_allocations(
+        self, item_id: int, rows: list[tuple[int | None, int | None, float]]
+    ) -> None:
+        """Replace a line item's allocation rows.
+
+        ``rows`` are ``(phase_id, subproject_id, quantity)`` triples; the phase
+        and subproject must belong to the item's project (None = unassigned),
+        each quantity must be positive, and each combination may occur only
+        once. The item's quantity is set to the sum of the row quantities and
+        its stored converted total is recomputed.
+        """
+        self._require_open()
+        row = self._session.get(LineItemRow, item_id)
+        if row is None:
+            raise ValidationError(tr("line item does not exist"))
+        project = self.get_project(row.project_id)
+        if project is None:
+            raise ValidationError(tr("project does not exist"))
+        phase_ids = {phase.id for phase in self.list_phases(project.id)}
+        subproject_ids = {sub.id for sub in self.list_subprojects(project.id)}
+        parsed: list[tuple[int | None, int | None, float]] = []
+        for phase_id, subproject_id, quantity in rows:
+            if phase_id is not None and phase_id not in phase_ids:
+                raise ValidationError(tr("phase does not belong to the project"))
+            if subproject_id is not None and subproject_id not in subproject_ids:
+                raise ValidationError(tr("subproject does not belong to the project"))
+            parsed.append(
+                (phase_id, subproject_id, require_positive_quantity(float(quantity)))
+            )
+        require_unique_allocation_keys([(p, s) for p, s, _q in parsed])
+        for old in list(row.allocations):
+            self._session.delete(old)
+        self._session.flush()
+        for phase_id, subproject_id, quantity in parsed:
+            self._session.add(
+                LineItemAllocationRow(
+                    line_item_id=item_id,
+                    phase_id=phase_id,
+                    subproject_id=subproject_id,
+                    quantity=quantity,
+                )
+            )
+        row.quantity = sum(q for _p, _s, q in parsed)
+        self._recompute_item_total(row, project)
+        self._session.commit()
+
     def project_total(self, project_id: int) -> float:
         """Project total in the primary currency (sum of converted totals)."""
         self._require_open()
@@ -1800,6 +1900,15 @@ class Storage:
             cbs_code=row.cbs_code,
             currency_code=row.currency_code,
             total_default=row.total_default,
+        )
+
+    def _to_allocation(self, row: LineItemAllocationRow) -> LineItemAllocation:
+        return LineItemAllocation(
+            id=row.id,
+            line_item_id=row.line_item_id,
+            phase_id=row.phase_id,
+            subproject_id=row.subproject_id,
+            quantity=row.quantity,
         )
 
     def _template_of_project(self, project: Project | None) -> CbsTemplate:

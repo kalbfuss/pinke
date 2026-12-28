@@ -23,11 +23,20 @@ from ui_helpers import (
     restart_window,
 )
 
+
+def set_alloc_qty(panel, qty, row=0):
+    """Enter a quantity into an allocation-table row of the item panel."""
+    panel.alloc_table.item(row, panel.QUANTITY_COL).setText(str(qty))
+
+
 def test_detail_has_no_input_row(window):
     project = make_project(window)
     detail = open_project_tab(window, project)
     for attribute in ("desc_input", "code_combo", "qty_input", "price_input"):
         assert not hasattr(detail, attribute)
+    # the inputs live in the panel; the quantity is entered in the allocation table
+    assert hasattr(detail.panel, "alloc_table")
+    assert not hasattr(detail.panel, "qty_input")
 
 
 def test_detail_add_item_via_panel(window):
@@ -41,7 +50,7 @@ def test_detail_add_item_via_panel(window):
     panel = detail.panel
     assert not panel.isHidden() and panel.creating
     panel.description_input.setText("a")
-    panel.qty_input.setText("2")
+    set_alloc_qty(panel, "2")
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
@@ -52,7 +61,7 @@ def test_detail_add_item_via_panel(window):
 
     trigger_action(window, "Add item")
     panel.description_input.setText("b")
-    panel.qty_input.setText("3")
+    set_alloc_qty(panel, "3")
     panel.price_input.setText("10.5")
     panel._select_code("011")
     panel.save_button.click()
@@ -68,7 +77,7 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
     detail.add_item()
     panel = detail.panel
     panel.description_input.setText("bad")
-    panel.qty_input.setText("0")
+    set_alloc_qty(panel, "0")
     panel.price_input.setText("1")
     panel.save_button.click()
     assert window.storage.line_items_for_project(project.id) == []
@@ -78,18 +87,26 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
     assert not panel.isHidden()  # the panel stays open on invalid input
 
 
-def test_detail_panel_qty_defaults_to_one(window):
-    """A new line item starts with Qty '1'; the total labels follow the price."""
+def test_detail_panel_new_item_starts_with_one_empty_alloc_row(window):
+    """A new line item starts with one empty allocation row; totals follow qty x price."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
-    assert panel.qty_input.text() == "1"
-    assert panel.total_local_value.text() == ""  # no price yet
-    assert panel.total_default_value.text() == ""
+    assert panel.alloc_table.rowCount() == 1
+    assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == ""
+    assert panel.grand_total_local_value.text() == "0.00 CHF"  # no quantity yet
+    assert panel.grand_total_default_value.text() == "0.00 CHF"
     panel.price_input.setText("50")
-    assert panel.total_local_value.text() == "50.00 CHF"  # 1 x 50
-    assert panel.total_default_value.text() == "50.00 CHF"
+    # still no quantity: the row totals stay empty
+    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == ""
+    assert panel.grand_total_local_value.text() == "0.00 CHF"
+    set_alloc_qty(panel, "2")  # fills the row, appends a new empty row
+    assert panel.alloc_table.rowCount() == 2
+    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
+    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
+    assert panel.grand_total_local_value.text() == "100.00 CHF"
+    assert panel.grand_total_default_value.text() == "100.00 CHF"
 
 
 def test_detail_panel_notes_roundtrip(window):
@@ -100,6 +117,7 @@ def test_detail_panel_notes_roundtrip(window):
     panel = detail.panel
     assert panel.notes_edit.toPlainText() == ""  # empty for a new item
     panel.description_input.setText("a")
+    set_alloc_qty(panel, "1")
     panel.price_input.setText("50")
     panel.notes_edit.setPlainText("call the supplier")
     panel._select_code("011")
@@ -273,11 +291,11 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert not panel.isHidden() and not panel.creating
     assert panel.item_id is not None
     assert panel.description_input.text() == "a"  # prefilled with the item's values
-    assert panel.qty_input.text() == "2"
+    assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"  # legacy: one row
     assert panel.selected_code() == "011"
 
     panel.description_input.setText("edited")
-    panel.qty_input.setText("1")
+    set_alloc_qty(panel, "1")
     panel.price_input.setText("99")
     panel.save_button.click()
 
@@ -329,7 +347,7 @@ def test_detail_panel_allows_empty_description(window):
 
     detail.add_item()
     panel = detail.panel
-    panel.qty_input.setText("2")
+    set_alloc_qty(panel, "2")
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
@@ -583,7 +601,7 @@ def test_detail_panel_code_field_empty_for_new_items(window):
     assert panel.selected_code() == ""
     assert panel.code_combo.lineEdit().text() == ""
     panel.description_input.setText("a")
-    panel.qty_input.setText("2")
+    set_alloc_qty(panel, "2")
     panel.price_input.setText("50")
     panel.save_button.click()  # no code picked
     assert window.storage.line_items_for_project(project.id) == []
@@ -884,7 +902,7 @@ def test_item_panel_labels_follow_the_active_language(window):
         panel = detail.panel
         assert panel.code_label.text() == "CBS-Code"
         assert panel.description_label.text() == "Beschreibung"  # "Description" in German
-        assert panel.qty_label.text() == "Menge"
+        assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Menge"
         assert panel.price_label.text() == "Einzelpreis"
         assert panel.save_button.text() == "Speichern"
         assert panel.delete_button.text() == "Löschen"
@@ -893,3 +911,166 @@ def test_item_panel_labels_follow_the_active_language(window):
         set_language("en")
 
 
+
+
+def _set_alloc_choice(panel, row, col, text, value):
+    """Set a phase/subproject cell of the allocation table (text + id)."""
+    cell = panel.alloc_table.item(row, col)
+    cell.setText(text)
+    cell.setData(Qt.ItemDataRole.UserRole, value)
+
+
+def test_alloc_table_appends_row_computes_and_fits_height(window):
+    """Filling the last allocation row appends an empty one; totals are computed,
+    read-only, color-distinguished, and the table height follows the row count."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    assert panel.alloc_table.rowCount() == 1
+    height_one_row = panel.alloc_table.maximumHeight()
+
+    panel.price_input.setText("10")
+    set_alloc_qty(panel, "2")  # fills row 0 -> a new empty row is appended
+    assert panel.alloc_table.rowCount() == 2
+    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "20.00 CHF"
+    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "20.00 CHF"
+    assert panel.grand_total_local_value.text() == "20.00 CHF"
+    assert panel.grand_total_default_value.text() == "20.00 CHF"
+
+    # the computed cells are read-only and color-distinguished from editable ones
+    local_cell = panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL)
+    qty_cell = panel.alloc_table.item(0, panel.QUANTITY_COL)
+    assert not (local_cell.flags() & Qt.ItemFlag.ItemIsEditable)
+    assert local_cell.background() != qty_cell.background()
+
+    # the table height grows with the row count (fixed height = content height)
+    assert panel.alloc_table.maximumHeight() > height_one_row
+    assert panel.alloc_table.minimumHeight() == panel.alloc_table.maximumHeight()
+
+
+def test_alloc_table_choices_limited_to_the_projects_entries(window):
+    """The phase/subproject combos offer the project's own entries plus the empty one."""
+    project = make_project(window)
+    other = make_project(window, "Other")
+    phase = window.storage.create_phase(project.id, "Planning")
+    foreign_phase = window.storage.create_phase(other.id, "Foreign")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    assert ("—", None) in panel._phase_delegate.choices
+    assert ("Planning", phase.id) in panel._phase_delegate.choices
+    assert ("Foreign", foreign_phase.id) not in panel._phase_delegate.choices
+    assert ("—", None) in panel._subproject_delegate.choices
+    assert ("Part A", sub.id) in panel._subproject_delegate.choices
+
+
+def test_save_stores_allocations_and_sums_the_quantity(window):
+    """Saving stores the allocation rows; the item's quantity is their sum."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    panel.description_input.setText("a")
+    panel.price_input.setText("10")
+    panel._select_code("011")
+    _set_alloc_choice(panel, 0, panel.PHASE_COL, "Planning", phase.id)
+    _set_alloc_choice(panel, 0, panel.SUBPROJECT_COL, "Part A", sub.id)
+    set_alloc_qty(panel, "2")  # row 0 filled -> row 1 appended
+    set_alloc_qty(panel, "3", row=1)  # row 1: unassigned, qty 3
+    panel.save_button.click()
+    assert panel.error_label.text() == ""
+    items = window.storage.line_items_for_project(project.id)
+    assert len(items) == 1
+    assert items[0].quantity == 5.0
+    assert items[0].total_default == 50.0
+    allocs = window.storage.allocations_for_item(items[0].id)
+    assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
+        (phase.id, sub.id, 2.0),
+        (None, None, 3.0),
+    ]
+    # edit mode shows the stored rows
+    assert panel.alloc_table.rowCount() == 2
+    assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == "2"
+
+
+def test_save_with_duplicate_phase_subproject_combination_fails(window):
+    """Two rows with the same (phase, subproject) combination are rejected."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    panel.description_input.setText("a")
+    panel.price_input.setText("10")
+    panel._select_code("011")
+    _set_alloc_choice(panel, 0, panel.PHASE_COL, "Planning", phase.id)
+    set_alloc_qty(panel, "1")  # row 1 appended
+    _set_alloc_choice(panel, 1, panel.PHASE_COL, "Planning", phase.id)
+    set_alloc_qty(panel, "2", row=1)
+    panel.save_button.click()
+    assert "only once" in panel.error_label.text()
+    assert window.storage.line_items_for_project(project.id) == []
+
+
+def test_tree_group_columns_show_phase_and_subproject_totals(window):
+    """The items tree gets one column per phase/subproject plus a Grand total column
+    per group; item rows and entry rows show the grouped project-currency amounts."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 5, 10.0, "011")
+    window.storage.set_allocations(
+        item.id, [(phase.id, sub.id, 2.0), (None, None, 3.0)]
+    )
+    detail.refresh()
+
+    tree = detail.items_tree
+    assert tree_headers(tree) == [
+        "CBS code",
+        "Description",
+        "Qty",
+        "Unit price",
+        "Total in local currency",
+        "Currency",
+        "Total",
+        "Planning",
+        "Grand total",
+        "Part A",
+        "Grand total",
+    ]
+    rows = tree_items(tree)
+    item_row = rows[-1]
+    assert item_row.text(6) == "50.00 CHF"  # plain Total column
+    assert item_row.text(7) == "20.00 CHF"  # Planning column (2 x 10)
+    assert item_row.text(8) == "20.00 CHF"  # phase group grand total
+    assert item_row.text(9) == "20.00 CHF"  # Part A column
+    assert item_row.text(10) == "20.00 CHF"  # subproject group grand total
+    entry_row = rows[2]  # the "011" entry row aggregates its subtree
+    assert entry_row.text(6) == "50.00 CHF"
+    assert entry_row.text(7) == "20.00 CHF"
+    assert entry_row.text(8) == "20.00 CHF"
+    # headers of the group columns are right-aligned like the numeric columns
+    assert tree.headerItem().textAlignment(7) & Qt.AlignRight
+    assert tree.headerItem().textAlignment(8) & Qt.AlignRight
+
+
+def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
+    """No group columns appear when the project has no phases/subprojects."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
+    detail.refresh()
+    assert tree_headers(detail.items_tree) == [
+        "CBS code",
+        "Description",
+        "Qty",
+        "Unit price",
+        "Total in local currency",
+        "Currency",
+        "Total",
+    ]

@@ -106,6 +106,25 @@ class LineItem:
 
 
 @dataclass
+class LineItemAllocation:
+    """One allocation row of a line item over a phase/subproject combination.
+
+    ``line_item_id`` references the owning line item; ``phase_id`` and
+    ``subproject_id`` reference the project's phase / subproject (None =
+    unassigned). ``quantity`` is the part of the item's quantity assigned to
+    this combination; the (phase_id, subproject_id) pair is unique per line
+    item. The line item's own ``quantity`` is the sum of its allocation
+    quantities, so ``line_total`` and ``project_total`` are unchanged.
+    """
+
+    line_item_id: int
+    quantity: float
+    phase_id: int | None = None
+    subproject_id: int | None = None
+    id: int | None = None
+
+
+@dataclass
 class ExchangeRate:
     """One row of a project's exchange-rate table.
 
