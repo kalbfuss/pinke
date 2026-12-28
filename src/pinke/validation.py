@@ -101,6 +101,22 @@ def require_symbol_position(position: str) -> str:
     return position
 
 
+UNIT_CODE_MAX_LENGTH = 16
+"""Maximum length of a unit-of-measure code (allows symbols like "m²")."""
+
+
+def require_unit_code(code: str) -> str:
+    """A unit-of-measure code must be non-empty and at most 16 characters."""
+    code = (code or "").strip()
+    if not code:
+        raise ValidationError(tr("unit code must not be empty"))
+    if len(code) > UNIT_CODE_MAX_LENGTH:
+        raise ValidationError(
+            trf("unit code must be at most {max} characters", max=UNIT_CODE_MAX_LENGTH)
+        )
+    return code
+
+
 def require_cbs_code(code: str, template: CbsTemplate) -> str:
     """A line-item CBS code must be a lowest-level entry of the template.
 

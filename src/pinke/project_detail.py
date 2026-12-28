@@ -664,6 +664,8 @@ class ProjectDetailScreen(QWidget):
             # the item's quantity is the sum of its allocation quantities
             quantity = sum(q for _p, _s, q in parsed)
             currency_code = values.get("currency_code") or None
+            unit_code = values.get("unit_code")
+            unit_code = str(unit_code) if unit_code is not None else None
             if self.panel.creating:
                 item = self.storage.add_line_item(
                     self.project.id,
@@ -673,6 +675,7 @@ class ProjectDetailScreen(QWidget):
                     str(values["cbs_code"]),
                     currency_code=currency_code,
                     notes=str(values["notes"]),
+                    unit_code=unit_code,
                 )
             else:
                 item = self.storage.update_line_item(
@@ -683,6 +686,7 @@ class ProjectDetailScreen(QWidget):
                     str(values["cbs_code"]),
                     currency_code=currency_code,
                     notes=str(values["notes"]),
+                    unit_code=unit_code,
                 )
             if item is not None:
                 self.storage.set_allocations(item.id, parsed)

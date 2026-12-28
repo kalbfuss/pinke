@@ -35,6 +35,7 @@ from pinke.models import (
     Phase,
     Project,
     Subproject,
+    Unit,
     PREFIX,
     SUFFIX,
     convert_to_default,
@@ -54,6 +55,7 @@ from pinke.validation import (
     require_symbol_position,
     require_template_name,
     require_unique_allocation_keys,
+    require_unit_code,
 )
 
 # Versioning must be activated before the row classes below are defined:
@@ -80,6 +82,16 @@ SEED_CURRENCIES: list[tuple[str, str, str]] = [
     ("USD", "$", PREFIX),
 ]
 """Currencies seeded into an empty currencies table: (code, symbol, position)."""
+
+SEED_UNITS: list[tuple[str, str]] = [
+    ("h", "Work hours"),
+    ("pc", "Pieces"),
+]
+"""Units of measure seeded into an empty units table: (code, label).
+
+The labels are English source texts; they are translated via ``tr()`` at
+display time (see ``i18n._declare_variable_msgids``).
+"""
 
 
 class ProjectRow(Base):
@@ -147,13 +159,29 @@ class CurrencyRow(Base):
     symbol_position = Column(String, nullable=False, server_default=SUFFIX, default=SUFFIX)
 
 
+class UnitRow(Base):
+    """ORM row for the units table: a configurable unit of measure.
+
+    ``code`` is the unique short symbol line items reference via
+    ``LineItemRow.unit_code`` ("h", "pc"); ``label`` is the optional long
+    name ("Work hours"), an English source text for the seed units.
+    """
+
+    __versioned__ = {}
+    __tablename__ = "units"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    code = Column(String(16), nullable=False, unique=True)
+    label = Column(String, nullable=False, server_default="", default="")
+
+
 class LineItemRow(Base):
     """ORM row for the line_items table.
 
     ``currency_code`` is the line item's currency (NULL = the project's
     primary currency, backfilled on migration); ``total_default`` is the
     stored line total converted into the project's primary currency;
-    ``notes`` is the free-text notes of the line item (empty default).
+    ``notes`` is the free-text notes of the line item (empty default);
+    ``unit_code`` is the line item's unit of measure (NULL = no unit).
     """
 
     __versioned__ = {}
@@ -167,6 +195,7 @@ class LineItemRow(Base):
     quantity = Column(Float, nullable=False)
     unit_price = Column(Float, nullable=False)
     cbs_code = Column(String, nullable=False, server_default="", default="")
+    unit_code = Column(String(16), nullable=True)
     currency_code = Column(String(3), nullable=True)
     total_default = Column(Float, nullable=True)
     project = relationship("ProjectRow", back_populates="line_items")
@@ -307,16 +336,17 @@ DATA_ROW_CLASSES = (
     CbsEntryRow,
     FolderRow,
     CurrencyRow,
+    UnitRow,
 )
 """All versioned data row classes, in snapshot order (read order is irrelevant)."""
 
-DELETE_ORDER = (LineItemAllocationRow, LineItemRow, ExchangeRateRow, SubprojectRow, PhaseRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow)
+DELETE_ORDER = (LineItemAllocationRow, LineItemRow, ExchangeRateRow, SubprojectRow, PhaseRow, CbsEntryRow, ProjectRow, FolderRow, CbsTemplateRow, CurrencyRow, UnitRow)
 """Restore deletion order: children before parents so foreign keys hold."""
 
-INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow, LineItemAllocationRow)
+INSERT_ORDER = (CbsTemplateRow, CbsEntryRow, FolderRow, CurrencyRow, UnitRow, ProjectRow, ExchangeRateRow, LineItemRow, SubprojectRow, PhaseRow, LineItemAllocationRow)
 """Restore insertion order: parents before children so foreign keys hold."""
 
-UPDATE_ORDER = (CurrencyRow, ProjectRow, ExchangeRateRow, LineItemRow, LineItemAllocationRow, SubprojectRow, PhaseRow, FolderRow, CbsTemplateRow, CbsEntryRow)
+UPDATE_ORDER = (CurrencyRow, UnitRow, ProjectRow, ExchangeRateRow, LineItemRow, LineItemAllocationRow, SubprojectRow, PhaseRow, FolderRow, CbsTemplateRow, CbsEntryRow)
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
@@ -343,6 +373,7 @@ class Storage:
         self._seed_currencies()
         self._backfill_project_currencies()
         self._backfill_item_currencies()
+        self._seed_units()
 
     def _backfill_subproject_positions(self) -> None:
         """Assign dense positions to subprojects that have none, in creation order.
@@ -404,6 +435,14 @@ class Storage:
             self._session.add(
                 CurrencyRow(code=code, symbol=symbol, symbol_position=position)
             )
+        self._session.commit()
+
+    def _seed_units(self) -> None:
+        """Fill an empty units table with the built-in seed units of measure."""
+        if self._session.execute(select(func.count(UnitRow.id))).scalar_one():
+            return
+        for code, label in SEED_UNITS:
+            self._session.add(UnitRow(code=code, label=label))
         self._session.commit()
 
     def default_currency_code(self) -> str | None:
@@ -980,6 +1019,7 @@ class Storage:
                     quantity=item.quantity,
                     unit_price=item.unit_price,
                     cbs_code=item.cbs_code,
+                    unit_code=item.unit_code,
                     currency_code=item.currency_code,
                     total_default=item.total_default,
                 )
@@ -1118,6 +1158,82 @@ class Storage:
         self._session.delete(row)
         self._session.commit()
 
+    # -- units of measure --------------------------------------------------
+
+    def _require_unit(self, code: str) -> str:
+        """Validate a unit-of-measure code reference; return the normalized code."""
+        code = require_unit_code(code)
+        if self.get_unit(code) is None:
+            raise ValidationError(tr("unit of measure does not exist"))
+        return code
+
+    def _to_unit(self, row: UnitRow) -> Unit:
+        """Convert a unit row to the domain model."""
+        return Unit(id=row.id, code=row.code, label=row.label)
+
+    def list_units(self) -> list[Unit]:
+        """All configured units of measure, ordered by code."""
+        self._require_open()
+        rows = self._session.execute(
+            select(UnitRow).order_by(UnitRow.code)
+        ).scalars()
+        return [self._to_unit(row) for row in rows]
+
+    def get_unit(self, code: str) -> Unit | None:
+        """The unit of measure with the given code, or None when it does not exist."""
+        self._require_open()
+        row = self._session.execute(
+            select(UnitRow).where(UnitRow.code == code)
+        ).scalars().first()
+        return self._to_unit(row) if row is not None else None
+
+    def create_unit(self, code: str, label: str = "") -> Unit:
+        """Create a unit of measure; reject empty, too long, or duplicate codes."""
+        self._require_open()
+        code = require_unit_code(code)
+        if self.get_unit(code) is not None:
+            raise ValidationError(
+                trf("unit code {code!r} already exists", code=code)
+            )
+        row = UnitRow(code=code, label=(label or "").strip())
+        self._session.add(row)
+        self._commit_unique("unit code {code!r} already exists", code=code)
+        return self._to_unit(row)
+
+    def update_unit(self, code: str, label: str = "") -> Unit | None:
+        """Update a unit's label; None when it does not exist.
+
+        The code itself is immutable: changing it means deleting the unit
+        and creating a new one.
+        """
+        self._require_open()
+        row = self._session.execute(
+            select(UnitRow).where(UnitRow.code == code)
+        ).scalars().first()
+        if row is None:
+            return None
+        row.label = (label or "").strip()
+        self._session.commit()
+        return self._to_unit(row)
+
+    def delete_unit(self, code: str) -> None:
+        """Delete a unit of measure; reject when line items still use it."""
+        self._require_open()
+        row = self._session.execute(
+            select(UnitRow).where(UnitRow.code == code)
+        ).scalars().first()
+        if row is None:
+            return
+        in_use = self._session.execute(
+            select(func.count(LineItemRow.id)).where(LineItemRow.unit_code == code)
+        ).scalar_one()
+        if in_use:
+            raise ValidationError(
+                tr("unit of measure is still in use and cannot be deleted")
+            )
+        self._session.delete(row)
+        self._session.commit()
+
     # -- line items ----------------------------------------------------
 
     def add_line_item(
@@ -1129,8 +1245,10 @@ class Storage:
         cbs_code: str = "",
         currency_code: str | None = None,
         notes: str = "",
+        unit_code: str | None = None,
     ) -> LineItem:
-        """Add a line item; ``currency_code`` None defaults to the project's primary currency."""
+        """Add a line item; ``currency_code`` None defaults to the project's primary
+        currency and ``unit_code`` None/empty stores no unit of measure."""
         self._require_open()
         project = self.get_project(project_id)
         if project is None:
@@ -1144,6 +1262,10 @@ class Storage:
             currency_code = project.currency_code
         else:
             currency_code = self._require_currency(currency_code)
+        if unit_code:
+            unit_code = self._require_unit(unit_code)
+        else:
+            unit_code = None
         row = LineItemRow(
             project_id=project_id,
             description=description,
@@ -1151,6 +1273,7 @@ class Storage:
             quantity=quantity,
             unit_price=unit_price,
             cbs_code=cbs_code,
+            unit_code=unit_code,
             currency_code=currency_code,
         )
         self._session.add(row)
@@ -1171,8 +1294,10 @@ class Storage:
         cbs_code: str = "",
         currency_code: str | None = None,
         notes: str = "",
+        unit_code: str | None = None,
     ) -> LineItem | None:
-        """Update a line item; ``currency_code`` None keeps the item's currency."""
+        """Update a line item; ``currency_code`` None keeps the item's currency and
+        ``unit_code`` None keeps the item's unit of measure (empty string clears it)."""
         self._require_open()
         row = self._session.get(LineItemRow, item_id)
         if row is None:
@@ -1193,6 +1318,8 @@ class Storage:
         row.unit_price = unit_price
         row.cbs_code = cbs_code
         row.currency_code = currency_code
+        if unit_code is not None:
+            row.unit_code = self._require_unit(unit_code) if unit_code else None
         if currency_code and currency_code != project.currency_code:
             self._ensure_rate_row(project.id, currency_code)
         self._recompute_item_total(row, project)
@@ -1907,6 +2034,7 @@ class Storage:
             quantity=row.quantity,
             unit_price=row.unit_price,
             cbs_code=row.cbs_code,
+            unit_code=row.unit_code,
             currency_code=row.currency_code,
             total_default=row.total_default,
         )

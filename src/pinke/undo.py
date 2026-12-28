@@ -136,6 +136,9 @@ class UndoableStorage:
             "update_currency",
             "delete_currency",
             "set_exchange_rate",
+            "create_unit",
+            "update_unit",
+            "delete_unit",
         }
     )
     """Names of the Storage methods that change data and must be recorded."""

@@ -841,9 +841,11 @@ def test_snapshot_captures_all_data_tables(storage):
         "cbs_entries",
         "folders",
         "currencies",
+        "units",
     }
     assert state["projects"][project.id]["name"] == "Demo"
     assert state["cbs_entries"]  # the built-in seed is included
+    assert state["units"]  # the seeded units of measure are included
 
 
 def test_restore_is_a_noop_for_an_unchanged_state(storage):
@@ -1506,3 +1508,128 @@ def test_allocations_survive_snapshot_restore(storage):
     rows = storage.allocations_for_item(item.id)
     assert [(r.phase_id, r.subproject_id, r.quantity) for r in rows] == [(phase.id, None, 4.0)]
     assert storage.line_items_for_project(p.id)[0].quantity == 4.0
+
+
+# -- units of measure -------------------------------------------------------
+
+
+def test_units_are_seeded_on_first_start(storage):
+    """A fresh database starts with h (Work hours) and pc (Pieces)."""
+    units = {u.code: u for u in storage.list_units()}
+    assert set(units) == {"h", "pc"}
+    assert units["h"].label == "Work hours"
+    assert units["pc"].label == "Pieces"
+
+
+def test_unit_crud(storage):
+    """Units of measure can be created, read, updated, and deleted."""
+    created = storage.create_unit("m2", "Square meters")
+    assert created.code == "m2"
+    assert storage.get_unit("m2").label == "Square meters"
+    updated = storage.update_unit("m2", "m²")
+    assert updated.label == "m²"
+    assert updated.code == "m2"  # the code is immutable via update
+    assert storage.update_unit("m2", "x") is not None
+    assert storage.update_unit("nope", "x") is None  # missing unit
+    storage.delete_unit("m2")
+    assert storage.get_unit("m2") is None
+    storage.delete_unit("m2")  # deleting a missing unit is a no-op
+
+
+def test_unit_code_must_be_unique_and_well_formed(storage):
+    """Duplicate, empty, and overlong unit codes are rejected."""
+    with pytest.raises(ValidationError):
+        storage.create_unit("h")  # duplicate of the seeded unit
+    with pytest.raises(ValidationError):
+        storage.create_unit("   ")
+    with pytest.raises(ValidationError):
+        storage.create_unit("x" * 17)
+
+
+def test_unit_in_use_cannot_be_deleted(storage):
+    """Deleting a unit that line items still reference is rejected."""
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
+    with pytest.raises(ValidationError):
+        storage.delete_unit("h")
+    assert storage.get_unit("h") is not None
+
+
+def test_line_item_unit_code_add_update_keep_clear(storage):
+    """A line item's unit code is set on add, kept on None, changed, and cleared."""
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
+    assert item.unit_code == "h"
+    assert storage.line_items_for_project(p.id)[0].unit_code == "h"
+    updated = storage.update_line_item(item.id, "work", 8, 120.0, "011")
+    assert updated.unit_code == "h"  # None keeps the unit
+    updated = storage.update_line_item(item.id, "work", 8, 120.0, "011", unit_code="pc")
+    assert updated.unit_code == "pc"
+    updated = storage.update_line_item(item.id, "work", 8, 120.0, "011", unit_code="")
+    assert updated.unit_code is None  # empty string clears the unit
+
+
+def test_line_item_without_unit_defaults_to_none(storage):
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "x", 1, 1.0, "011")
+    assert item.unit_code is None
+
+
+def test_line_item_unknown_unit_rejected(storage):
+    """Assigning a unit code that is not configured fails validation."""
+    p = storage.create_project("Demo")
+    with pytest.raises(ValidationError):
+        storage.add_line_item(p.id, "x", 1, 1.0, "011", unit_code="zzz")
+    item = storage.add_line_item(p.id, "x", 1, 1.0, "011", unit_code="h")
+    with pytest.raises(ValidationError):
+        storage.update_line_item(item.id, "x", 1, 1.0, "011", unit_code="zzz")
+    assert storage.line_items_for_project(p.id)[0].unit_code == "h"
+
+
+def test_copy_project_copies_unit_code(storage):
+    """Copying a project carries its line items' unit codes over."""
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
+    clone = storage.copy_project(p.id, None)
+    assert [i.unit_code for i in storage.line_items_for_project(clone.id)] == ["h"]
+
+
+def test_snapshot_restore_roundtrip_with_units(storage):
+    """Snapshots include units and line-item unit codes; restoring undoes edits."""
+    before = storage.snapshot()
+    storage.create_unit("m2", "Square meters")
+    storage.update_unit("h", "Stunden")
+    p = storage.create_project("Demo")
+    item = storage.add_line_item(p.id, "w", 1, 1.0, "011", unit_code="pc")
+    storage.update_line_item(item.id, "w", 1, 1.0, "011", unit_code="h")
+    storage.restore(before)
+    assert [u.code for u in storage.list_units()] == ["h", "pc"]
+    assert storage.get_unit("h").label == "Work hours"
+    assert storage.line_items_for_project(p.id) == []
+
+
+def test_migration_from_pre_unit_of_measure_database(tmp_path):
+    """A database without the units table and unit_code column gains both on startup."""
+    import sqlite3
+
+    db = tmp_path / "old_units.db"
+    s = Storage(db)
+    try:
+        p = s.create_project("Demo")
+        s.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
+    finally:
+        s.close()
+    conn = sqlite3.connect(db)
+    conn.execute("ALTER TABLE line_items DROP COLUMN unit_code")
+    conn.execute("DROP TABLE units")
+    conn.execute("DROP TABLE units_version")
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        assert {u.code for u in s.list_units()} == {"h", "pc"}
+        # the re-added column is empty: the legacy item has no unit
+        assert s.line_items_for_project(p.id)[0].unit_code is None
+    finally:
+        s.close()

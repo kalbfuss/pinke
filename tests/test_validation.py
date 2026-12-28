@@ -184,3 +184,19 @@ def test_require_symbol_position_rejects_other_values():
 
     with pytest.raises(ValidationError):
         require_symbol_position("middle")
+
+
+def test_require_unit_code_normalizes_and_accepts_short_codes():
+    from pinke.validation import require_unit_code
+
+    assert require_unit_code(" h ") == "h"
+    assert require_unit_code("m²") == "m²"
+    assert require_unit_code("x" * 16) == "x" * 16
+
+
+@pytest.mark.parametrize("code", ["", "   ", None, "x" * 17])
+def test_require_unit_code_rejects_empty_and_too_long_codes(code):
+    from pinke.validation import require_unit_code
+
+    with pytest.raises(ValidationError):
+        require_unit_code(code)

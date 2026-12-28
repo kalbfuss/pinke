@@ -187,8 +187,8 @@ def test_currencies_tab_delete_in_use_shows_error(storage, qapp, monkeypatch):
     assert "cannot be deleted" in tab.error_label.text()
 
 
-def test_preferences_dialog_has_general_and_currencies_tabs(tmp_path, storage, qapp):
-    """The preferences dialog offers a General and a Currencies tab."""
+def test_preferences_dialog_has_general_currencies_and_units_tabs(tmp_path, storage, qapp):
+    """The preferences dialog offers General, Currencies, and Units of measure tabs."""
     from PySide6.QtCore import QSettings
 
     from pinke.dialogs import PreferencesDialog
@@ -196,8 +196,9 @@ def test_preferences_dialog_has_general_and_currencies_tabs(tmp_path, storage, q
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     dialog = PreferencesDialog(settings, storage)
     titles = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
-    assert titles == ["General", "Currencies"]
+    assert titles == ["General", "Currencies", "Units of measure"]
     assert dialog.currencies_tab.table.rowCount() == 3
+    assert dialog.units_tab.table.rowCount() == 2
 
 
 def test_subproject_dialog_creates_subproject_on_accept(storage, qapp):
@@ -285,3 +286,105 @@ def test_phase_dialog_rejects_empty_name(storage, qapp):
     assert "must not be empty" in dialog.error_label.text()
     assert storage.list_phases(project.id) == []
     dialog.deleteLater()
+
+
+def test_unit_dialog_adds_a_unit(storage, qapp):
+    """The add dialog validates and creates the unit of measure on save."""
+    from pinke.dialogs import UnitDialog
+
+    dialog = UnitDialog(storage)
+    assert dialog.windowTitle() == "Add unit"
+    dialog.code_input.setText("m2")
+    dialog.label_input.setText("Square meters")
+    saved = dialog.save_unit()
+    assert saved is not None
+    assert saved.code == "m2"
+    assert storage.get_unit("m2").label == "Square meters"
+
+
+def test_unit_dialog_rejects_invalid_input(storage, qapp):
+    """Invalid input keeps the dialog open with an error message."""
+    from pinke.dialogs import UnitDialog
+
+    dialog = UnitDialog(storage)
+    dialog.code_input.setText("  ")
+    assert dialog.save_unit() is None
+    assert dialog.error_label.text() != ""
+    assert storage.get_unit("") is None
+
+    dialog.code_input.setText("h")  # duplicate of the seeded unit
+    assert dialog.save_unit() is None
+    assert "already exists" in dialog.error_label.text()
+
+
+def test_unit_dialog_edit_mode_updates_label_and_locks_code(storage, qapp):
+    """The edit dialog is prefilled, locks the code, and updates the label."""
+    from pinke.dialogs import UnitDialog
+
+    h = storage.get_unit("h")
+    dialog = UnitDialog(storage, unit=h)
+    assert dialog.windowTitle() == "Edit unit"
+    assert dialog.code_input.text() == "h"
+    assert dialog.code_input.isReadOnly()
+    assert dialog.label_input.text() == "Work hours"
+    dialog.label_input.setText("Stunden")
+    saved = dialog.save_unit()
+    assert saved is not None
+    assert storage.get_unit("h").label == "Stunden"
+    assert storage.get_unit("h").code == "h"
+
+
+def test_units_tab_lists_the_seeded_units(storage, qapp):
+    """The preferences units tab lists code and label of the seeded units."""
+    from pinke.dialogs import UnitsTab
+
+    tab = UnitsTab(storage)
+    assert tab.table.rowCount() == 2
+    rows = [[tab.table.item(r, c).text() for c in range(2)] for r in range(2)]
+    assert rows == [["h", "Work hours"], ["pc", "Pieces"]]
+
+
+def test_units_tab_add_and_delete(storage, qapp, monkeypatch):
+    """The tab adds units via the dialog and deletes after confirmation."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from pinke.dialogs import UnitDialog, UnitsTab
+
+    tab = UnitsTab(storage)
+
+    def fake_exec(dialog):
+        dialog.code_input.setText("m2")
+        dialog.label_input.setText("Square meters")
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(UnitDialog, "exec", fake_exec)
+    tab._add()
+    assert storage.get_unit("m2") is not None
+    assert tab.table.rowCount() == 3
+
+    tab.table.setCurrentCell(1, 0)  # m2 (codes order: h, m2, pc)
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *a, **k: QMessageBox.Yes
+    )
+    tab._delete()
+    assert storage.get_unit("m2") is None
+    assert tab.table.rowCount() == 2
+
+
+def test_units_tab_delete_in_use_shows_error(storage, qapp, monkeypatch):
+    """Deleting a unit used by a line item shows the storage error."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from pinke.dialogs import UnitsTab
+
+    p = storage.create_project("Demo")
+    storage.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
+    tab = UnitsTab(storage)
+    tab.table.setCurrentCell(0, 0)  # h
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *a, **k: QMessageBox.Yes
+    )
+    tab._delete()
+    assert storage.get_unit("h") is not None
+    assert "cannot be deleted" in tab.error_label.text()

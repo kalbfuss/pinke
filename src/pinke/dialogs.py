@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
-from pinke.models import Currency, Phase, PREFIX, Project, Subproject, SUFFIX
+from pinke.models import Currency, Phase, PREFIX, Project, Subproject, SUFFIX, Unit
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
 from pinke.ui_helpers import confirm_yes_no, make_line_edit
@@ -44,6 +44,7 @@ from pinke.validation import (
     parse_number,
     require_currency_code,
     require_symbol_position,
+    require_unit_code,
 )
 
 
@@ -498,6 +499,169 @@ class CurrenciesTab(QWidget):
         self.refresh()
 
 
+class UnitDialog(QDialog):
+    """Modal dialog for adding a unit of measure or editing its label.
+
+    Without ``unit`` the dialog adds a new unit on accept; with ``unit`` it
+    is prefilled and updates that unit's label (the code is read-only —
+    changing it means delete + re-add). Accept validates through the shared
+    rules and the storage, keeps the dialog open with an error message on
+    invalid input, and exposes the logic as ``save_unit`` so tests can drive
+    it without a modal event loop (like ``CurrencyDialog``).
+    """
+
+    def __init__(
+        self,
+        storage: Storage,
+        parent: QWidget | None = None,
+        unit: Unit | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.unit = unit
+        self.saved_unit: Unit | None = None
+        self.setWindowTitle(
+            tr("Edit unit") if unit is not None else tr("Add unit")
+        )
+
+        self.code_input = make_line_edit(tr("Code"))
+        self.label_input = make_line_edit(tr("Label"))
+        self.error_label = make_error_label()
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        form = QFormLayout()
+        form.addRow(tr("Code"), self.code_input)
+        form.addRow(tr("Label"), self.label_input)
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error_label)
+        layout.addWidget(self.buttons)
+
+        if unit is not None:
+            self.code_input.setText(unit.code)
+            self.code_input.setReadOnly(True)
+            self.label_input.setText(unit.label)
+
+    def save_unit(self) -> Unit | None:
+        """Validate the fields and create/update the unit in storage.
+
+        Returns the saved unit, or None when validation failed (the error
+        message is shown in the dialog's error label).
+        """
+        try:
+            code = require_unit_code(self.code_input.text())
+            if self.unit is None:
+                saved = self.storage.create_unit(code, self.label_input.text())
+            else:
+                saved = self.storage.update_unit(self.unit.code, self.label_input.text())
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return None
+        if saved is None:
+            self.error_label.setText(tr("unit of measure does not exist"))
+            return None
+        self.saved_unit = saved
+        self.error_label.setText("")
+        return saved
+
+    def accept(self) -> None:
+        """Save the unit, then close; stay open on validation errors."""
+        if self.save_unit() is not None:
+            super().accept()
+
+
+class UnitsTab(QWidget):
+    """Preferences tab listing the configured units of measure with add/edit/delete.
+
+    The tab operates directly on the storage (unit edits are data changes,
+    immediately effective and undoable, like the currencies of the Currencies
+    tab). Delete asks for confirmation; storage validation errors (e.g. a
+    unit still used by line items) appear in the error label. Unit labels
+    are English source texts translated via ``tr()`` when shown.
+    """
+
+    def __init__(self, storage: Storage, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self._units: list[Unit] = []
+
+        self.table = make_table(["Code", "Label"], sortable=False)
+
+        self.add_button = QPushButton(tr("Add unit"))
+        self.edit_button = QPushButton(tr("Edit unit"))
+        self.delete_button = QPushButton(tr("Delete unit"))
+        self.add_button.clicked.connect(self._add)
+        self.edit_button.clicked.connect(self._edit)
+        self.delete_button.clicked.connect(self._delete)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.add_button)
+        buttons.addWidget(self.edit_button)
+        buttons.addWidget(self.delete_button)
+        buttons.addStretch(1)
+
+        self.error_label = make_error_label()
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.table)
+        layout.addLayout(buttons)
+        layout.addWidget(self.error_label)
+
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Reload the units list from storage into the table."""
+        self._units = self.storage.list_units()
+        self.table.setRowCount(len(self._units))
+        for row, unit in enumerate(self._units):
+            self.table.setItem(row, 0, QTableWidgetItem(unit.code))
+            self.table.setItem(row, 1, QTableWidgetItem(tr(unit.label)))
+        self.error_label.setText("")
+
+    def _selected_unit(self) -> Unit | None:
+        """The unit of the selected row, or None when nothing is selected."""
+        row = self.table.currentRow()
+        if 0 <= row < len(self._units):
+            return self._units[row]
+        return None
+
+    def _add(self) -> None:
+        """Open the add dialog and reload the table on success."""
+        dialog = UnitDialog(self.storage, self)
+        if dialog.exec() == QDialog.Accepted:
+            self.refresh()
+
+    def _edit(self) -> None:
+        """Open the edit dialog for the selected unit."""
+        unit = self._selected_unit()
+        if unit is None:
+            self.error_label.setText(tr("select a unit first"))
+            return
+        dialog = UnitDialog(self.storage, self, unit)
+        if dialog.exec() == QDialog.Accepted:
+            self.refresh()
+
+    def _delete(self) -> None:
+        """Delete the selected unit after confirmation."""
+        unit = self._selected_unit()
+        if unit is None:
+            self.error_label.setText(tr("select a unit first"))
+            return
+        if not confirm_yes_no(
+            self,
+            tr("Delete unit"),
+            trf('Delete unit "{code}"?', code=unit.code),
+        ):
+            return
+        try:
+            self.storage.delete_unit(unit.code)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        self.refresh()
+
+
 class PreferencesDialog(QDialog):
     """Tabbed dialog for application preferences.
 
@@ -506,7 +670,8 @@ class PreferencesDialog(QDialog):
     both to QSettings (``i18n/language`` and ``undo/max_steps``) and the
     caller applies them to the running application. The "Currencies" tab
     manages the configured currencies directly in the storage (see
-    ``CurrenciesTab``).
+    ``CurrenciesTab``); the "Units of measure" tab manages the configured
+    units of measure the same way (see ``UnitsTab``).
     """
 
     def __init__(
@@ -534,10 +699,12 @@ class PreferencesDialog(QDialog):
         form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
 
         self.currencies_tab = CurrenciesTab(storage, self)
+        self.units_tab = UnitsTab(storage, self)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(general, tr("General"))
         self.tabs.addTab(self.currencies_tab, tr("Currencies"))
+        self.tabs.addTab(self.units_tab, tr("Units of measure"))
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel

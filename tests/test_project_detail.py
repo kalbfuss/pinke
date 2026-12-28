@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QFormLayout,
     QMessageBox,
     QTreeWidget,
 )
@@ -1347,3 +1348,72 @@ def test_single_click_opens_combo_editor(window, qapp):
         qapp.processEvents()
 
 
+
+
+def test_detail_panel_unit_combo_sits_above_unit_price(window):
+    """The panel's form shows "Unit of measure" directly above "Unit price"."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    form = panel.unit_combo.parentWidget().layout()
+    labels = [
+        form.itemAt(row, QFormLayout.ItemRole.LabelRole).widget().text()
+        for row in range(form.rowCount())
+    ]
+    assert labels == ["CBS code", "Description", "Unit of measure", "Unit price", "Currency"]
+
+
+def test_detail_panel_unit_defaults_to_no_unit_and_lists_configured_units(window):
+    """A new item starts without a unit; the picker offers the empty entry and the units."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    assert panel.unit_label.text() == "Unit of measure"
+    assert [panel.unit_combo.itemData(i) for i in range(panel.unit_combo.count())] == [
+        None,
+        "h",
+        "pc",
+    ]
+    assert panel.unit_combo.itemText(1) == "h (Work hours)"
+    assert panel.field_values()["unit_code"] == ""
+
+
+def test_detail_save_persists_unit_and_prefills_on_edit(window):
+    """Saving stores the picked unit; reopening the item prefills the picker."""
+    project = make_project(window)
+    phase, sub = make_phase_sub(window, project)
+    detail = open_project_tab(window, project)
+    trigger_action(window, "Add item")
+    panel = detail.panel
+    panel.description_input.setText("a")
+    fill_complete_row(panel, phase, sub, "8")
+    panel.price_input.setText("120")
+    panel._select_code("011")
+    panel.unit_combo.setCurrentIndex(panel.unit_combo.findData("h"))
+    panel.save_button.click()
+    item = window.storage.line_items_for_project(project.id)[0]
+    assert item.unit_code == "h"
+    assert panel.field_values()["unit_code"] == "h"  # edit mode prefilled
+
+    # change the unit and save
+    panel.unit_combo.setCurrentIndex(panel.unit_combo.findData("pc"))
+    panel.save_button.click()
+    assert window.storage.line_items_for_project(project.id)[0].unit_code == "pc"
+
+    # the empty entry clears the unit
+    panel.unit_combo.setCurrentIndex(0)
+    panel.save_button.click()
+    assert window.storage.line_items_for_project(project.id)[0].unit_code is None
+
+
+def test_detail_selecting_item_prefills_unit(window):
+    """Selecting a line-item row opens the panel with its stored unit preselected."""
+    project = make_project(window)
+    window.storage.add_line_item(project.id, "Parcel", 2, 10.0, "011", unit_code="pc")
+    detail = open_project_tab(window, project)
+    select_item_row(detail, 0)
+    panel = detail.panel
+    assert not panel.creating
+    assert panel.field_values()["unit_code"] == "pc"

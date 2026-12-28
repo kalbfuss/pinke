@@ -97,6 +97,8 @@ class LineItem:
     unit_price: float
     cbs_code: str = ""
     id: int | None = None
+    unit_code: str | None = None
+    """Code of the line item's unit of measure (None = no unit)."""
     currency_code: str | None = None
     """Code of the line item's currency (None = the project's primary currency)."""
     total_default: float | None = None
@@ -160,6 +162,20 @@ class Currency:
     code: str
     symbol: str = ""
     symbol_position: str = SUFFIX
+    id: int | None = None
+
+
+@dataclass
+class Unit:
+    """A configurable unit of measure for line items: short code and label.
+
+    ``code`` is the unique short symbol shown next to quantities ("h",
+    "pc"); ``label`` is the optional long name ("Work hours") — an English
+    source text for seed units, translated via ``tr()`` at display time.
+    """
+
+    code: str
+    label: str = ""
     id: int | None = None
 
 

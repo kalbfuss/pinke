@@ -86,6 +86,23 @@ def selected_currency_code(combo: QComboBox) -> str | None:
     return str(data) if data is not None else None
 
 
+def fill_unit_combo(combo: QComboBox, storage: Storage) -> None:
+    """Fill a unit-of-measure picker: empty "no unit" entry, then "code (label)"."""
+    combo.clear()
+    combo.addItem("—", userData=None)
+    for unit in storage.list_units():
+        label = unit.code
+        if unit.label:
+            label = f"{unit.code} ({tr(unit.label)})"
+        combo.addItem(label, userData=unit.code)
+
+
+def selected_unit_code(combo: QComboBox) -> str:
+    """The picked unit code; "" when the empty "no unit" entry is selected."""
+    data = combo.currentData()
+    return str(data) if data is not None else ""
+
+
 class EditorPanelBase(QWidget):
     """Shared scaffolding of the editor panels.
 
@@ -952,8 +969,9 @@ class _ComboDelegate(QStyledItemDelegate):
 
 
 class LineItemEditorPanel(EditorPanelBase):
-    """Editable detail panel for a line item: CBS code, description, unit price,
-    currency, the phase/subproject allocation table, and notes.
+    """Editable detail panel for a line item: CBS code, description, unit of
+    measure, unit price, currency, the phase/subproject allocation table, and
+    notes.
 
     Oriented at ``ProjectEditorPanel``: pure presentation and user input;
     the owning ``ProjectDetailScreen`` reads ``field_values()`` and
@@ -1006,17 +1024,20 @@ class LineItemEditorPanel(EditorPanelBase):
 
         self.code_label = QLabel()
         self.description_label = QLabel()
+        self.unit_label = QLabel()
         self.price_label = QLabel()
         self.currency_label = QLabel()
         for label in (
             self.code_label,
             self.description_label,
+            self.unit_label,
             self.price_label,
             self.currency_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.code_combo = CbsCodeCombo()
         self.description_input = QLineEdit()
+        self.unit_combo = QComboBox()
         self.price_input = QLineEdit()
         self.currency_combo = QComboBox()
 
@@ -1024,6 +1045,7 @@ class LineItemEditorPanel(EditorPanelBase):
         form = QFormLayout(form_widget)
         form.addRow(self.code_label, self.code_combo)
         form.addRow(self.description_label, self.description_input)
+        form.addRow(self.unit_label, self.unit_combo)
         form.addRow(self.price_label, self.price_input)
         form.addRow(self.currency_label, self.currency_combo)
 
@@ -1119,6 +1141,7 @@ class LineItemEditorPanel(EditorPanelBase):
         """Re-apply the active language to all texts of the panel."""
         self.code_label.setText(tr("CBS code"))
         self.description_label.setText(tr("Description"))
+        self.unit_label.setText(tr("Unit of measure"))
         self.price_label.setText(tr("Unit price"))
         self.currency_label.setText(tr("Currency"))
         self.alloc_table.setHorizontalHeaderLabels(
@@ -1140,6 +1163,10 @@ class LineItemEditorPanel(EditorPanelBase):
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
+        # the unit entries carry translated labels: refill them
+        selected_unit = selected_unit_code(self.unit_combo)
+        fill_unit_combo(self.unit_combo, self.storage)
+        self._select_unit(selected_unit)
         if self.project is not None:
             # the combo entries are translated entry labels: refill them
             selected = self.selected_code()
@@ -1165,6 +1192,11 @@ class LineItemEditorPanel(EditorPanelBase):
         error and prompts the user to pick a lowest-level entry.
         """
         self.code_combo.set_current_code(code)
+
+    def _select_unit(self, code: str | None) -> None:
+        """Select a unit code in the picker; the empty entry when None or unknown."""
+        index = self.unit_combo.findData(code) if code else -1
+        self.unit_combo.setCurrentIndex(index if index >= 0 else 0)
 
     def _set_alloc_choices(self, project: Project) -> None:
         """Fill the phase/subproject combo delegates with the project's entries."""
@@ -1433,6 +1465,8 @@ class LineItemEditorPanel(EditorPanelBase):
         self.price_input.clear()
         self.notes_edit.clear()
         self._load_codes(project)  # resets the picker: empty field in create mode
+        fill_unit_combo(self.unit_combo, self.storage)
+        self._select_unit(None)  # new items start without a unit of measure
         fill_currency_combo(self.currency_combo, self.storage)
         code = project.currency_code or self.storage.default_currency_code()
         index = self.currency_combo.findData(code)
@@ -1471,6 +1505,8 @@ class LineItemEditorPanel(EditorPanelBase):
         self.price_input.setText(format_amount(item.unit_price))
         self._load_codes(project)
         self._select_code(item.cbs_code)
+        fill_unit_combo(self.unit_combo, self.storage)
+        self._select_unit(item.unit_code)
         fill_currency_combo(self.currency_combo, self.storage)
         code = item.currency_code or project.currency_code
         index = self.currency_combo.findData(code)
@@ -1496,7 +1532,7 @@ class LineItemEditorPanel(EditorPanelBase):
         self.update_totals()
 
     def field_values(self) -> dict[str, object]:
-        """The raw field texts plus the selected CBS code.
+        """The raw field texts plus the selected CBS code and unit code.
 
         The numeric texts (unit price, allocation quantities) are parsed by the
         owning screen (controller coordination), not here; the item's quantity
@@ -1507,5 +1543,6 @@ class LineItemEditorPanel(EditorPanelBase):
             "notes": self.notes_edit.toPlainText(),
             "unit_price": self.price_input.text(),
             "cbs_code": self.selected_code(),
+            "unit_code": selected_unit_code(self.unit_combo),
             "currency_code": selected_currency_code(self.currency_combo),
         }

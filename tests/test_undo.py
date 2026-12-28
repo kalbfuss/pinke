@@ -314,3 +314,30 @@ def test_primary_currency_change_undo_restores_rates_and_totals(facade, storage)
     rate = storage.exchange_rates_for_project(project.id)[0]
     assert rate.currency_code == "EUR" and rate.buy_price == 1.10
     assert storage.line_items_for_project(project.id)[0].total_default == pytest.approx(110.0)
+
+
+def test_unit_operations_are_recorded(facade, storage):
+    """Unit-of-measure mutations are recorded on the undo stack."""
+    wrapped, stack = facade
+    wrapped.create_unit("m2", "Square meters")
+    wrapped.update_unit("m2", "m²")
+    wrapped.delete_unit("m2")
+    assert stack.can_undo()
+    depth = 0
+    while stack.can_undo():
+        storage.restore(stack.undo(wrapped.snapshot()))
+        depth += 1
+    assert depth == 3
+    assert [u.code for u in storage.list_units()] == ["h", "pc"]
+
+
+def test_line_item_unit_change_is_recorded(facade, storage):
+    """Changing a line item's unit of measure is undoable."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Demo")
+    item = wrapped.add_line_item(project.id, "w", 1, 10.0, "011", unit_code="h")
+    wrapped.update_line_item(item.id, "w", 1, 10.0, "011", unit_code="pc")
+    assert storage.line_items_for_project(project.id)[0].unit_code == "pc"
+    target = stack.undo(wrapped.snapshot())
+    storage.restore(target)
+    assert storage.line_items_for_project(project.id)[0].unit_code == "h"

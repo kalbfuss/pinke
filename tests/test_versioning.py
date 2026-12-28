@@ -13,6 +13,7 @@ HISTORY_TABLES = [
     "cbs_entries_version",
     "folders_version",
     "subprojects_version",
+    "units_version",
 ]
 
 # sqlalchemy-history operation types.
@@ -217,4 +218,19 @@ def test_folder_changes_are_versioned(storage, tmp_path):
     storage.update_folder(folder.id, "F2", "new")
     storage.delete_folder(folder.id)
     rows = history_rows(storage.path, "folders_version", f"WHERE id = {folder.id}")
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
+
+
+def test_unit_changes_are_versioned(storage, tmp_path):
+    """Create/update/delete of a unit of measure writes history rows."""
+    unit = storage.create_unit("m2", "Square meters")
+    rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
+    assert [row.operation_type for row in rows] == [INSERT]
+    assert rows[0].code == "m2" and rows[0].label == "Square meters"
+    storage.update_unit("m2", "m²")
+    rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE]
+    assert rows[-1].label == "m²"
+    storage.delete_unit("m2")
+    rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]

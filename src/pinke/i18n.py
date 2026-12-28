@@ -208,3 +208,6 @@ def _declare_variable_msgids() -> None:
     # storage error patterns passed as variables to Storage._commit_unique
     tr("template name {name!r} already exists")
     tr("code {code!r} already exists in this template")
+    # seed labels of the units of measure, translated via tr(unit.label)
+    tr("Work hours")
+    tr("Pieces")
