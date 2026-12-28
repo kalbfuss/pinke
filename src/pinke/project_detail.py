@@ -259,7 +259,7 @@ class ProjectDetailScreen(QWidget):
                     self.items_tree,
                     entry_row,
                     # entry rows aggregate exclusively in the "Grand total" column
-                    (node.code, titles.get(node.code, ""), "", "", "", ""),
+                    (node.code, titles.get(node.code, ""), "", "", "-", ""),
                     currency,
                 )
                 entry_row.setData(0, Qt.ItemDataRole.UserRole, ("entry", node.code))
@@ -290,6 +290,7 @@ class ProjectDetailScreen(QWidget):
                     item_currency = (
                         currencies.get(line_item.currency_code) if line_item.currency_code else None
                     ) or currency
+                    total_local = line_total(line_item)
                     set_tree_cells(
                         self.items_tree,
                         item_row,
@@ -298,7 +299,7 @@ class ProjectDetailScreen(QWidget):
                             line_item.description,
                             f"{line_item.quantity:g}",
                             (line_item.unit_price, item_currency),
-                            (line_total(line_item), item_currency),
+                            "-" if total_local == 0 else (total_local, item_currency),
                             line_item.currency_code or "",
                         ),
                         currency,
@@ -471,22 +472,25 @@ class ProjectDetailScreen(QWidget):
         """Write the grouped project-currency amounts into a row.
 
         Each (phase, subproject) column shows the converted total for exactly
-        that combination (empty when zero); each phase "Total" column and the
-        "Grand total" column always show their formatted amount, both in bold
-        (the phase "Total" additionally italic).
+        that combination; each phase "Total" column and the "Grand total"
+        column show their sum. Missing or zero amounts are shown as "-".
+        The phase "Total" and "Grand total" cells are bold (the phase "Total"
+        additionally italic).
         """
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+
+        def money(amount: float) -> str:
+            return format_amount(amount, currency) if amount else "-"
+
         for (phase_id, sub_id), col in self._combo_columns.items():
-            amount = combo_sums.get((phase_id, sub_id), 0.0)
-            row.setText(col, format_amount(amount, currency) if amount else "")
+            row.setText(col, money(combo_sums.get((phase_id, sub_id), 0.0)))
             row.setTextAlignment(col, right)
         for phase_id, col in self._phase_total_columns.items():
-            amount = phase_sums.get(phase_id, 0.0)
-            row.setText(col, format_amount(amount, currency))
+            row.setText(col, money(phase_sums.get(phase_id, 0.0)))
             row.setTextAlignment(col, right)
             row.setFont(col, self._phase_total_font)
         if self._grand_total_column is not None:
-            row.setText(self._grand_total_column, format_amount(grand, currency))
+            row.setText(self._grand_total_column, money(grand))
             row.setTextAlignment(self._grand_total_column, right)
             row.setFont(self._grand_total_column, self._grand_total_font)
 

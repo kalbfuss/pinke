@@ -212,7 +212,7 @@ def test_detail_line_items_rendered_as_tree(window):
     entry_row = rows[2]
     assert entry_row.text(1) == "Land acquisition"  # the CBS entry's title
     # entry rows aggregate exclusively in the "Grand total" column (column 6)
-    assert entry_row.text(4) == ""
+    assert entry_row.text(4) == "-"  # no local-currency total on entry rows
     assert entry_row.text(5) == ""
     assert entry_row.text(6) == "100.00 CHF"  # aggregated subtree total
     item_row = rows[3]
@@ -442,10 +442,10 @@ def test_detail_tree_aggregates_higher_levels(window):
     assert by_code["0"].text(6) == "110.00 CHF"
     assert by_code["011"].text(6) == "100.00 CHF"
     assert by_code["012"].text(6) == "10.00 CHF"
-    # entry rows carry no Qty/Unit price/item-currency Total
+    # entry rows carry no Qty/Unit price/item-currency; the local total is "-"
     assert by_code["01"].text(2) == ""
     assert by_code["01"].text(3) == ""
-    assert by_code["01"].text(4) == ""
+    assert by_code["01"].text(4) == "-"
     assert by_code["01"].text(5) == ""
 
     window.storage.add_line_item(project.id, "c", 1, 1.0, "012")
@@ -1154,9 +1154,9 @@ def test_tree_two_level_grouping_multiple_phases(window):
     ]
     item_row = item_rows(detail)[0]
     assert item_row.text(6) == "10.00 CHF"  # (P1, A): 1 x 10
-    assert item_row.text(7) == ""  # (P1, B): nothing
+    assert item_row.text(7) == "-"  # (P1, B): nothing
     assert item_row.text(8) == "10.00 CHF"  # P1 Total
-    assert item_row.text(9) == ""  # (P2, A): nothing
+    assert item_row.text(9) == "-"  # (P2, A): nothing
     assert item_row.text(10) == "20.00 CHF"  # (P2, B): 2 x 10
     assert item_row.text(11) == "50.00 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
     assert item_row.text(12) == "60.00 CHF"  # Grand total: all allocations
@@ -1177,14 +1177,35 @@ def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(windo
     detail.refresh()
     item_row = item_rows(detail)[0]
     assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
-    assert item_row.text(6) == ""  # (Planning, Part A): no such combination
+    assert item_row.text(6) == "-"  # (Planning, Part A): no such combination
     assert item_row.text(7) == "10.00 CHF"  # phase Total includes the no-subproject row
     assert item_row.text(8) == "30.00 CHF"  # Grand total includes both rows
 
 
+def test_tree_zero_and_missing_costs_shown_as_dash(window):
+    """Missing or zero costs in the items tree are shown as "-": a
+    (phase, subproject) column without allocation, a zero phase "Total",
+    a zero "Grand total", and a zero "Total in local currency"."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planning")
+    sub = window.storage.create_subproject(project.id, "Part A")
+    detail = open_project_tab(window, project)
+    item = window.storage.add_line_item(project.id, "a", 2, 0.0, "011")  # zero total
+    window.storage.set_allocations(item.id, [(phase.id, None, 2.0)])
+    detail.refresh()
+    item_row = item_rows(detail)[0]
+    assert item_row.text(4) == "-"  # zero "Total in local currency"
+    assert item_row.text(6) == "-"  # (Planning, Part A): no allocation
+    assert item_row.text(7) == "-"  # zero phase "Total"
+    assert item_row.text(8) == "-"  # zero "Grand total"
+    entry_row = [r for r in tree_items(detail.items_tree) if r.data(0, Qt.ItemDataRole.UserRole)[0] == "entry" and r.data(0, Qt.ItemDataRole.UserRole)[1] == "011"][0]
+    assert entry_row.text(4) == "-"  # entry row: no local-currency total
+    assert entry_row.text(8) == "-"  # zero aggregate
+
+
 def test_tree_group_columns_legacy_item_without_allocations(window):
     """A legacy item without stored allocations shows its full total in the
-    Grand total column and empty group cells."""
+    Grand total column and dashes in the group cells without costs."""
     project = make_project(window)
     phase = window.storage.create_phase(project.id, "Planning")
     sub = window.storage.create_subproject(project.id, "Part A")
@@ -1193,8 +1214,8 @@ def test_tree_group_columns_legacy_item_without_allocations(window):
     detail.refresh()
     item_row = item_rows(detail)[0]
     assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
-    assert item_row.text(6) == ""
-    assert item_row.text(7) == "0.00 CHF"
+    assert item_row.text(6) == "-"
+    assert item_row.text(7) == "-"  # zero phase total shown as a dash
     assert item_row.text(8) == "100.00 CHF"  # the whole quantity counts as unassigned
 
 

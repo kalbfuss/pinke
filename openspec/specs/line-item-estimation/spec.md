@@ -257,13 +257,14 @@ The line-item tree SHALL have the additional columns Currency and
 "Grand total" column as the last column on the far right carrying the
 converted total in the project's primary currency (the former static "Total"
 column is removed as redundant). Item rows SHALL show their currency
-code, their total in the item's currency, and the converted total in the
-"Grand total" column. Aggregation SHALL happen exclusively over the
-converted totals in the project's primary currency.
+code, their total in the item's currency (a zero total SHALL be shown as
+"-"), and the converted total in the "Grand total" column. Aggregation
+SHALL happen exclusively over the converted totals in the project's primary
+currency; entry rows SHALL show "-" in the "Total in local currency" column.
 
 #### Scenario: Entry rows aggregate in the project currency only
 - **WHEN** a CBS entry row has line items in different currencies in its subtree
-- **THEN** the entry row shows the sum of the converted totals in the "Grand total" column and leaves the "Total in local currency" column empty
+- **THEN** the entry row shows the sum of the converted totals in the "Grand total" column and shows "-" in the "Total in local currency" column
 
 #### Scenario: Mixed-currency project
 - **WHEN** a CHF project has a 100 EUR line item (buy 1.10) and a 50 CHF line item
@@ -461,23 +462,24 @@ its subproject's name. After all subproject columns of a phase SHALL follow
 a "Total" column for that phase, and the last column on the far right SHALL
 always be the "Grand total" (also for projects without phases/subprojects).
 A column of the pair (phase, subproject) SHALL show the line item's converted
-allocation total for exactly that combination; the phase "Total" column
-SHALL sum all of the phase's allocations (any subproject); the "Grand total"
-column SHALL sum all of the item's allocations. Entry rows SHALL aggregate
-each group column over their child rows. Each phase span in the band SHALL
-carry an MS-Excel-style boxed toggle button aligned to the RIGHT edge of the
-span (the phase boundary, 4 px margin) — "[-]" while the phase is expanded
-(click collapses it), "[+]" while collapsed (click expands it). While a phase
-is collapsed, only its "Total" column of that group SHALL be shown, and no
-gap SHALL appear in the table (the phase's subproject columns are removed
-from the layout, the remaining columns shift left seamlessly, and the band
-spans stay aligned with the header sections). The phase "Total" columns and
-the "Grand total" column SHALL be rendered in bold, the "Total" columns
+allocation total for exactly that combination, or "-" when there is none; the
+phase "Total" column SHALL sum all of the phase's allocations (shown as "-"
+when zero); the "Grand total" column SHALL sum all of the item's
+allocations (shown as "-" when zero). Entry rows SHALL aggregate each group
+column over their child rows. Each phase span in the band SHALL carry an
+MS-Excel-style boxed toggle button aligned to the RIGHT edge of the span (the
+phase boundary, 4 px margin) — "[-]" while the phase is expanded (click
+collapses it), "[+]" while collapsed (click expands it). While a phase is
+collapsed, only its "Total" column of that group SHALL be shown, and no gap
+SHALL appear in the table (the phase's subproject columns are removed from
+the layout, the remaining columns shift left seamlessly, and the band spans
+stay aligned with the header sections). The phase "Total" columns and the
+"Grand total" column SHALL be rendered in bold, the "Total" columns
 additionally in italic (header and cells).
 
 #### Scenario: Grouped columns with grand totals
 - **WHEN** the project has phases and subprojects and the line-item tree is shown
-- **THEN** the tree header shows a phase band above the column headers painted like the header row (same gray), each phase group contains one column per subproject headed with the subproject's name followed by the phase's "Total" column, the last column is the "Grand total", entry rows aggregate the group columns over their subtree, and item rows show their allocated totals in the matching (phase, subproject) column
+- **THEN** the tree header shows a phase band above the column headers painted like the header row (same gray), each phase group contains one column per subproject headed with the subproject's name followed by the phase's "Total" column, the last column is the "Grand total", entry rows aggregate the group columns over their subtree, and item rows show their allocated totals in the matching (phase, subproject) column ("-" where a combination has no cost)
 
 #### Scenario: Phase group collapsed and expanded
 - **WHEN** the user clicks a phase's band span (or its [-]/[+] button at the span's right edge)
@@ -486,6 +488,10 @@ additionally in italic (header and cells).
 #### Scenario: Total columns are bold, phase totals also italic
 - **WHEN** the line-item tree shows phase "Total" columns and the "Grand total" column
 - **THEN** the headers and cells of these columns are bold, and the phase "Total" columns are additionally italic
+
+#### Scenario: Missing or zero costs are shown as a dash
+- **WHEN** the line-item tree shows a cost cell whose amount is zero or missing (a (phase, subproject) column without allocation, a zero phase "Total", a zero "Grand total", a zero "Total in local currency")
+- **THEN** the cell shows "-" instead of an empty string or "0.00"
 
 ### Requirement: Dynamic group columns stay out of the persisted column configuration
 The items tree's dynamic group columns (the phase/subproject columns appended
