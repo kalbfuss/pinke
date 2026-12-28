@@ -136,10 +136,10 @@ class ColumnWidths(QObject):
     CELL_PADDING = 2 * CELL_PADDING_SIDE + 12
     """Pixels added around the measured text width of the content minimum.
 
-    The stylesheet cell padding on both sides (``2 * CELL_PADDING_SIDE``, see
-    ``uistyle.apply_cell_padding``) plus 12 px for the item delegate's own
-    margin and rounding, so padded cell texts and header labels are fully
-    shown at the minimum width.
+    The stylesheet padding on both sides (``2 * CELL_PADDING_SIDE``, see
+    ``uistyle.apply_table_padding`` — cells and header sections) plus 12 px
+    for the delegate's own margin and rounding, so padded cell texts and
+    header labels are fully shown at the minimum width.
     """
 
     def __init__(

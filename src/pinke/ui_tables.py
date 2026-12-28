@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 from pinke.i18n import tr
 from pinke.models import Currency, format_amount
-from pinke.uistyle import apply_cell_padding
+from pinke.uistyle import apply_table_padding
 
 def _set_header_labels(view, headers: list[str], set_labels, set_alignment) -> None:
     """Store the English header keys on the view, translate, align columns.
@@ -45,10 +45,10 @@ def make_table(
     When ``sortable`` is false, the header sections are not clickable (the CBS
     entry table stays in tree order). Column widths are managed per screen by
     ``ColumnWidths`` (user-resizable and persisted), not here. Every table
-    gets the uniform cell padding (``apply_cell_padding``).
+    gets the uniform padding (``apply_table_padding``): cells and header.
     """
     table = QTableWidget(0, len(headers))
-    apply_cell_padding(table)
+    apply_table_padding(table)
     table.numeric_columns = frozenset(numeric_columns)
     _set_header_labels(
         table,

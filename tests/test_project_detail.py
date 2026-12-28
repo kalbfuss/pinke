@@ -813,14 +813,16 @@ def test_items_tree_ignores_persisted_column_widths(tmp_path, qtbot, qapp):
     assert header.sectionSize(1) != 500
 
 
-def test_all_columned_views_have_the_same_cell_padding(window):
+def test_all_columned_views_have_the_same_padding(window):
     """Every columned view — overview tree, items tree, allocation table,
     and every make_table table (incl. the dialogs') — carries the identical
-    cell-padding stylesheet, so all tables look uniform."""
+    padding stylesheet for cells AND header sections, so all tables look
+    uniform (the rules cascade to each view's header)."""
     project = make_project(window)
     detail = open_project_tab(window, project)
     plain = make_table(["Code", "Label"], sortable=False)
-    rule = f"padding: 0 {CELL_PADDING_SIDE}px"
+    item_rule = f"QAbstractItemView::item {{ padding: 0 {CELL_PADDING_SIDE}px; }}"
+    section_rule = f"QHeaderView::section {{ padding: 0 {CELL_PADDING_SIDE}px; }}"
     views = [
         window.overview.tree,
         detail.items_tree,
@@ -828,7 +830,8 @@ def test_all_columned_views_have_the_same_cell_padding(window):
         plain,
     ]
     for view in views:
-        assert rule in view.styleSheet()
+        assert item_rule in view.styleSheet()
+        assert section_rule in view.styleSheet()
     assert len({view.styleSheet() for view in views}) == 1  # identical everywhere
 
 

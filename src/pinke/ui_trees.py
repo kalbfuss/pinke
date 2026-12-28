@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from pinke.models import Currency, format_amount
-from pinke.uistyle import apply_cell_padding
+from pinke.uistyle import apply_table_padding
 from pinke.ui_tables import SortController, _set_header_labels, _sort_key, column_alignment
 
 def kind_icon(kind: str) -> QIcon:
@@ -83,15 +83,15 @@ class ConfiguredTree(QTreeWidget):
     English header keys kept as ``header_keys`` (so ``retranslate_tree``
     can re-apply the active language), numeric columns right-aligned,
     single whole-row selection, no edit triggers, uniform row heights,
-    native disclosure triangles, the uniform cell padding
-    (``apply_cell_padding``, same as every table), and no
-    stretch-last-section (``ColumnWidths`` manages the last column itself,
-    same layout as the tables).
+    native disclosure triangles, the uniform padding (``apply_table_padding``,
+    same as every table: cells and header), and no stretch-last-section
+    (``ColumnWidths`` manages the last column itself, same layout as the
+    tables).
     """
 
     def __init__(self, headers: list[str], numeric_columns: tuple[int, ...] = ()) -> None:
         super().__init__()
-        apply_cell_padding(self)  # uniform cell padding like every table
+        apply_table_padding(self)  # uniform padding like every table
         self.numeric_columns = frozenset(numeric_columns)
         _set_header_labels(
             self,
