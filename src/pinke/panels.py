@@ -279,13 +279,17 @@ class ProjectEditorPanel(EditorPanelBase):
         # pushes the sections below down instead of shrinking a buffer
         layout.addWidget(self.description)
         # the subprojects section sits flush under the short description:
-        # no spacing between the field, its label, the tree, and its buttons
+        # no spacing between the field and its label
         layout.addWidget(self.subprojects_label)
+        # same gap between the section label and its tree as between the
+        # "Short description" label and its text field (the style default)
+        layout.addSpacing(gap)
         layout.addWidget(self.subprojects_tree)
         layout.addLayout(subproject_buttons)
         # normal gap between the subprojects and phases sections
         layout.addSpacing(gap)
         layout.addWidget(self.phases_label)
+        layout.addSpacing(gap)
         layout.addWidget(self.phases_tree)
         layout.addLayout(phase_buttons)
         layout.addSpacing(gap)

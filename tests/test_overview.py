@@ -15,7 +15,7 @@ from pinke.cbs import INDENT
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
 from pinke.ui_columns import COLUMNS_BUTTON_STRIP
-from pinke.ui_helpers import MIN_DESCRIPTION_FIELD_HEIGHT
+from pinke.ui_helpers import DRAG_HANDLE_HEIGHT, MIN_DESCRIPTION_FIELD_HEIGHT
 from pinke.ui_trees import kind_icon
 from ui_helpers import (
     OVERVIEW_HEADERS,
@@ -330,6 +330,9 @@ def test_description_height_draggable_with_mouse(window, qapp):
     panel = window.overview.panel
     field = panel.description
     handle = field.handle
+    # the bottom edge is a visible drag grip: sized strip, resize cursor
+    assert handle.height() == DRAG_HANDLE_HEIGHT
+    assert handle.cursor().shape() == Qt.CursorShape.SizeVerCursor
 
     before = field.height()
     label_before = panel.subprojects_label.y()
@@ -1818,8 +1821,10 @@ def test_overview_subprojects_section_flush_under_short_description(window, qapp
     assert layout.spacing() == 0  # no implicit gaps; spacers mark the wanted ones
     desc = layout.indexOf(panel.description)
     assert layout.indexOf(panel.subprojects_label) == desc + 1  # flush below
-    assert layout.indexOf(panel.subprojects_tree) == desc + 2  # flush below the label
-    buttons_item = layout.itemAt(desc + 3)  # Add/Edit/Delete row follows the tree directly
+    label_spacer = layout.itemAt(desc + 2)  # gap between label and tree
+    assert label_spacer is not None and label_spacer.widget() is None and label_spacer.layout() is None
+    assert layout.indexOf(panel.subprojects_tree) == desc + 3
+    buttons_item = layout.itemAt(desc + 4)  # Add/Edit/Delete row follows the tree directly
     assert buttons_item is not None and buttons_item.layout() is not None
     # the description field itself carries no buffer pane: its height is fixed
     assert panel.description.splitter is None
@@ -1827,13 +1832,31 @@ def test_overview_subprojects_section_flush_under_short_description(window, qapp
     # geometrically flush: the label starts right at the field's bottom edge
     field_bottom = panel.description.y() + panel.description.height()
     assert abs(panel.subprojects_label.y() - field_bottom) <= 1
+    # the label->tree gap equals the "Short description" label->edit gap
+    ref_gap = panel.description.edit.y() - (
+        panel.description.label.y() + panel.description.label.height()
+    )
+    sub_gap = panel.subprojects_tree.y() - (
+        panel.subprojects_label.y() + panel.subprojects_label.height()
+    )
+    assert abs(sub_gap - ref_gap) <= 1
     # a normal spacer separates the subprojects section from the phases section
-    spacer = layout.itemAt(desc + 4)
+    spacer = layout.itemAt(desc + 5)
     assert spacer is not None and spacer.widget() is None and spacer.layout() is None
-    assert layout.indexOf(panel.phases_label) == desc + 5
-    assert layout.indexOf(panel.phases_tree) == desc + 6
-    phase_buttons = layout.itemAt(desc + 7)
+    assert layout.indexOf(panel.phases_label) == desc + 6
+    phases_label_spacer = layout.itemAt(desc + 7)  # same label->tree gap here
+    assert (
+        phases_label_spacer is not None
+        and phases_label_spacer.widget() is None
+        and phases_label_spacer.layout() is None
+    )
+    assert layout.indexOf(panel.phases_tree) == desc + 8
+    phase_buttons = layout.itemAt(desc + 9)
     assert phase_buttons is not None and phase_buttons.layout() is not None
+    phase_gap = panel.phases_tree.y() - (
+        panel.phases_label.y() + panel.phases_label.height()
+    )
+    assert abs(phase_gap - ref_gap) <= 1
     buttons_bottom = panel.add_subproject_button.y() + panel.add_subproject_button.height()
     assert panel.phases_label.y() > buttons_bottom  # visible gap between the sections
     # gaps are kept elsewhere: a spacer item sits between the form and the description

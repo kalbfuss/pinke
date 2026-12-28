@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QLabel,
@@ -149,6 +149,9 @@ PANEL_MINIMUM_WIDTH = 240
 SPLITTER_HANDLE_WIDTH = 6
 """Explicit splitter handle width so the drag targets are easy to hit."""
 
+DRAG_HANDLE_HEIGHT = 8
+"""Height of the description field's bottom-edge drag grip strip."""
+
 FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY = "folderPanel/descriptionHeight"
 """QSettings key of the persisted folder description field height."""
 
@@ -243,11 +246,13 @@ class PanelWidthController(QObject):
 
 
 class DescriptionDragHandle(QWidget):
-    """Drag strip at a push-mode ``DescriptionField``'s bottom edge.
+    """Drag grip at a push-mode ``DescriptionField``'s bottom edge.
 
-    Dragging vertically emits ``resized`` with the field's new total height.
-    Mouse-only like a splitter handle: it takes no focus, so the panel's
-    tab order stays on the fields.
+    A thin strip with a painted grip line and a vertical-resize cursor, so the
+    height adjustment is visible and grabbable with the mouse. Dragging
+    vertically emits ``resized`` with the field's new total height. Mouse-only
+    like a splitter handle: it takes no focus, so the panel's tab order stays
+    on the fields.
     """
 
     resized = Signal(int)
@@ -255,11 +260,20 @@ class DescriptionDragHandle(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(SPLITTER_HANDLE_WIDTH)
+        self.setFixedHeight(DRAG_HANDLE_HEIGHT)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._drag_start_y: float | None = None
         self._drag_start_height = 0
+
+    def paintEvent(self, event) -> None:
+        """Paint a centered grip line in the palette's Mid color."""
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.Mid))
+        y = self.height() // 2
+        margin = 8
+        painter.drawLine(margin, y, self.width() - margin, y)
+        painter.end()
 
     def mousePressEvent(self, event) -> None:
         """Start a drag on left-button press, remembering the field height."""
