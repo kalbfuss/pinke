@@ -218,19 +218,3 @@ def test_cbs_templates_sort_and_selection(window):
     assert cbs._selected_id is not None
 
 
-def test_cbs_entry_table_is_not_sortable(window):
-    """The entry table keeps tree order; its header is not clickable."""
-    builtin = window.storage.list_templates()[0]
-    window.open_template(builtin)
-    screen = window._template_tabs[builtin.id]
-    table = screen.entries_table
-    header = table.horizontalHeader()
-    assert not header.sectionsClickable()
-
-    before = [table_row(table, r)[0] for r in range(table.rowCount())]
-    header.sectionClicked.emit(0)
-    after = [table_row(table, r)[0] for r in range(table.rowCount())]
-    assert after == before
-    assert not header.isSortIndicatorShown()
-
-

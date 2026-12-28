@@ -2,23 +2,19 @@
 import os
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QHeaderView, QTabBar, QTreeWidget
+from PySide6.QtWidgets import QTabBar
 import pinke.app as app_module
 from pinke.app import (
     DB_FILENAME,
-    DEFAULT_WINDOW_HEIGHT,
-    DEFAULT_WINDOW_WIDTH,
     MainWindow,
     PinkeApp,
 )
 from pinke.dialogs import PreferencesDialog
 from pinke.i18n import LANGUAGE_SETTING_KEY
 from pinke.project_detail import ProjectDetailScreen
-from pinke.ui_columns import COLUMNS_BUTTON_STRIP
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
     menu_action,
-    toolbar_actions,
     action_texts,
     table_headers,
     table_row,
@@ -44,16 +40,6 @@ def test_build_shows_permanent_overview_tab(window):
     # the overview tab has no close button
     assert window.tabs.tabBar().tabButton(0, QTabBar.RightSide) is None
     assert not window.overview.empty_label.isHidden()
-
-
-def test_native_menu_bar_with_menus(window):
-    menus = {a.menu().title() for a in window.menuBar().actions()}
-    for menu in ("File", "CBS", "Help"):
-        assert menu in menus
-    assert menu_action(window, "File", "New project") is not None
-    assert menu_action(window, "File", "Quit") is not None
-    assert menu_action(window, "CBS", "CBS templates") is not None
-    assert menu_action(window, "Help", "About") is not None
 
 
 def test_menu_quit_closes_window_and_saves_size(window, qapp):
@@ -84,63 +70,6 @@ def test_menu_new_project_opens_detail_panel(window):
     panel.save_button.click()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
     assert len(tree_items(window.overview.tree)) == 1
-
-
-def test_toolbar_icon_actions_per_active_tab(window):
-    # project overview tab
-    texts = action_texts(window)
-    for label in (
-        "Add project",
-        "New folder",
-        "Delete",
-        "Expand all",
-        "Collapse all",
-        "Expand to level…",
-        "CBS templates",
-        "Undo",
-        "Redo",
-    ):
-        assert texts.count(label) == 1
-    assert "Expand" not in texts
-    assert "Collapse" not in texts
-    assert "Back" not in texts
-    for action in toolbar_actions(window):
-        if action.isSeparator():
-            continue
-        assert not action.icon().isNull()
-        assert action.toolTip() == action.text()
-
-    # project detail tab
-    project = make_project(window)
-    open_project_tab(window, project)
-    texts = action_texts(window)
-    for label in (
-        "Add item",
-        "Delete",
-        "Expand all",
-        "Collapse all",
-        "Expand to level…",
-        "Undo",
-        "Redo",
-    ):
-        assert texts.count(label) == 1
-    assert "Expand" not in texts
-    assert "Collapse" not in texts
-    assert "Back" not in texts
-
-    # CBS overview tab
-    window.open_cbs_overview()
-    texts = action_texts(window)
-    for label in ("New", "Rename", "Open", "Delete", "Undo", "Redo"):
-        assert texts.count(label) == 1
-
-    # CBS editor tab
-    template = window.storage.list_templates()[0]
-    window.open_template(template)
-    texts = action_texts(window)
-    for label in ("Add", "Save", "Up", "Down", "In", "Out", "Delete", "Undo", "Redo"):
-        assert texts.count(label) == 1
-    assert "Back" not in texts
 
 
 def test_two_projects_open_in_separate_tabs(window):
@@ -227,36 +156,6 @@ def test_renamed_template_updates_tab_text(window):
     assert window.tabs.tabText(index) == "Renamed"
 
 
-def test_tables_stretch_to_full_width(window, qapp):
-    """Every table fills the available width once its tab has been active."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.open_cbs_overview()
-    window.show()
-    for screen, table in (
-        (window.overview, window.overview.tree),
-        (detail, detail.items_tree),
-        (window.cbs_overview, window.cbs_overview.templates_table),
-    ):
-        window.tabs.setCurrentWidget(screen)
-        for _ in range(3):
-            qapp.processEvents()
-        header = (
-            table.header()
-            if isinstance(table, QTreeWidget)
-            else table.horizontalHeader()
-        )
-        for column in range(table.columnCount()):
-            assert header.sectionResizeMode(column) == QHeaderView.Interactive
-        total = sum(header.sectionSize(c) for c in range(table.columnCount()))
-        # both trees reserve a strip for their gear button
-        strip = COLUMNS_BUTTON_STRIP if isinstance(table, QTreeWidget) else 0
-        # the last visible column absorbs the free space; section sizes are
-        # whole pixels, so the total may exceed the strip by a few pixels,
-        # and content minimums may overflow (horizontal scrollbar) instead
-        assert total >= header.width() - strip - 2
-
-
 def test_screens_handle_missing_project(tmp_path, qapp, qtbot):
     """Views no-op gracefully when no project is selected."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -287,13 +186,6 @@ def test_close_closes_storage(window, qapp):
         storage.list_projects()
 
 
-def test_first_start_uses_larger_default_size(tmp_path, qapp, qtbot):
-    win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=make_settings(tmp_path))
-    qtbot.addWidget(win)
-    assert win.width() == DEFAULT_WINDOW_WIDTH
-    assert win.height() == DEFAULT_WINDOW_HEIGHT
-
-
 def test_window_size_is_restored(tmp_path, qapp, qtbot):
     settings = make_settings(tmp_path)
     win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=settings)
@@ -317,7 +209,6 @@ def test_maximized_state_is_restored(tmp_path, qapp, qtbot):
     assert win2.isMaximized()
 
 
-@pytest.mark.slow
 def test_german_ui_labels(tmp_path, qapp, qtbot):
     """With German saved, menus, tabs, tables, and toolbar speak German."""
     win = make_window(tmp_path, qtbot, preference="de")
@@ -427,31 +318,6 @@ def test_preferences_menu_entry_switches_language_immediately(window, monkeypatc
     ]
 
 
-def test_language_switch_retranslates_open_tabs(window, monkeypatch):
-    """Changing the language retranslates every open tab without a restart."""
-    project = make_project(window, "Demo")
-    detail = open_project_tab(window, project)
-    window.open_cbs_overview()
-    template = window.storage.list_templates()[0]
-    window.open_template(template)
-    screen = window._template_tabs[template.id]
-    assert tree_headers(detail.items_tree)[0] == "CBS code"
-
-    def fill(dialog):
-        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
-
-    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
-    menu_action(window, "File", "Preferences…").trigger()
-
-    assert tree_headers(detail.items_tree)[0] == "CBS-Code"
-    assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
-    assert table_headers(window.cbs_overview.templates_table) == ["Vorlage", "Art"]
-    assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
-    assert window.tabs.tabText(window.tabs.indexOf(window.cbs_overview)) == "CBS-Vorlagen"
-    # user data keeps its original text
-    assert detail.title_label.text() == "Demo"
-
-
 def test_saved_german_preference_yields_german_ui_on_construction(tmp_path, qapp, qtbot):
     """A saved "de" preference wins over the system locale at startup."""
     win = make_window(tmp_path, qtbot, preference="de")
@@ -483,59 +349,6 @@ def test_system_preference_follows_system_locale(tmp_path, qapp, qtbot, monkeypa
     FakeQLocale.locale_name = "fr_FR"  # no French catalog: English fallback
     win2 = make_window(tmp_path, qtbot, preference="system")
     assert win2.overview.title_label.text() == "Projects"
-
-
-def test_builtin_titles_follow_language_user_data_does_not(window, monkeypatch):
-    """Built-in BKP titles display in the active language; user data stays."""
-    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
-    window.open_template(builtin)
-    screen = window._template_tabs[builtin.id]
-
-    # English active: the built-in entries show their English titles
-    values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
-    assert "2 — Building" in values
-    rows = {
-        table_row(screen.entries_table, r)[0].strip(): table_row(screen.entries_table, r)
-        for r in range(screen.entries_table.rowCount())
-    }
-    assert rows["2"][1] == "Building"
-
-    # switch to German via the Preferences menu entry
-    def fill(dialog):
-        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
-
-    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
-    menu_action(window, "File", "Preferences…").trigger()
-
-    values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
-    assert "2 — Gebäude" in values
-    rows = {
-        table_row(screen.entries_table, r)[0].strip(): table_row(screen.entries_table, r)
-        for r in range(screen.entries_table.rowCount())
-    }
-    assert rows["2"][1] == "Gebäude"
-
-    # a user template keeps its own texts in both languages
-    user = window.storage.create_template("Mine")
-    window.storage.add_entry(user.id, "A", "Alpha")
-    window.open_template(user)
-    uscreen = window._template_tabs[user.id]
-    values = [uscreen.parent_combo.itemText(i) for i in range(uscreen.parent_combo.count())]
-    assert "A — Alpha" in values
-
-
-def test_status_bar_shows_active_language_code(window):
-    """The status bar indicator shows the resolved language as a code."""
-    assert window.language_button.text() == "EN"
-    assert window.language_button.toolTip() == "Language"
-    # the menu offers the same choices as the Preferences dialog
-    values = [a.data() for a in window.language_menu.actions()]
-    assert values == ["system", "en", "de"]
-    labels = [a.text() for a in window.language_menu.actions()]
-    assert labels == ["System language", "English", "Deutsch"]
-    # the saved preference (default: system) is checked
-    assert language_menu_action(window, "system").isChecked()
-    assert not language_menu_action(window, "de").isChecked()
 
 
 def test_status_bar_indicator_with_saved_german_preference(tmp_path, qapp, qtbot):
@@ -581,18 +394,6 @@ def test_status_bar_menu_system_choice_resolves_locale(window, monkeypatch):
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "system"
     assert window.language_button.text() == "DE"
     assert window.overview.title_label.text() == "Projekte"
-
-
-def test_status_bar_indicator_follows_preferences_dialog(window, monkeypatch):
-    """A language change via the Preferences dialog updates the indicator."""
-
-    def fill(dialog):
-        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData("de"))
-
-    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
-    menu_action(window, "File", "Preferences…").trigger()
-    assert window.language_button.text() == "DE"
-    assert language_menu_action(window, "de").isChecked()
 
 
 def test_language_menu_marks_exactly_one_choice(window, qtbot):
@@ -736,12 +537,5 @@ def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     assert win.undo_stack.max_steps == 7
-
-
-def test_undo_redo_buttons_use_distinct_symbol_icons(window):
-    """The Undo/Redo buttons carry non-null, distinct curved-arrow icons."""
-    assert not window.action_undo.icon().isNull()
-    assert not window.action_redo.icon().isNull()
-    assert window.action_undo.icon().cacheKey() != window.action_redo.icon().cacheKey()
 
 

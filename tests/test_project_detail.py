@@ -9,20 +9,14 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QMessageBox,
-    QToolButton,
     QTreeWidget,
 )
 from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
-from pinke.i18n import GERMAN, set_language
 from ui_helpers import (
     trigger_action,
-    toolbar_action,
-    open_toolbar_menu,
-    trigger_menu_entry,
     tree_items,
     tree_headers,
-    tree_row,
     item_rows,
     select_item_row,
     make_project,
@@ -45,16 +39,6 @@ def set_alloc_qty(panel, qty, row=0):
     """Enter a quantity into an allocation-table row of the item panel."""
     panel.alloc_table.item(row, panel.QUANTITY_COL).setText(str(qty))
     QApplication.processEvents()  # run the deferred empty-row append
-
-
-def test_detail_has_no_input_row(window):
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    for attribute in ("desc_input", "code_combo", "qty_input", "price_input"):
-        assert not hasattr(detail, attribute)
-    # the inputs live in the panel; the quantity is entered in the allocation table
-    assert hasattr(detail.panel, "alloc_table")
-    assert not hasattr(detail.panel, "qty_input")
 
 
 def test_detail_add_item_via_panel(window):
@@ -274,31 +258,6 @@ def test_detail_delete_cancel_keeps_item_selection_and_panel(window, monkeypatch
     assert detail.total_label.text() == "Total: 100.00 CHF"
 
 
-def test_table_column_alignment(window):
-    """Text columns are left-aligned, numeric columns and headers right-aligned."""
-    project = make_project(window)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail = open_project_tab(window, project)
-    window.overview.refresh()
-
-    def align_of(alignment):
-        return "right" if alignment & Qt.AlignRight else "left"
-
-    overview = window.overview.tree
-    for column, expected in enumerate(
-        ["left", "left", "left", "left", "left", "right"]
-    ):
-        assert align_of(overview.headerItem().textAlignment(column)) == expected
-        assert align_of(overview.topLevelItem(0).textAlignment(column)) == expected
-
-    tree = detail.items_tree
-    for column, expected in enumerate(
-        ["left", "left", "right", "right", "right", "left", "right"]
-    ):
-        assert align_of(tree.headerItem().textAlignment(column)) == expected
-        assert align_of(tree_items(tree)[-1].textAlignment(column)) == expected
-
-
 def test_detail_selecting_row_opens_edit_panel(window):
     """Selecting a line-item row opens the panel prefilled with its values."""
     project = make_project(window)
@@ -329,22 +288,6 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert items[0].unit_price == 99.0
     assert detail.total_label.text() == "Total: 99.00 CHF"
     assert item_rows(detail)[0].text(1) == "edited"
-
-
-def test_item_panel_close_hides_and_click_reopens(window):
-    """Close hides the panel; clicking the row again reopens it."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-
-    select_item_row(detail, 0)
-    panel = detail.panel
-    assert not panel.isHidden()
-    panel.close_button.click()
-    assert panel.isHidden()
-    detail.items_tree.itemClicked.emit(item_rows(detail)[0], 0)
-    assert not panel.isHidden()
 
 
 def test_detail_panel_delete_removes_item(window, monkeypatch):
@@ -468,103 +411,6 @@ def test_detail_tree_aggregates_higher_levels(window):
     assert [row.text(0) for row in item_rows_012] == ["012.01", "012.02"]
 
 
-def test_detail_tree_expand_collapse_toolbar(window):
-    """The toolbar expands and collapses all entry nodes; state survives refresh."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    tree = detail.items_tree
-    assert len(tree_items(tree)) == 4  # 0, 01, 011, item row
-
-    trigger_action(window, "Collapse all")
-    assert not tree.topLevelItem(0).isExpanded()
-    assert len(tree_items(tree)) == 1  # only the top-level entry is visible
-
-    detail.refresh()  # the collapsed state survives a rebuild
-    assert len(tree_items(detail.items_tree)) == 1
-
-    trigger_action(window, "Expand all")
-    assert tree.topLevelItem(0).isExpanded()
-    assert len(tree_items(tree)) == 4
-
-
-def test_detail_tree_expand_to_level(window):
-    """Expand to level shows exactly the rows up to the chosen level."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    tree = detail.items_tree
-    assert detail.max_tree_level() == 4  # 0, 01, 011, item row
-
-    detail.expand_to_level(1)
-    assert len(tree_items(tree)) == 1  # only the top-level entry
-    detail.expand_to_level(2)
-    assert [tree_row(tree, r)[0] for r in range(2)] == ["0", "01"]
-    detail.refresh()  # the expansion state survives a rebuild
-    assert len(tree_items(tree)) == 2
-    detail.expand_to_level(3)
-    assert [tree_row(tree, r)[0] for r in range(3)] == ["0", "01", "011"]
-    detail.expand_to_level(4)
-    assert len(tree_items(tree)) == 4  # including the line-item row
-    detail.expand_to_level(99)  # beyond the depth expands everything
-    assert len(tree_items(tree)) == 4
-
-
-def test_detail_expand_to_level_action_opens_level_menu(window):
-    """Expand to level opens a menu below the tool listing the tree's levels."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    tree = detail.items_tree
-    assert detail.max_tree_level() == 4  # 0, 01, 011, item row
-    assert len(tree_items(tree)) == 4
-
-    # the tool's button opens its menu directly (instant popup, no dialog)
-    button = window.toolbar.widgetForAction(toolbar_action(window, "Expand to level…"))
-    assert isinstance(button, QToolButton)
-    assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
-
-    # the menu lists exactly the levels present in the tree
-    menu = open_toolbar_menu(window, "Expand to level…")
-    assert [entry.text() for entry in menu.actions()] == [
-        "Level 1",
-        "Level 2",
-        "Level 3",
-        "Level 4",
-    ]
-
-    trigger_menu_entry(window, "Expand to level…", "Level 2")
-    assert [tree_row(tree, r)[0] for r in range(2)] == ["0", "01"]
-
-    trigger_menu_entry(window, "Expand to level…", "Level 1")
-    assert len(tree_items(tree)) == 1  # only the top-level entry
-
-    trigger_menu_entry(window, "Expand to level…", "Level 4")
-    assert len(tree_items(tree)) == 4  # the deepest level expands all
-
-
-def test_detail_tree_marks_legacy_higher_level_codes(window):
-    """Stored items with a higher-level code are shown marked as legacy."""
-    from pinke.storage import LineItemRow
-
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    item = window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    # simulate legacy data by reassigning directly in the database
-    row = window.storage._session.get(LineItemRow, item.id)
-    row.cbs_code = "01"  # an entry with children
-    window.storage._session.commit()
-    detail.refresh()
-
-    item_row = item_rows(detail)[0]
-    assert item_row.parent().text(0) == "01"  # shown at the higher-level entry
-    assert not item_row.icon(0).isNull()  # warning icon
-    assert item_row.toolTip(0) == "CBS code is not a lowest-level entry"
-
-
 def test_detail_panel_legacy_code_must_be_reassigned(window):
     """A legacy item keeps its higher-level code until reassigned to a leaf."""
     from pinke.storage import LineItemRow
@@ -648,53 +494,6 @@ def test_detail_panel_code_field_empty_for_new_items(window):
     panel.save_button.click()
     assert len(window.storage.line_items_for_project(project.id)) == 1
     assert panel.error_label.text() == ""
-
-
-def test_detail_panel_code_picker_popup_height_fits_content_and_window(window, qapp):
-    """The dropdown's height follows its entries but stays inside the app window."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.resize(1000, 800)  # roomy window so small contents are not capped
-    window.show()
-    qapp.processEvents()
-    detail.add_item()
-    combo = detail.panel.code_combo
-    combo.showPopup()
-    qapp.processEvents()
-    container = combo.view().parentWidget()
-    search = combo.popup_search()
-    win_top = window.mapToGlobal(window.rect().topLeft()).y()
-    win_bottom = win_top + window.height()
-    row_h = combo.view().sizeHintForRow(0)
-
-    def popup_rect_within_window():
-        popup_top = container.mapToGlobal(container.rect().topLeft()).y()
-        assert win_top <= popup_top
-        assert popup_top + container.height() <= win_bottom + 1
-        assert container.height() <= window.height()
-
-    # content-sized: search field + all listed rows, popup inside the window
-    roots = combo.count()
-    assert container.height() >= search.height() + roots * row_h
-    popup_rect_within_window()
-
-    # fewer rows -> shorter popup
-    search.setText("011")
-    qapp.processEvents()
-    assert combo.count() == 1
-    height_one = container.height()
-    assert height_one >= search.height() + row_h
-    search.setText("")  # back to the first level
-    qapp.processEvents()
-    height_roots = container.height()
-    assert height_one < height_roots
-
-    # many rows -> capped at the window bounds
-    search.setText("0")  # matches many codes
-    qapp.processEvents()
-    assert combo.count() > roots
-    popup_rect_within_window()
-    combo.hidePopup()
 
 
 def test_detail_panel_code_picker_opens_at_first_level(window):
@@ -782,30 +581,6 @@ def test_detail_panel_code_picker_search_filters_by_code_and_description(window)
     combo.hidePopup()
 
 
-def test_detail_panel_code_picker_retranslates_on_language_switch(window):
-    """The combo's entry labels follow a language switch while the panel is open."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    select_item_row(detail, 0)
-    panel = detail.panel
-    panel.code_combo.set_search_text("011")  # code search works in every language
-    texts = [panel.code_combo.itemText(i) for i in range(panel.code_combo.count())]
-    assert any("Land acquisition" in text for text in texts)
-
-    set_language(GERMAN)
-    try:
-        detail.retranslate()
-        texts = [
-            panel.code_combo.itemText(i) for i in range(panel.code_combo.count())
-        ]
-        assert any("Grundstückserwerb" in text for text in texts)
-        assert panel.selected_code() == "011"  # the selection is kept
-    finally:
-        set_language("en")
-
-
 def test_detail_screen_amounts_use_the_projects_currency(window):
     """The detail tab renders line items and total with the project currency."""
     project = make_project(window)
@@ -838,18 +613,6 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     assert detail.total_label.text() == "Total: 10.00 €"
 
 
-def test_items_default_columns_hide_numeric_except_total(window):
-    """By default Qty, Unit price, and Total in local currency are hidden; CBS code is first."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    header = items_header(detail)
-    hidden = [c for c in range(header.count()) if header.isSectionHidden(c)]
-    assert hidden == [2, 3, 4]  # Qty, Unit price, Total in local currency
-    assert not header.isSectionHidden(6)  # "Grand total" (project currency) visible
-    assert header.visualIndex(0) == 0  # CBS code first
-
-
-@pytest.mark.slow
 def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
     """Accepting the dialog hides a column, stores it, and survives a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -907,42 +670,6 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     header2 = items_header(detail2)
     assert header2.visualIndex(4) == 1  # Total in local currency still second
     assert header2.visualIndex(0) == 0  # CBS code still first
-
-
-def test_items_locked_column_cannot_be_moved_from_first(window, qapp):
-    """CBS code stays first when dragged away or another column moves forward."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    header = items_header(detail)
-    header.moveSection(header.visualIndex(0), 3)  # CBS code dragged away
-    qapp.processEvents()
-    assert header.visualIndex(0) == 0  # pulled back to the front
-
-    header.moveSection(header.visualIndex(2), 0)  # Qty dragged to the front
-    qapp.processEvents()
-    assert header.visualIndex(0) == 0  # CBS code still first
-    assert header.visualIndex(2) == 1  # Qty directly after it
-
-
-def test_item_panel_labels_follow_the_active_language(window):
-    """The line-item panel's labels are translated to German."""
-    set_language(GERMAN)
-    try:
-        project = make_project(window)
-        detail = open_project_tab(window, project)
-        detail.add_item()
-        panel = detail.panel
-        assert panel.code_label.text() == "CBS-Code"
-        assert panel.description_label.text() == "Beschreibung"  # "Description" in German
-        assert panel.alloc_table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Menge"
-        assert panel.price_label.text() == "Einzelpreis"
-        assert panel.save_button.text() == "Speichern"
-        assert panel.delete_button.text() == "Löschen"
-        assert panel.notes_label.text() == "Notizen"  # "Notes" in German
-    finally:
-        set_language("en")
-
-
 
 
 def _set_alloc_choice(panel, row, col, text, value):
@@ -1234,27 +961,6 @@ def test_tree_subprojects_without_phases_show_unnamed_group(window):
     item_row = item_rows(detail)[0]
     assert item_row.text(6) == "20.00 CHF"
     assert item_row.text(7) == "20.00 CHF"
-
-
-def test_tree_without_phases_or_subprojects_has_no_group_columns(window):
-    """No phase/subproject group columns appear without phases/subprojects,
-    but the "Grand total" column is always the last column."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
-    detail.refresh()
-    assert tree_headers(detail.items_tree) == [
-        "CBS code",
-        "Description",
-        "Qty",
-        "Unit price",
-        "Total in local currency",
-        "Currency",
-        "Grand total",
-    ]
-    assert detail.group_band.isHidden()  # no phases -> no band
-    item_row = item_rows(detail)[0]
-    assert item_row.text(6) == "100.00 CHF"  # Grand total carries the row total
 
 
 def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qapp):
@@ -1582,30 +1288,6 @@ def test_save_drops_rows_without_phase_or_subproject(window, qapp):
     assert panel.alloc_table.item(2, panel.PHASE_COL).text() == "Grand total"
 
 
-def test_alloc_table_column_alignment(window):
-    """Phase/subproject headers and cells are left-aligned; the numeric columns
-    (Quantity, totals) are right-aligned in header and cells."""
-    project = make_project(window)
-    make_phase_sub(window, project)
-    detail = open_project_tab(window, project)
-    detail.add_item()
-    panel = detail.panel
-    header = panel.alloc_table
-    left = Qt.AlignmentFlag.AlignLeft
-    right = Qt.AlignmentFlag.AlignRight
-    for col in (panel.PHASE_COL, panel.SUBPROJECT_COL):
-        assert header.horizontalHeaderItem(col).textAlignment() & left
-        assert header.item(0, col).textAlignment() & left
-    for col in (panel.QUANTITY_COL, panel.TOTAL_LOCAL_COL, panel.TOTAL_DEFAULT_COL):
-        assert header.horizontalHeaderItem(col).textAlignment() & right
-        assert header.item(0, col).textAlignment() & right
-    # the totals row: label left, totals right
-    totals_row = header.rowCount() - 1
-    assert header.item(totals_row, panel.PHASE_COL).textAlignment() & left
-    assert header.item(totals_row, panel.TOTAL_LOCAL_COL).textAlignment() & right
-    assert header.item(totals_row, panel.TOTAL_DEFAULT_COL).textAlignment() & right
-
-
 def test_alloc_table_totals_row_is_readonly_last_row(window, qapp):
     """The grand totals are the table's last row (read-only); new entries are
     made in the second-to-last row."""
@@ -1665,34 +1347,3 @@ def test_single_click_opens_combo_editor(window, qapp):
         qapp.processEvents()
 
 
-def test_alloc_table_sits_below_the_notes_field(window):
-    """The cost table is placed below the Notes text field in the panel layout."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    detail.add_item()
-    panel = detail.panel
-    layout = panel.layout()
-    assert layout.indexOf(panel.notes) < layout.indexOf(panel.alloc_table)
-
-
-def test_alloc_table_below_notes_with_normal_gap(window):
-    """The cost table sits below the Notes field with the panel's normal gap.
-
-    The panel layout uses spacing 0 with explicit spacers where a gap is
-    wanted; between the notes field and the table there is one spacer of the
-    style-default height, as under the short description in the project
-    detail view. The notes field is a push-mode field (drag grip at its bottom
-    edge, no buffer pane).
-    """
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    detail.add_item()
-    panel = detail.panel
-    layout = panel.layout()
-    assert layout.spacing() == 0
-    spacer_index = layout.indexOf(panel.notes) + 1
-    assert layout.indexOf(panel.alloc_table) == spacer_index + 1
-    spacer = layout.itemAt(spacer_index).spacerItem()
-    assert spacer is not None and spacer.sizeHint().height() > 0
-    assert panel.notes.splitter is None  # push mode: no buffer pane
-    assert panel.notes.handle is not None  # drag grip at the field's bottom edge

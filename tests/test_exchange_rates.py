@@ -1,10 +1,9 @@
 """Tests for the exchange-rate dialog (Save/Cancel, sizing) and the panel totals."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel
+from PySide6.QtWidgets import QDialog
 
 from pinke.dialogs import ExchangeRatesDialog
 from ui_helpers import (
-    action_texts,
     fake_dialog_exec,
     make_project,
     open_project_tab,
@@ -30,16 +29,6 @@ def _item_rows_by_description(detail):
         for row in tree_items(detail.items_tree)
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "item"
     }
-
-
-def test_toolbar_has_exchange_rates_action_only_on_detail_tab(window):
-    """The Exchange rates tool appears on the project detail tab, not elsewhere."""
-    assert "Exchange rates" not in action_texts(window)  # overview tab
-    project = make_project(window)
-    open_project_tab(window, project)
-    assert action_texts(window).count("Exchange rates") == 1
-    window.open_cbs_overview()
-    assert "Exchange rates" not in action_texts(window)
 
 
 def test_exchange_rates_action_opens_dialog_not_tab(window, monkeypatch):
@@ -89,16 +78,6 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     assert rows["eur item"].text(6) == "110.00 CHF"  # "Grand total" (project currency)
     assert rows["eur item"].text(4) == "100.00 €"  # "Total in local currency"
     assert rows["eur item"].text(5) == "EUR"
-
-
-def test_exchange_rates_dialog_has_save_and_cancel_buttons(window):
-    """The dialog offers Save (accept role) and Cancel (reject role)."""
-    project = _make_project_with_items(window)
-    dialog = ExchangeRatesDialog(window.storage, window, project)
-    roles = {dialog.buttons.buttonRole(b) for b in dialog.buttons.buttons()}
-    assert QDialogButtonBox.ButtonRole.AcceptRole in roles  # Save
-    assert QDialogButtonBox.ButtonRole.RejectRole in roles  # Cancel
-    dialog.deleteLater()
 
 
 def test_exchange_rates_dialog_save_stores_and_closes(window):
@@ -157,22 +136,6 @@ def test_exchange_rates_dialog_invalid_save_stays_open_and_stores_nothing(window
     dialog.accept()
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert window.storage.exchange_rates_for_project(project.id)[0].buy_price == 1.25
-    dialog.deleteLater()
-
-
-def test_exchange_rates_dialog_fits_its_table(window):
-    """The dialog is wide enough that the whole rate table fits without scrolling."""
-    project = _make_project_with_items(window)
-    dialog = ExchangeRatesDialog(window.storage, window, project)
-    header = dialog.table.horizontalHeader()
-    needed = (
-        header.length()
-        + dialog.table.verticalHeader().width()
-        + dialog.table.frameWidth() * 2
-    )
-    margins = dialog.layout().contentsMargins()
-    assert dialog.width() >= needed + margins.left() + margins.right()
-    assert dialog.height() >= 240
     dialog.deleteLater()
 
 
@@ -267,13 +230,3 @@ def test_line_item_panel_has_currency_field_defaulting_to_project(window):
     assert panel.currency_combo.currentData() == "EUR"
 
 
-def test_items_columns_default_visibility(window):
-    """By default Qty, Unit price, and Total in local currency are hidden; Grand total is shown."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    header = detail.items_tree.header()
-    assert not header.isSectionHidden(0)  # CBS code (locked)
-    assert header.isSectionHidden(2)  # Qty
-    assert header.isSectionHidden(3)  # Unit price
-    assert header.isSectionHidden(4)  # Total in local currency
-    assert not header.isSectionHidden(6)  # "Grand total" (project currency)

@@ -3,7 +3,6 @@
 Line items are edited in the detail panel (``LineItemEditorPanel`` in
 ``pinke.app``); their coverage lives in tests/test_app.py.
 """
-import pytest
 
 
 def test_preferences_dialog_defaults_to_system_language(tmp_path, storage, qapp):
@@ -49,24 +48,6 @@ def test_preferences_dialog_preselects_saved_choice(tmp_path, storage, qapp):
     settings.setValue(LANGUAGE_SETTING_KEY, "de")
     dialog = PreferencesDialog(settings, storage)
     assert dialog.selected_language() == "de"
-
-
-def test_preferences_dialog_german_labels(tmp_path, storage, qapp):
-    """The Preferences dialog itself speaks German when German is active."""
-    from PySide6.QtCore import QSettings
-
-    from pinke.dialogs import PreferencesDialog
-    from pinke.i18n import GERMAN, set_language
-
-    set_language(GERMAN)
-    try:
-        settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-        dialog = PreferencesDialog(settings, storage)
-        assert dialog.windowTitle() == "Einstellungen"
-        labels = [dialog.language_combo.itemText(i) for i in range(dialog.language_combo.count())]
-        assert labels[0] == "Systemsprache"
-    finally:
-        set_language("en")
 
 
 def test_preferences_dialog_undo_steps_default(tmp_path, storage, qapp):

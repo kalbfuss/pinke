@@ -79,23 +79,6 @@ def trigger_action(win, label):
     toolbar_action(win, label).trigger()
 
 
-def open_toolbar_menu(win, label):
-    """The toolbar action's menu, populated as when it opens below the button."""
-    menu = toolbar_action(win, label).menu()
-    assert menu is not None, f"toolbar action {label!r} has no menu"
-    menu.aboutToShow.emit()  # populate like a real open below the button
-    return menu
-
-
-def trigger_menu_entry(win, label, entry_text):
-    """Open the toolbar action's menu and trigger the entry with the given text."""
-    for entry in open_toolbar_menu(win, label).actions():
-        if entry.text() == entry_text:
-            entry.trigger()
-            return
-    raise AssertionError(f"no menu entry {entry_text!r} in toolbar menu {label!r}")
-
-
 def table_headers(table):
     """Header labels of a QTableWidget, in column order."""
     return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
@@ -262,11 +245,6 @@ def visible_names(window):
     """The names of the visible overview rows in display order."""
     overview = window.overview
     return [overview._items[key].text(0) for key in overview._rows]
-
-
-def icon_image(icon, size=16):
-    """The rendered image of an icon at a fixed size, for content comparison."""
-    return icon.pixmap(size, size).toImage()
 
 
 def pick_folder(panel, folder_id):
