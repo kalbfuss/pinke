@@ -29,6 +29,7 @@ from ui_helpers import (
     tree_headers,
     select_tree_row,
     make_project,
+    drag_handle,
     open_project_tab,
     fake_dialog_exec,
     make_folder,
@@ -280,7 +281,7 @@ def test_detail_panel_sits_right_of_the_tree(window, qapp):
     for _ in range(3):
         qapp.processEvents()
     tree = window.overview.tree
-    container = window.overview.panel_scroll  # the splitter's panel-side child
+    container = window.overview.panel_container
     assert not container.isHidden()
     assert container.geometry().left() >= tree.geometry().right() - 2
     assert container.geometry().top() < tree.geometry().bottom()
@@ -288,16 +289,9 @@ def test_detail_panel_sits_right_of_the_tree(window, qapp):
 
 
 @pytest.mark.slow
-def test_description_height_applied_from_settings(tmp_path, qtbot, qapp):
-    """The description field has no buffer pane; its edit height is the saved one.
-
-    Without a saved value the default height is used. The height survives a
-    restart because it is read from the settings when the panel is built.
-    """
-    from pinke.ui_helpers import DEFAULT_DESCRIPTION_HEIGHT
-
+def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted description height is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    settings.setValue("projectPanel/descriptionHeight", 260)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     make_project(win)
@@ -306,55 +300,55 @@ def test_description_height_applied_from_settings(tmp_path, qtbot, qapp):
     for _ in range(3):
         qapp.processEvents()
     panel = win.overview.panel
-    assert panel.description.splitter is None  # buffer pane removed
-    assert panel.description_edit.height() == 260
+    total = panel.splitter.height() - panel.splitter.handleWidth()
+    panel.splitter.setSizes([260, total - 260])  # same effect as a user drag
+    panel.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("projectPanel/descriptionHeight")))
+    assert abs(saved - panel.splitter.widget(0).height()) <= 2
     win2 = restart_window(win, qtbot)
-    select_tree_row(win2.overview.tree, 0)
+    select_tree_row(win2.overview.tree, 0)  # opening the panel triggers the restore
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    assert win2.overview.panel.description_edit.height() == 260  # restored
-
-    # no saved value -> default height
-    settings2 = QSettings(str(tmp_path / "settings2.ini"), QSettings.IniFormat)
-    win3 = MainWindow(str(seeded_db_copy(tmp_path, "app2.db")), settings=settings2)
-    qtbot.addWidget(win3)
-    make_project(win3)
-    select_tree_row(win3.overview.tree, 0)
-    win3.show()
-    for _ in range(3):
-        qapp.processEvents()
-    assert win3.overview.panel.description_edit.height() == DEFAULT_DESCRIPTION_HEIGHT
+    pane = win2.overview.panel.splitter.widget(0)
+    assert abs(pane.height() - saved) <= 4
 
 
-def test_overview_panel_vertical_scrollbar_only_when_window_too_short(window, qapp):
-    """The detail panel scrolls vertically when the window height is insufficient.
+def test_description_height_draggable_with_mouse(window, qapp):
+    """Dragging the handle at the field's bottom edge resizes it both ways.
 
-    The description field no longer has a buffer pane that shrinks; instead
-    the panel container gets a vertical scrollbar as needed.
+    Regression test: previously the form pane sat inside the splitter at its
+    minimum height, so the handle could not move gradually and dragging past
+    the minimum collapsed the whole form. Now the form is fixed above the
+    splitter and an empty buffer pane sits below the field.
     """
-    project = make_project(window)
-    window.storage.create_subproject(project.id, "Part A")
-    window.storage.create_phase(project.id, "Phase A")
+    make_project(window)
     select_tree_row(window.overview.tree, 0)
+    window.resize(1400, 1400)  # room for the buffer pane in both directions (phases section above)
     window.show()
-    scroll = window.overview.panel_scroll
-    bar = scroll.verticalScrollBar()
-    # tall window: everything fits, no scrollbar
-    window.resize(1400, 1400)
     for _ in range(3):
         qapp.processEvents()
-    assert bar.maximum() == 0
-    # short window: content taller than the viewport -> vertical scrollbar
-    window.resize(1400, 400)
-    for _ in range(3):
-        qapp.processEvents()
-    assert bar.maximum() > 0
-    assert bar.isVisible()
-    # the description field keeps its fixed height instead of collapsing
-    assert window.overview.panel.description_edit.height() > 0
-    # horizontal scrollbar stays off
-    assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    panel = window.overview.panel
+    splitter = panel.splitter
+    field = splitter.widget(0)
+    handle = splitter.handle(1)
+
+    before = field.height()
+    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
+    grown = field.height()
+    assert grown > before + 30
+    assert panel.name_input.isVisible()  # the form is untouched by the drag
+
+    drag_handle(qapp, handle, -60)  # up: the field shrinks again
+    assert abs(field.height() - before) <= 20
+
+    drag_handle(qapp, handle, -2000)  # extreme up: stop at the minimum
+    assert 0 < field.height() < before
+    assert panel.name_input.isVisible()  # nothing collapses to 0
+
+    drag_handle(qapp, handle, 2000)  # extreme down: the buffer gives way
+    assert field.height() > before
+    assert panel.name_input.isVisible()
 
 
 def test_close_symbol_sits_in_the_top_right_corner(window, qapp):
@@ -380,7 +374,7 @@ def test_panel_opens_at_default_width(window, qapp):
     window.show()
     for _ in range(3):
         qapp.processEvents()
-    assert abs(window.overview.panel_scroll.width() - 320) <= 8
+    assert abs(window.overview.panel.width() - 320) <= 8
 
 
 def test_panel_width_minimum_is_kept(window, qapp):
@@ -395,7 +389,7 @@ def test_panel_width_minimum_is_kept(window, qapp):
     screen.splitter.setSizes([total - 100, 100])
     for _ in range(2):
         qapp.processEvents()
-    assert screen.panel_scroll.width() >= 240
+    assert screen.panel.width() >= 240
 
 
 @pytest.mark.slow
@@ -414,13 +408,13 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     screen.splitter.setSizes([total - 420, 420])  # same effect as a user drag
     screen.splitter.splitterMoved.emit(0, 1)
     saved = int(str(settings.value("projectPanel/width")))
-    assert abs(saved - screen.panel_scroll.width()) <= 2
+    assert abs(saved - screen.panel.width()) <= 2
     win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)
     win2.show()
     for _ in range(3):
         qapp.processEvents()
-    assert abs(win2.overview.panel_scroll.width() - saved) <= 8
+    assert abs(win2.overview.panel.width() - saved) <= 8
 
 
 def test_overview_sort_by_header_click(window):
@@ -985,10 +979,9 @@ def test_folder_panel_texts_follow_the_active_language(window):
 
 
 @pytest.mark.slow
-def test_folder_description_height_applied_from_settings(tmp_path, qtbot, qapp):
-    """The folder panel's description field has no buffer; saved height is applied."""
+def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
+    """A user-adjusted folder description height is saved and restored."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    settings.setValue("folderPanel/descriptionHeight", 200)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     folder = make_folder(win, "Folder")
@@ -997,9 +990,40 @@ def test_folder_description_height_applied_from_settings(tmp_path, qtbot, qapp):
     for _ in range(3):
         qapp.processEvents()
     panel = win.overview.folder_panel
-    assert panel.description.splitter is None  # buffer pane removed
-    assert panel.description_edit.height() == 200
+    total = panel.splitter.height() - panel.splitter.handleWidth()
+    panel.splitter.setSizes([200, total - 200])  # same effect as a user drag
+    panel.splitter.splitterMoved.emit(0, 1)
+    saved = int(str(settings.value("folderPanel/descriptionHeight")))
+    assert abs(saved - panel.splitter.widget(0).height()) <= 2
+    win2 = restart_window(win, qtbot)
+    select_entry(win2, "folder", folder.id)  # opening the panel triggers the restore
+    win2.show()
+    for _ in range(3):
+        qapp.processEvents()
+    pane = win2.overview.folder_panel.splitter.widget(0)
+    assert abs(pane.height() - saved) <= 4
 
+
+def test_folder_description_height_draggable_with_mouse(window, qapp):
+    """Dragging the folder panel's splitter handle resizes the field both ways."""
+    folder = make_folder(window, "Folder")
+    select_entry(window, "folder", folder.id)
+    window.resize(1400, 1000)  # room for the buffer pane in both directions
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    panel = window.overview.folder_panel
+    splitter = panel.splitter
+    field = splitter.widget(0)
+    handle = splitter.handle(1)
+
+    before = field.height()
+    drag_handle(qapp, handle, 60)  # down: the field grows into the buffer
+    assert field.height() > before + 30
+    assert panel.name_input.isVisible()  # the form is untouched by the drag
+
+    drag_handle(qapp, handle, -60)  # up: the field shrinks again
+    assert abs(field.height() - before) <= 20
 
 def test_drop_reorders_folders_within_group(window):
     """Dropping a folder above a sibling reorders the group."""

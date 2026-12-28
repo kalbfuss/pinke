@@ -197,15 +197,12 @@ class ProjectEditorPanel(EditorPanelBase):
         form.addRow(self.location_label, self.location_input)
 
         self.description = DescriptionField(
-            settings,
-            DESCRIPTION_HEIGHT_SETTING_KEY,
-            DEFAULT_DESCRIPTION_HEIGHT,
-            self,
-            with_buffer=False,  # no buffer pane; the panel scrolls instead
+            settings, DESCRIPTION_HEIGHT_SETTING_KEY, DEFAULT_DESCRIPTION_HEIGHT, self
         )
         # aliases kept for call sites and tests
         self.description_label = self.description.label
         self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
 
         self.subprojects_label = QLabel()
         self.subprojects_label.setWordWrap(True)
@@ -572,11 +569,11 @@ class FolderEditorPanel(EditorPanelBase):
             FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
             DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
             self,
-            with_buffer=False,  # no buffer pane; the panel scrolls instead
         )
         # aliases kept for call sites and tests
         self.description_label = self.description.label
         self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)

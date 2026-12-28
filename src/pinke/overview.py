@@ -5,7 +5,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
-    QScrollArea,
     QSplitter,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -114,20 +113,8 @@ class ProjectListScreen(QWidget):
         container_layout.addWidget(self.folder_panel)
         self.panel.hide()
         self.folder_panel.hide()
-        # vertical scrollbar when the window is too short for the panel
-        self.panel_scroll = QScrollArea()
-        self.panel_scroll.setWidgetResizable(True)
-        self.panel_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.panel_scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
-        self.panel_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.panel_scroll.setMinimumWidth(PANEL_MINIMUM_WIDTH)
-        self.panel_scroll.setWidget(self.panel_container)
         self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
-        self.panel_scroll.hide()
+        self.panel_container.hide()
         self.panel.save_button.clicked.connect(self._save_panel)
         self.panel.delete_button.clicked.connect(self._delete_panel_project)
         self.panel.close_button.clicked.connect(self._close_panels)
@@ -151,14 +138,14 @@ class ProjectListScreen(QWidget):
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.addWidget(self.tree)
-        self.splitter.addWidget(self.panel_scroll)
+        self.splitter.addWidget(self.panel_container)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
         self.panel_width = PanelWidthController(
             self.splitter,
-            self.panel_scroll,
+            self.panel_container,
             window.settings,
             PANEL_WIDTH_SETTING_KEY,
             DEFAULT_PANEL_WIDTH,
@@ -364,20 +351,20 @@ class ProjectListScreen(QWidget):
                 self.panel.hide()
                 self.folder_panel.show_folder(folder)
                 self.folder_panel.show()
-                self.panel_scroll.show()
+                self.panel_container.show()
         else:
             project = self.storage.get_project(row_id)
             if project is not None:
                 self.folder_panel.hide()
                 self.panel.show_project(project)
                 self.panel.show()
-                self.panel_scroll.show()
+                self.panel_container.show()
 
     def _close_panels(self) -> None:
         """Hide both detail panels and their container."""
         self.panel.hide()
         self.folder_panel.hide()
-        self.panel_scroll.hide()
+        self.panel_container.hide()
 
     def _select_entry(self, kind: str, row_id: int) -> None:
         """Select the entry's row (expanding its ancestors) and show its panel."""
@@ -433,7 +420,7 @@ class ProjectListScreen(QWidget):
         self.folder_panel.hide()
         self.panel.show_new(target)
         self.panel.show()
-        self.panel_scroll.show()
+        self.panel_container.show()
         self.panel.name_input.setFocus()
 
     def add_folder(self) -> None:
@@ -445,7 +432,7 @@ class ProjectListScreen(QWidget):
         self.panel.hide()
         self.folder_panel.show_new(target)
         self.folder_panel.show()
-        self.panel_scroll.show()
+        self.panel_container.show()
         self.folder_panel.name_input.setFocus()
 
     def _add_subproject(self) -> None:
