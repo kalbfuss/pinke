@@ -1,7 +1,6 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
 from PySide6.QtCore import QLocale, QSettings, Qt
-from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -650,146 +649,59 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     assert project_total_text(detail) == "10 €"
 
 
-def test_items_columns_menu_applies_and_persists(tmp_path, qtbot, qapp):
-    """The gear button opens a popup menu under the icon: unchecking a column
-    hides it and stores the configuration (surviving a restart); the CBS code
-    entry stays checked; the "Local total" and the group columns are not listed
-    in the menu, and the stored order still contains every column key."""
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
-    qtbot.addWidget(win)
-    project = make_project(win)
-    detail = open_project_tab(win, project)
-
-    detail.column_config.button.click()
+def test_items_tree_has_fixed_columns_and_no_config_button(window, qapp):
+    """The items tree has no gear button and no columns configuration: the
+    header sections are not movable, and of the static columns only the CBS code
+    and the Description are visible next to the dynamic group columns."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
     qapp.processEvents()
-    menu = detail.column_config._columns_menu
-    assert menu is not None and menu.isVisible()
-    labels = [menu.list.item(row).text() for row in range(menu.list.count())]
-    assert labels == [
-        "CBS code",
-        "Description",
-        "Qty",
-        "Unit price",
-        "Currency",
-    ]
-    assert "Local total" not in labels  # filtered out of the possible columns
-    assert "Grand total" not in labels  # group columns not configurable here
     header = items_header(detail)
-    assert header.isSectionHidden(4)  # the "Local total" column stays hidden
-
-    items = {
-        menu.list.item(row).text(): menu.list.item(row)
-        for row in range(menu.list.count())
-    }
-    code_item = items["CBS code"]
-    assert code_item.checkState() == Qt.Checked
-    code_item.setCheckState(Qt.Unchecked)
-    assert code_item.checkState() == Qt.Checked  # the locked column stays checked
-    items["Currency"].setCheckState(Qt.Unchecked)
-    qapp.processEvents()
-
-    assert header.isSectionHidden(5)  # Currency hidden
-    assert not header.isSectionHidden(1)  # Description shown
-    assert settings.value("columns/project-itemsVisible") == (
-        "code,description"
-    )
-    # the order is stored too, and the filtered "Local total" keeps its place
-    assert settings.value("columns/project-itemsOrder") == (
-        "code,description,qty,price,total,currency"
-    )
-    win2 = restart_window(win, qtbot)
-    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
-    header2 = items_header(detail2)
-    assert header2.isSectionHidden(5)
-    assert not header2.isSectionHidden(1)
-    assert header2.isSectionHidden(4)  # "Local total" still hidden after restart
+    assert detail.column_config._configurable is False
+    assert not hasattr(detail.column_config, "button")  # no gear symbol
+    assert not header.sectionsMovable()
+    assert detail.column_config.visible_keys() == ["code", "description"]
+    assert not header.isSectionHidden(0)  # CBS code
+    assert not header.isSectionHidden(1)  # Description
+    for column in (2, 3, 4, 5):  # Qty, Unit price, Local total, Currency
+        assert header.isSectionHidden(column)
+    assert tree_headers(detail.items_tree)[-1] == "Grand total"  # groups unchanged
+    # no visibility/order configuration is written for the items tree
+    assert window.settings.value("columns/project-itemsVisible") is None
+    assert window.settings.value("columns/project-itemsOrder") is None
 
 
-def test_items_columns_menu_has_no_drag_reorder(window, qapp):
-    """The columns menu offers no drag'n'drop reordering: the list is not in
-    a drag mode and no entry is draggable, so the entries keep their order;
-    the column order changes only via the header sections (covered by the
-    order-persistence test) and is stored with all column keys."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    detail.column_config.button.click()
-    qapp.processEvents()
-    menu = detail.column_config._columns_menu
-    assert menu.list.dragDropMode() == QAbstractItemView.DragDropMode.NoDragDrop
-    for row in range(menu.list.count()):
-        assert not menu.list.item(row).flags() & Qt.ItemFlag.ItemIsDragEnabled
-    # the menu reports the full persisted order, including the filtered key
-    assert menu.ordered_keys() == [
-        "code",
-        "description",
-        "qty",
-        "price",
-        "total",
-        "currency",
-    ]
-    # a check toggle stores visibility and order together
-    menu.list.item(0).setCheckState(Qt.Checked)  # locked: no change, no apply
-    item = next(
-        menu.list.item(row)
-        for row in range(menu.list.count())
-        if menu.list.item(row).text() == "Qty"
-    )
-    item.setCheckState(Qt.CheckState.Checked)
-    qapp.processEvents()
-    assert window.settings.value("columns/project-itemsVisible") == (
-        "code,description,qty,currency"
-    )
-    assert window.settings.value("columns/project-itemsOrder") == (
-        "code,description,qty,price,total,currency"
-    )
-
-
-def test_items_columns_menu_fits_content_with_margin_and_dialog_gray(window, qapp):
-    """The columns menu sizes itself automatically to its content (no fixed
-    220 px minimum, all rows fit without a scrollbar) with a sufficient
-    margin around the list, and its background is the same gray as the other
-    dialogs (the application palette's Window color)."""
-    project = make_project(window)
-    detail = open_project_tab(window, project)
-    detail.column_config.button.click()
-    qapp.processEvents()
-    menu = detail.column_config._columns_menu
-    assert menu.isVisible()
-    gray = QApplication.palette().color(QPalette.ColorRole.Window).name()
-    assert f"QMenu {{ background-color: {gray}; }}" in menu.styleSheet()
-    assert f"QListWidget {{ background-color: {gray}; }}" in menu.styleSheet()
-    # content-fitted: the list is as wide as the widest entry, not 220 px
-    assert menu.list.width() < 220
-    assert menu.list.verticalScrollBar().maximum() == 0  # all rows fit
-    # sufficient margin: the menu wraps the list with the menu margin, no more
-    margin = 2 * menu.MENU_MARGIN
-    assert 0 < menu.width() - menu.list.width() <= margin + 4
-    assert 0 < menu.height() - menu.list.height() <= margin + 4
-
-
-@pytest.mark.slow
-def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
-    """A dragged items-column order is restored; CBS code stays first."""
+def test_items_tree_ignores_stored_column_configuration(tmp_path, qtbot, qapp):
+    """A persisted column configuration for the items table (including removed
+    keys like `details`/`total_default`) is ignored without error: the fixed
+    columns are shown and the stored settings are not rewritten."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(
+        "columns/project-itemsVisible", "code,qty,currency,details,total_default"
+    )
+    settings.setValue(
+        "columns/project-itemsOrder",
+        "code,total,description,qty,price,currency,total_default",
+    )
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     project = make_project(win)
     detail = open_project_tab(win, project)
     win.show()
     qapp.processEvents()
+    assert detail.column_config.visible_keys() == ["code", "description"]
     header = items_header(detail)
-    header.moveSection(header.visualIndex(4), 1)  # "Local total" column to visual position 1
-    qapp.processEvents()
-    assert header.visualIndex(0) == 0  # CBS code still first
-    assert win.settings.value("columns/project-itemsOrder") == (
-        "code,total,description,qty,price,currency"
+    assert not header.isSectionHidden(0) and not header.isSectionHidden(1)
+    assert header.isSectionHidden(2)  # Qty stays hidden despite stored config
+    assert header.isSectionHidden(4)  # "Local total" hidden
+    assert header.isSectionHidden(5)  # Currency hidden
+    assert not header.sectionsMovable()
+    assert settings.value("columns/project-itemsVisible") == (
+        "code,qty,currency,details,total_default"
     )
-    win2 = restart_window(win, qtbot)
-    detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
-    header2 = items_header(detail2)
-    assert header2.visualIndex(4) == 1  # "Local total" still second
-    assert header2.visualIndex(0) == 0  # CBS code still first
+    headers = tree_headers(detail.items_tree)
+    assert "Total" not in headers[:6]  # no static "Total" column
+    assert headers[-1] == "Grand total"
 
 
 def _visible_columns(header):
@@ -1322,33 +1234,6 @@ def test_tree_subprojects_without_phases_show_unnamed_group(window):
     assert item_row.text(7) == "20 CHF"
 
 
-def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qapp):
-    """A persisted column config naming the removed static "Total" column
-    (total_default) is tolerated: the key is dropped, no error, the
-    project-currency total shows in the "Grand total" column."""
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    settings.setValue(
-        "columns/project-itemsVisible", "code,description,details,total_default"
-    )
-    settings.setValue(
-        "columns/project-itemsOrder",
-        "code,description,details,qty,price,total,currency,total_default",
-    )
-    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
-    qtbot.addWidget(win)
-    project = make_project(win)
-    detail = open_project_tab(win, project)
-    win.show()
-    qapp.processEvents()
-    assert detail.column_config.visible_keys() == ["code", "description"]
-    headers = tree_headers(detail.items_tree)
-    assert "Total" not in headers[:6]  # no static "Total" column
-    assert headers[-1] == "Grand total"
-    header = items_header(detail)
-    assert not header.isSectionHidden(0) and not header.isSectionHidden(1)
-    assert header.isSectionHidden(2)  # Qty not in the stored visible set
-
-
 def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     """Regression: with persisted column widths (interactive header mode), the
     dynamic group columns beyond the column registry must not crash the width
@@ -1378,18 +1263,16 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
         "011",
         "011.01",
     ]
-    # a column drag persists only the registry columns (no IndexError)
+    # a width drag persists only the registry columns (no IndexError, and no
+    # order setting: the items tree's columns are fixed, not movable)
     header = items_header(detail)
-    header.moveSection(header.visualIndex(1), 2)
+    assert not header.sectionsMovable()
+    header.resizeSection(1, 300)  # user drag of the Description column
     qapp.processEvents()
-    assert set(win.settings.value("columns/project-itemsOrder").split(",")) == {
-        "code",
-        "description",
-        "qty",
-        "price",
-        "total",
-        "currency",
-    }
+    assert win.settings.value("columns/project-itemsOrder") is None
+    persisted = win.settings.value("columns/project-items")
+    keys = {pair.split(":")[0] for pair in persisted.split(",")}
+    assert keys <= {"code", "description", "qty", "price", "total", "currency"}
     # saving a new item from the panel keeps the tree populated
     detail.add_item()
     panel = detail.panel

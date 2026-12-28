@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QHeaderView,
@@ -72,20 +72,19 @@ is the line total in the item's own currency ("Local total"). The
 converted total in the project's primary currency is NOT a static
 column anymore — it lives in the dynamic "Grand total" column appended after
 the configured columns (see ``ProjectDetailScreen._apply_group_columns``).
-The ``total`` column is not offered in the columns menu (the items tree
-passes it in ``menu_exclude_keys``): "Local total" is filtered out of the
-list of possible columns. Persisted configurations naming the removed
+The items tree has fixed columns (``ColumnConfig(configurable=False)``):
+only ``code`` and ``description`` are visible, Qty, Unit price, "Local total",
+and Currency are always hidden. Persisted configurations naming the removed
 ``total_default`` key are ignored like any unknown key.
 """
 
 DEFAULT_ITEM_COLUMNS = (
     "code",
     "description",
-    "currency",
 )
-"""Column keys visible when no configuration is stored: Qty, Unit price, and
-"Local total" are hidden by default; the project-currency total
-is always shown in the dynamic "Grand total" column."""
+"""The fixed visible column keys of the items tree: only the CBS code and
+the Description are shown; the project-currency total lives in the dynamic
+"Grand total" column."""
 
 ITEM_COLUMN_INDEX = {
     key: index for index, (key, _label, _locked) in enumerate(ITEM_COLUMNS)
@@ -525,26 +524,26 @@ class ColumnWidths(QObject):
 
 
 class ColumnConfig(QObject):
-    """Configurable column visibility and order for one table or tree.
+    """Column visibility, order, and widths for one table or tree.
 
     Generalizes the overview's column machinery for reuse on any
     ``QTableWidget``/``QTreeWidget`` with a registry of
     ``(key, header msgid, locked)`` columns. The visible keys persist
     under ``columns/<key>Visible``, the visual order of all keys under
     ``columns/<key>Order``; the column widths live in a ``ColumnWidths``
-    under ``columns/<key>``, persisted by column identity. A gear button
-    at the header's right end opens the ``ColumnsDialog`` — or, with
-    ``menu_popup=True``, a ``ColumnsMenu`` popup directly under the button.
-    The menu lists the configurable columns as checkable entries (no
-    drag'n'drop reordering; keys in ``menu_exclude_keys`` are not listed),
-    sizes itself to its content with a margin, and uses the dialogs' gray
-    background. Dragging header sections reorders the columns, with the
-    locked column (e.g. Name) always kept first. Hiding the sorted column
-    clears the passed ``sort`` (a ``TableSort``/``TreeSort``).
-    ``on_change`` runs after a configuration application so the owning
-    screen can rebuild its rows. ``stretch_last`` is passed through to the
-    ``ColumnWidths``: with False the table's columns are content-fitted
-    instead of stretching the last column to fill the width.
+    under ``columns/<key>``, persisted by column identity. With
+    ``configurable=True`` (the default) a gear button at the header's right
+    end opens the ``ColumnsDialog``, and dragging header sections reorders
+    the columns, with the locked column (e.g. Name) always kept first.
+    With ``configurable=False`` there is no button, the header sections are
+    not movable, no order is persisted, and the visible columns are fixed to
+    ``default_visible`` — stored ``columns/<key>Visible``/``...Order``
+    settings are ignored. Hiding the sorted column clears the passed
+    ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
+    configuration application so the owning screen can rebuild its rows.
+    ``stretch_last`` is passed through to the ``ColumnWidths``: with False
+    the table's columns are content-fitted instead of stretching the last
+    column to fill the width.
     """
 
     def __init__(
@@ -557,8 +556,7 @@ class ColumnConfig(QObject):
         default_visible: tuple[str, ...] | None = None,
         on_change: Callable[[], None] | None = None,
         stretch_last: bool = True,
-        menu_popup: bool = False,
-        menu_exclude_keys: tuple[str, ...] = (),
+        configurable: bool = True,
     ) -> None:
         super().__init__(table)
         self.table = table
@@ -567,8 +565,7 @@ class ColumnConfig(QObject):
         self.columns = columns
         self.sort = sort
         self._on_change = on_change
-        self._menu_popup = menu_popup
-        self._menu_exclude_keys = tuple(menu_exclude_keys)
+        self._configurable = configurable
         self._default_visible = tuple(
             default_visible or [column_key for column_key, _label, _locked in columns]
         )
@@ -582,7 +579,7 @@ class ColumnConfig(QObject):
         self._moving_locked = False
         self._applying = False
         header = self._header()
-        header.setSectionsMovable(True)
+        header.setSectionsMovable(configurable)
         # order and visibility before ColumnWidths validates the saved widths
         self._apply_column_order()
         self._apply_column_visibility()
@@ -590,23 +587,17 @@ class ColumnConfig(QObject):
             table,
             settings,
             key,
-            right_strip=COLUMNS_BUTTON_STRIP,
+            right_strip=COLUMNS_BUTTON_STRIP if configurable else 0,
             column_keys=[column_key for column_key, _label, _locked in columns],
             stretch_last=stretch_last,
         )
-        header.sectionMoved.connect(self._on_section_moved)
-        self.button = QToolButton(table)
-        self.button.setIcon(make_glyph_icon("⚙", 16))
-        self.button.clicked.connect(self._on_button_clicked)
-        table.installEventFilter(self)
-        self._place_button()
-
-    def _on_button_clicked(self) -> None:
-        """Open the columns menu (popup under the button) or the dialog."""
-        if self._menu_popup:
-            self.open_menu()
-        else:
-            self.open_dialog()
+        if configurable:
+            header.sectionMoved.connect(self._on_section_moved)
+            self.button = QToolButton(table)
+            self.button.setIcon(make_glyph_icon("⚙", 16))
+            self.button.clicked.connect(self.open_dialog)
+            table.installEventFilter(self)
+            self._place_button()
 
     def _header(self) -> QHeaderView:
         """The header view of the table or tree."""
@@ -632,8 +623,11 @@ class ColumnConfig(QObject):
         """The configured visible column keys; the locked key is always included.
 
         Unknown keys are dropped; an absent or unusable setting falls back
-        to the default column set.
+        to the default column set. With ``configurable=False`` the columns are
+        fixed: the default set is returned and stored settings are ignored.
         """
+        if not self._configurable:
+            return list(self._default_visible)
         raw = self.settings.value(self._visible_setting_key())
         if raw is None:
             return list(self._default_visible)
@@ -651,9 +645,12 @@ class ColumnConfig(QObject):
         """The persisted column order: known keys, deduplicated, locked first.
 
         Missing keys append in registry order; an absent setting yields the
-        registry order.
+        registry order. With ``configurable=False`` the registry order is
+        fixed and stored settings are ignored.
         """
         known = [column_key for column_key, _label, _locked in self.columns]
+        if not self._configurable:
+            return known
         raw = self.settings.value(self._order_setting_key())
         if raw is None:
             return known
@@ -759,27 +756,6 @@ class ColumnConfig(QObject):
             return
         self._apply_configuration(dialog.visible_keys(), dialog.ordered_keys())
 
-    def open_menu(self) -> None:
-        """Open the columns popup menu directly under the gear button.
-
-        The menu lists the configurable registry columns (minus
-        ``menu_exclude_keys``) as checkable entries and applies each change
-        immediately; it is shown non-blocking via ``popup()`` at the button's
-        bottom edge and closes on an outside click or Escape.
-        """
-        from pinke.dialogs import ColumnsMenu  # local import: dialogs imports this module
-
-        menu = ColumnsMenu(
-            self.columns,
-            self.visible_keys(),
-            self.order_keys(),
-            on_apply=self._apply_configuration,
-            parent=self.button,
-            exclude_keys=self._menu_exclude_keys,
-        )
-        self._columns_menu = menu
-        menu.popup(self.button.mapToGlobal(QPoint(0, self.button.height())))
-
     def _apply_configuration(
         self, visible_keys: list[str], ordered_keys: list[str]
     ) -> None:
@@ -818,10 +794,15 @@ class ColumnConfig(QObject):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """Reposition the columns button when the table is resized."""
-        if watched is self.table and event.type() == QEvent.Type.Resize:
+        if (
+            self._configurable
+            and watched is self.table
+            and event.type() == QEvent.Type.Resize
+        ):
             self._place_button()
         return super().eventFilter(watched, event)
 
     def retranslate(self) -> None:
         """Re-apply the active language to the button tooltip."""
-        self.button.setToolTip(tr("Configure columns"))
+        if self._configurable:
+            self.button.setToolTip(tr("Configure columns"))

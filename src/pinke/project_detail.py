@@ -81,8 +81,8 @@ class ProjectDetailScreen(QWidget):
     items are child rows of their entry, numbered when an entry has
     several. Selecting an item row opens the editable line-item panel
     right of the tree; the toolbar expands or collapses all entry nodes.
-    The tree's column visibility and order are configurable via the
-    header's gear button, like the project overview.
+    The tree's columns are fixed: only the CBS code and the Description are
+    visible next to the dynamic group cost columns (no configuration button).
     """
 
     title_changed = Signal(str)
@@ -119,10 +119,8 @@ class ProjectDetailScreen(QWidget):
             "project-items",
             ITEM_COLUMNS,
             default_visible=DEFAULT_ITEM_COLUMNS,
-            on_change=self.refresh,
             stretch_last=False,  # all columns content-fitted, no stretch
-            menu_popup=True,  # gear button opens a popup menu under the icon
-            menu_exclude_keys=("total",),  # "Local total" is not offered in the menu
+            configurable=False,  # fixed columns: no gear button, no configuration
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths
