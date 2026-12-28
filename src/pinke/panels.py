@@ -2,7 +2,7 @@
 presentation and user input next to their tables or trees.
 """
 from __future__ import annotations
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -941,9 +941,14 @@ class _ComboDelegate(QStyledItemDelegate):
         editor.setCurrentIndex(found if found >= 0 else 0)
 
     def setModelData(self, editor, model, index) -> None:
-        """Store the chosen text (DisplayRole) and id (UserRole) in the cell."""
-        model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
+        """Store the chosen id (UserRole) and text (DisplayRole) in the cell.
+
+        UserRole is written first: a DisplayRole write can trigger the
+        table's itemChanged handler, and a re-entrant model change must not
+        clobber the pending second write.
+        """
         model.setData(index, editor.currentData(), Qt.ItemDataRole.UserRole)
+        model.setData(index, editor.currentText(), Qt.ItemDataRole.DisplayRole)
 
 
 class LineItemEditorPanel(EditorPanelBase):
@@ -993,6 +998,8 @@ class LineItemEditorPanel(EditorPanelBase):
         """The edited line item's id in edit mode, None in create mode."""
         self._filling = False
         """True while the table is filled programmatically (no change handling)."""
+        self._append_pending = False
+        """True while a deferred empty-row append is scheduled."""
 
         self.code_label = QLabel()
         self.description_label = QLabel()
@@ -1189,12 +1196,33 @@ class LineItemEditorPanel(EditorPanelBase):
         return False
 
     def _on_alloc_changed(self, item: QTableWidgetItem) -> None:
-        """Append a new empty row when the last row was filled; recompute totals."""
+        """Append a new empty row when the last row was filled; recompute totals.
+
+        The append is deferred to the next event-loop pass: inserting a row
+        re-entrantly from inside this itemChanged handler (which runs in
+        the middle of a delegate's two-role setModelData write) would
+        clobber the pending second write and lose the cell's id.
+        """
         if self._filling:
             return
-        if item.row() == self.alloc_table.rowCount() - 1 and self._row_filled(item.row()):
-            self._new_alloc_row()
+        if (
+            not self._append_pending
+            and item.row() == self.alloc_table.rowCount() - 1
+            and self._row_filled(item.row())
+        ):
+            self._append_pending = True
+            QTimer.singleShot(0, self._append_row_if_last_filled)
         self.update_totals()
+
+    def _append_row_if_last_filled(self) -> None:
+        """Append an empty row when the table's last row is filled (deferred)."""
+        self._append_pending = False
+        if self._filling:
+            return
+        rows = self.alloc_table.rowCount()
+        if rows and self._row_filled(rows - 1):
+            self._new_alloc_row()
+            self.update_totals()
 
     def allocations(self) -> list[tuple[int | None, int | None, str]]:
         """The filled allocation rows as ``(phase_id, subproject_id, quantity text)``."""
@@ -1316,6 +1344,7 @@ class LineItemEditorPanel(EditorPanelBase):
             self._new_alloc_row()
         finally:
             self._filling = False
+            self._append_pending = False
         self.delete_button.setVisible(False)
         self.set_error("")
         self.update_totals()
@@ -1355,6 +1384,7 @@ class LineItemEditorPanel(EditorPanelBase):
                 self._new_alloc_row(None, None, f"{item.quantity:g}")
         finally:
             self._filling = False
+            self._append_pending = False
         self.delete_button.setVisible(True)
         self.set_error("")
         self.update_totals()

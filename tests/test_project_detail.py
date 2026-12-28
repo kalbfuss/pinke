@@ -1,7 +1,15 @@
 """Tests for the project detail screen: line items, CBS hierarchy, item panel, item columns."""
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QAbstractItemView, QMessageBox, QToolButton, QTreeWidget
+from PySide6.QtWidgets import (
+    QAbstractItemDelegate,
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QMessageBox,
+    QToolButton,
+    QTreeWidget,
+)
 from pinke.app import MainWindow
 from pinke.dialogs import ColumnsDialog
 from pinke.i18n import GERMAN, set_language
@@ -27,6 +35,7 @@ from ui_helpers import (
 def set_alloc_qty(panel, qty, row=0):
     """Enter a quantity into an allocation-table row of the item panel."""
     panel.alloc_table.item(row, panel.QUANTITY_COL).setText(str(qty))
+    QApplication.processEvents()  # run the deferred empty-row append
 
 
 def test_detail_has_no_input_row(window):
@@ -918,6 +927,7 @@ def _set_alloc_choice(panel, row, col, text, value):
     cell = panel.alloc_table.item(row, col)
     cell.setText(text)
     cell.setData(Qt.ItemDataRole.UserRole, value)
+    QApplication.processEvents()  # run the deferred empty-row append
 
 
 def test_alloc_table_appends_row_computes_and_fits_height(window):
@@ -1233,3 +1243,45 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     codes = [row.text(0) for row in tree_items(detail.items_tree)]
     assert "011.01" in codes and "011.02" in codes
     assert len(win.storage.line_items_for_project(project.id)) == 2
+
+
+def _pick_combo_cell_via_editor(panel, qapp, row, col, value):
+    """Pick a combo-cell value through the real editor commit path of the view."""
+    table = panel.alloc_table
+    table.editItem(table.item(row, col))
+    qapp.processEvents()
+    combo = table.viewport().findChildren(QComboBox)[-1]
+    combo.setCurrentIndex(combo.findData(value))
+    table.commitData(combo)
+    table.closeEditor(combo, QAbstractItemDelegate.EndEditHint.NoHint)
+    qapp.processEvents()
+
+
+def test_alloc_combo_pick_via_editor_keeps_ids_on_save(window, qapp):
+    """Regression: picking phase/subproject in the combo editor (the view's
+    real commit path) must store the ids — the auto-appended empty row must not
+    clobber the delegate's pending UserRole write inside setModelData."""
+    project = make_project(window)
+    phase = window.storage.create_phase(project.id, "Planung")
+    sub = window.storage.create_subproject(project.id, "Building")
+    detail = open_project_tab(window, project)
+    window.storage.add_line_item(project.id, "Parcel", 1, 10.0, "011")
+    detail.refresh()
+    select_item_row(detail, 0)
+    panel = detail.panel
+    qapp.processEvents()
+
+    _pick_combo_cell_via_editor(panel, qapp, 0, panel.PHASE_COL, phase.id)
+    _pick_combo_cell_via_editor(panel, qapp, 0, panel.SUBPROJECT_COL, sub.id)
+    qapp.processEvents()
+    assert panel.allocations() == [(phase.id, sub.id, "1")]
+    panel.save_button.click()
+    qapp.processEvents()
+    assert panel.error_label.text() == ""
+    allocs = window.storage.allocations_for_item(panel.item_id)
+    assert [(a.phase_id, a.subproject_id, a.quantity) for a in allocs] == [
+        (phase.id, sub.id, 1.0)
+    ]
+    # the reloaded edit panel shows the names, not the empty entry
+    assert panel.alloc_table.item(0, panel.PHASE_COL).text() == "Planung"
+    assert panel.alloc_table.item(0, panel.SUBPROJECT_COL).text() == "Building"
