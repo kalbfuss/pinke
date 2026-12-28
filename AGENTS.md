@@ -120,6 +120,13 @@ env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bk
   time that area is changed — not a reason for standalone refactoring sprints.
 - Validate user input in `validation.py` and share it between the UI and
   the storage layer; do not duplicate rules.
+- Do not add purely visual tests: a test whose assertions check only
+  appearance (widget geometry, layout positions, icons, visibility,
+  displayed label/translation texts) and no functional outcome (data,
+  computed values, behavior) is out of scope — the suite covers behavior,
+  not looks (69 such tests were removed in 495940f). If a visual aspect
+  drives behavior (e.g. drop-indicator zones in drag&drop), cover it via
+  that behavior, not via geometry assertions alone.
 - For every GUI adjustment (design or audit), load and consider the
   project-local `qt-ui-design` skill: apply its desktop guidelines
   (typographic roles and semantic color tokens from `pinke.uistyle`,
