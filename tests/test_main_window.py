@@ -254,7 +254,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Beschreibung",
         "Menge",
         "Einzelpreis",
-        "Gesamt in lokaler Währung",
+        "Summe in lokaler Währung",
         "Währung",
         "Gesamtsumme",
     ]

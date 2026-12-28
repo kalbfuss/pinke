@@ -76,7 +76,7 @@ def test_exchange_rates_dialog_edit_saves_and_updates_total_column(window, monke
     assert detail.total_label.text() == "Total: 260.00 CHF"
     rows = _item_rows_by_description(detail)
     assert rows["eur item"].text(6) == "110.00 CHF"  # "Grand total" (project currency)
-    assert rows["eur item"].text(4) == "100.00 €"  # "Total in local currency"
+    assert rows["eur item"].text(4) == "100.00 €"  # "Local total" column
     assert rows["eur item"].text(5) == "EUR"
 
 
@@ -145,11 +145,12 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
     detail = open_project_tab(window, project)
     detail.add_item()
     panel = detail.panel
+    # item currency == project currency (CHF): a single total column labeled "Total"
     assert (
-        panel.alloc_table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text()
-        == "Total in local currency"
+        panel.alloc_table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text() == "Total"
     )
-    assert panel.alloc_table.horizontalHeaderItem(panel.TOTAL_DEFAULT_COL).text() == "Total"
+    assert not panel.alloc_table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert panel.alloc_table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     # the grand totals live in the table's last row
     local_total, default_total = panel.grand_total_cells()
     assert panel.alloc_table.item(panel.alloc_table.rowCount() - 1, panel.PHASE_COL).text() == "Grand total"
@@ -166,8 +167,15 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
     assert not (
         panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).flags() & Qt.ItemFlag.ItemIsEditable
     )
-    # switch to EUR (rate 1.0): local total in EUR, Total still in CHF
+    # switch to EUR (rate 1.0): "Local total" in EUR plus the converted "Total" in CHF
     panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("EUR"))
+    assert (
+        panel.alloc_table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text()
+        == "Local total"
+    )
+    assert not panel.alloc_table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert not panel.alloc_table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
+    assert panel.alloc_table.horizontalHeaderItem(panel.TOTAL_DEFAULT_COL).text() == "Total"
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 \u20ac"
     assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
     local_total, default_total = panel.grand_total_cells()

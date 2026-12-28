@@ -187,7 +187,7 @@ def test_detail_line_items_rendered_as_tree(window):
         "Description",
         "Qty",
         "Unit price",
-        "Total in local currency",
+        "Local total",
         "Currency",
         "Grand total",
     ]
@@ -660,7 +660,7 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     win.show()
     qapp.processEvents()
     header = items_header(detail)
-    header.moveSection(header.visualIndex(4), 1)  # Total in local currency to visual position 1
+    header.moveSection(header.visualIndex(4), 1)  # "Local total" column to visual position 1
     qapp.processEvents()
     assert header.visualIndex(0) == 0  # CBS code still first
     assert win.settings.value("columns/project-itemsOrder") == (
@@ -669,7 +669,7 @@ def test_items_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     header2 = items_header(detail2)
-    assert header2.visualIndex(4) == 1  # Total in local currency still second
+    assert header2.visualIndex(4) == 1  # "Local total" still second
     assert header2.visualIndex(0) == 0  # CBS code still first
 
 
@@ -723,6 +723,49 @@ def test_alloc_table_appends_row_computes_and_fits_height(window):
     # the table height grows with the row count (fixed height = content height)
     assert panel.alloc_table.maximumHeight() > height_one_row
     assert panel.alloc_table.minimumHeight() == panel.alloc_table.maximumHeight()
+
+
+def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
+    """Total columns follow the item's state: hidden for direct costs, the
+    project-currency "Total" only on currency mismatch, and the local column
+    labeled "Total" when both currencies match."""
+    project = make_project(window)
+    detail = open_project_tab(window, project)
+    detail.add_item()
+    panel = detail.panel
+    table = panel.alloc_table
+    panel.price_input.setText("50")
+    set_alloc_qty(panel, "2")
+
+    # unit of measure + project currency: a single total column labeled "Total"
+    assert panel.use_unit_checkbox.isChecked()
+    assert table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text() == "Total"
+    assert not table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
+    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
+
+    # unit of measure + foreign currency: "Local total" plus the converted "Total"
+    panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("EUR"))
+    assert table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text() == "Local total"
+    assert not table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert not table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
+    assert table.horizontalHeaderItem(panel.TOTAL_DEFAULT_COL).text() == "Total"
+    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 €"
+    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"  # rate 1.0
+
+    # direct costs (no unit of measure) + foreign currency: local column hidden
+    panel.use_unit_checkbox.setChecked(False)
+    assert table.horizontalHeaderItem(panel.QUANTITY_COL).text() == "Cost in local currency"
+    assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert not table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
+    set_alloc_qty(panel, "100")  # the quantity is now the direct cost in EUR
+    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
+
+    # direct costs + project currency: both total columns hidden
+    panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("CHF"))
+    assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
+    assert table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
+    assert table.item(0, panel.QUANTITY_COL).text() == "100"  # the direct cost itself
 
 
 def test_alloc_table_choices_limited_to_the_projects_entries(window):
@@ -821,7 +864,7 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
         "Description",
         "Qty",
         "Unit price",
-        "Total in local currency",
+        "Local total",
         "Currency",
         "Part A",
         "Total",
@@ -913,7 +956,7 @@ def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(windo
 def test_tree_zero_and_missing_costs_shown_as_dash(window):
     """Missing or zero costs in the items tree are shown as "-": a
     (phase, subproject) column without allocation, a zero phase "Total",
-    a zero "Grand total", and a zero "Total in local currency"."""
+    a zero "Grand total", and a zero "Local total"."""
     project = make_project(window)
     phase = window.storage.create_phase(project.id, "Planning")
     sub = window.storage.create_subproject(project.id, "Part A")
@@ -922,7 +965,7 @@ def test_tree_zero_and_missing_costs_shown_as_dash(window):
     window.storage.set_allocations(item.id, [(phase.id, None, 2.0)])
     detail.refresh()
     item_row = item_rows(detail)[0]
-    assert item_row.text(4) == "-"  # zero "Total in local currency"
+    assert item_row.text(4) == "-"  # zero "Local total"
     assert item_row.text(6) == "-"  # (Planning, Part A): no allocation
     assert item_row.text(7) == "-"  # zero phase "Total"
     assert item_row.text(8) == "-"  # zero "Grand total"
@@ -1477,7 +1520,7 @@ def test_detail_save_without_unit_stores_direct_cost(window):
     row = item_rows(detail)[0]
     assert row.text(2) == "-"  # Qty column
     assert row.text(3) == "-"  # Unit price column
-    assert row.text(4) == "200.00 CHF"  # Total in local currency
+    assert row.text(4) == "200.00 CHF"  # "Local total" column
 
     # edit mode: checkbox unchecked, fields locked, cost column header
     assert not panel.use_unit_checkbox.isChecked()

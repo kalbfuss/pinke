@@ -1147,26 +1147,41 @@ class LineItemEditorPanel(EditorPanelBase):
         return super().eventFilter(watched, event)
 
     def _apply_alloc_headers(self) -> None:
-        """Set the allocation table's header labels in the active language.
+        """Set the allocation table's header labels and total-column visibility.
 
         The quantity column is headed "Quantity" when the unit of measure is
         used and "Cost in local currency" when direct costs are entered.
+        The local-total column is hidden for direct costs (no unit of measure)
+        and labeled "Total" when the item's currency is the project's
+        currency; the project-currency "Total" column is shown only when the
+        currencies differ. Otherwise the local column is labeled "Local total".
         """
-        qty_header = (
-            tr("Quantity")
-            if self.use_unit_checkbox.isChecked()
-            else tr("Cost in local currency")
-        )
+        use_unit = self.use_unit_checkbox.isChecked()
+        qty_header = tr("Quantity") if use_unit else tr("Cost in local currency")
+        same_currency = self._uses_project_currency()
+        local_header = tr("Total") if same_currency else tr("Local total")
         self.alloc_table.setHorizontalHeaderLabels(
             [
                 tr("Project phase"),
                 tr("Subproject"),
                 qty_header,
-                tr("Total in local currency"),
+                local_header,
                 tr("Total"),
             ]
         )
         self._apply_header_alignment()
+        self.alloc_table.setColumnHidden(self.TOTAL_LOCAL_COL, not use_unit)
+        self.alloc_table.setColumnHidden(self.TOTAL_DEFAULT_COL, same_currency)
+
+    def _uses_project_currency(self) -> bool:
+        """Whether the panel's selected currency is the project's primary currency."""
+        if self.project is None:
+            return False
+        currency_code = selected_currency_code(self.currency_combo) or (
+            self.project.currency_code
+        )
+        project_currency = self.project.currency_code or self.storage.default_currency_code()
+        return currency_code == project_currency
 
     def _on_use_unit_toggled(self, checked: bool) -> None:
         """Lock or unlock the unit of measure and unit price fields.
@@ -1402,7 +1417,7 @@ class LineItemEditorPanel(EditorPanelBase):
     def update_totals(self) -> None:
         """Recompute the read-only row totals and the grand totals.
 
-        Per row, "Total in local currency" is quantity x unit price formatted
+        Per row, the local-total column is quantity x unit price formatted
         in the selected currency and "Total" converts it into the project's
         primary currency via the project's exchange-rate table (buy price for
         costs, sell price for credits). When the unit of measure is
@@ -1411,6 +1426,7 @@ class LineItemEditorPanel(EditorPanelBase):
         quantity show empty totals. Empty or invalid price input clears all
         totals in unit mode.
         """
+        self._apply_alloc_headers()
         self._filling = True
         try:
             if self.project is None:
