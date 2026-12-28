@@ -54,7 +54,12 @@ from pinke.undo import (
 from pinke.overview import ProjectListScreen
 from pinke.project_detail import ProjectDetailScreen
 from pinke.cbs_screens import CbsEntriesScreen, CbsManagerScreen
-from pinke.ui_helpers import make_clipboard_icon, make_glyph_icon, make_pages_icon
+from pinke.ui_helpers import (
+    make_clipboard_icon,
+    make_glyph_icon,
+    make_page_with_plus_icon,
+    make_pages_icon,
+)
 
 DB_FILENAME = "pinke.db"
 DEFAULT_WINDOW_WIDTH = 1280
@@ -509,7 +514,7 @@ class MainWindow(QMainWindow):
         """
         if widget is self.overview:
             return [
-                (tr("Add project"), QStyle.SP_FileIcon, self.overview.add_project),
+                (tr("Add project"), make_page_with_plus_icon(), self.overview.add_project),
                 (tr("New folder"), QStyle.SP_FileDialogNewFolder, self.overview.add_folder),
                 (tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected),
                 (tr("Copy"), make_pages_icon(), self.overview.copy_selected),
@@ -535,7 +540,7 @@ class MainWindow(QMainWindow):
             ]
         if isinstance(widget, ProjectDetailScreen):
             return [
-                (tr("Add item"), QStyle.SP_FileDialogNewFolder, widget.add_item),
+                (tr("Add item"), make_page_with_plus_icon(), widget.add_item),
                 (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item),
                 (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
                 (

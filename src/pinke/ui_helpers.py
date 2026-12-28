@@ -55,6 +55,36 @@ def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
     return QIcon(pixmap)
 
 
+def make_page_with_plus_icon(size: int = 32) -> QIcon:
+    """Icon of one white page with a plus badge for creation actions.
+
+    Drawn with QPainter like ``make_pages_icon`` so the single-document
+    symbol is identical on every platform and independent of the desktop
+    icon theme.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.GlobalColor.black)
+    painter.setBrush(Qt.GlobalColor.white)
+    margin = size // 8
+    offset = size // 4
+    page_width = size - 2 * margin - offset
+    page_height = size - 2 * margin - offset
+    painter.drawRect(margin, margin + offset, page_width, page_height)
+    badge = size // 2
+    left = size - badge - margin // 2
+    top = size - badge - margin // 2
+    painter.drawEllipse(left, top, badge, badge)
+    center_x = left + badge // 2
+    center_y = top + badge // 2
+    painter.drawLine(center_x - badge // 4, center_y, center_x + badge // 4, center_y)
+    painter.drawLine(center_x, center_y - badge // 4, center_x, center_y + badge // 4)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def make_pages_icon(with_plus: bool = False, size: int = 32) -> QIcon:
     """Icon of two overlapping pages; ``with_plus`` adds a plus badge.
 
