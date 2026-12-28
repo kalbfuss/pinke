@@ -5,19 +5,31 @@ import pytest
 from babel.messages.extract import extract_from_dir
 from babel.messages.pofile import read_po
 
+from PySide6.QtCore import QLocale, QSettings
+
 from pinke.i18n import (
+    DECIMALS_SETTING_KEY,
+    DEFAULT_DECIMALS,
+    DEFAULT_THOUSANDS_SEPARATOR,
     ENGLISH,
     FALLBACK_LANGUAGE,
     GERMAN,
     LOCALE_DIR,
+    MAX_DECIMALS,
     SYSTEM,
+    THOUSANDS_SEPARATOR_SETTING_KEY,
     UI_DOMAIN,
+    amount_locale,
     available_languages,
     bkp_tr,
+    current_decimals,
     current_language,
+    current_thousands_separator,
     language_choices,
     resolve_language,
+    resolve_number_format,
     set_language,
+    set_number_format,
     tr,
     trf,
 )
@@ -109,6 +121,68 @@ def test_language_choices_offer_system_english_german():
 def test_language_choices_translate_the_system_label():
     set_language(GERMAN)
     assert dict(language_choices())[SYSTEM] == "Systemsprache"
+
+
+def test_number_format_defaults():
+    """The defaults are 0 decimals with the thousands separator enabled."""
+    assert current_decimals() == DEFAULT_DECIMALS == 0
+    assert current_thousands_separator() is True
+    assert DEFAULT_THOUSANDS_SEPARATOR is True
+
+
+def test_set_number_format_clamps_decimals():
+    set_number_format(99, False)
+    assert current_decimals() == MAX_DECIMALS
+    assert current_thousands_separator() is False
+    set_number_format(-3, True)
+    assert current_decimals() == 0
+    assert current_thousands_separator() is True
+
+
+def test_amount_locale_uses_language_separators():
+    """The separators come from the language, not from the preference."""
+    set_language(ENGLISH)
+    locale = amount_locale()
+    assert locale.decimalPoint() == "."
+    assert locale.groupSeparator() == ","
+    set_language(GERMAN)
+    locale = amount_locale()
+    assert locale.decimalPoint() == ","
+    assert locale.groupSeparator() == "."
+
+
+def test_amount_locale_omits_group_separator_when_disabled():
+    set_number_format(2, False)
+    locale = amount_locale()
+    assert bool(locale.numberOptions() & QLocale.NumberOption.OmitGroupSeparator)
+    assert locale.toString(1234567.891, "f", 2) == "1234567.89"
+    set_number_format(2, True)
+    assert amount_locale().toString(1234567.891, "f", 2) == "1,234,567.89"
+
+
+def test_resolve_number_format_defaults(tmp_path):
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, True)
+
+
+def test_resolve_number_format_reads_saved_values_across_ini_roundtrip(tmp_path):
+    """Saved values are read back, including string-typed INI roundtrips."""
+    path = str(tmp_path / "settings.ini")
+    settings = QSettings(path, QSettings.IniFormat)
+    settings.setValue(DECIMALS_SETTING_KEY, 3)
+    settings.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, False)
+    settings.sync()
+    reloaded = QSettings(path, QSettings.IniFormat)
+    assert resolve_number_format(reloaded) == (3, False)
+    reloaded.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, "false")
+    assert resolve_number_format(reloaded) == (3, False)
+
+
+def test_resolve_number_format_malformed_falls_back_to_defaults(tmp_path):
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(DECIMALS_SETTING_KEY, "not-a-number")
+    settings.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, None)
+    assert resolve_number_format(settings) == (DEFAULT_DECIMALS, False)
 
 
 def test_every_source_msgid_is_translated_in_the_german_catalog():

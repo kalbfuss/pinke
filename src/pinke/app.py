@@ -37,7 +37,9 @@ from pinke.i18n import (
     current_language,
     language_choices,
     resolve_language,
+    resolve_number_format,
     set_language,
+    set_number_format,
     tr,
     trf,
 )
@@ -132,6 +134,7 @@ class MainWindow(QMainWindow):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.settings = settings if settings is not None else QSettings("pinke", "pinke")
         self._resolve_language()
+        self._resolve_number_format()
         self.undo_stack = UndoStack(
             self._settings_int(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)
         )
@@ -168,6 +171,10 @@ class MainWindow(QMainWindow):
         """Resolve the saved language preference and set the active language."""
         preference = str(self.settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
         set_language(resolve_language(preference, QLocale.system().name()))
+
+    def _resolve_number_format(self) -> None:
+        """Resolve the saved number-format preference and set the active format."""
+        set_number_format(*resolve_number_format(self.settings))
 
     def _build_undo_actions(self) -> None:
         """Create the persistent Undo/Redo actions shown in every toolbar.
@@ -338,7 +345,7 @@ class MainWindow(QMainWindow):
             screen.retranslate()
 
     def _open_preferences(self) -> None:
-        """Open the Preferences dialog; apply language and undo limit at once."""
+        """Open the Preferences dialog; apply language, undo limit, and format at once."""
         dialog = PreferencesDialog(self.settings, self.storage, self)
         if dialog.exec() == QDialog.Accepted:
             self.undo_stack.set_max_steps(
@@ -346,6 +353,7 @@ class MainWindow(QMainWindow):
             )
             self._update_undo_actions()
             self._resolve_language()
+            self._resolve_number_format()
             self.apply_language()
 
     def _new_project(self) -> None:

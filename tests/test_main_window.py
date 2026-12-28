@@ -9,7 +9,13 @@ from pinke.app import (
     PinkeApp,
 )
 from pinke.dialogs import PreferencesDialog
-from pinke.i18n import LANGUAGE_SETTING_KEY
+from pinke.i18n import (
+    DECIMALS_SETTING_KEY,
+    LANGUAGE_SETTING_KEY,
+    THOUSANDS_SEPARATOR_SETTING_KEY,
+    current_decimals,
+    current_thousands_separator,
+)
 from pinke.project_detail import ProjectDetailScreen
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
@@ -249,7 +255,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Währung",
         "Gesamtsumme",
     ]
-    assert detail.total_label.text() == "Gesamt: 0,00 CHF"  # German decimal comma
+    assert detail.total_label.text() == "Gesamt: 0 CHF"  # German decimal comma
     assert action_texts(win) == [
         "Position hinzufügen",
         "Löschen",
@@ -454,7 +460,7 @@ def test_undo_refreshes_open_project_tab(window):
 
     window.undo()
     assert len(item_rows(detail)) == 0
-    assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert detail.total_label.text() == "Total: 0 CHF"
 
 
 def test_redo_closes_tabs_of_newly_deleted_projects(window):
@@ -522,5 +528,66 @@ def test_undo_step_limit_persists_across_restarts(tmp_path, qtbot):
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
     assert win.undo_stack.max_steps == 7
+
+
+def test_preferences_number_format_defaults(window):
+    """The General tab defaults to 0 decimal places and the separator on."""
+    dialog = PreferencesDialog(window.settings, window.storage, window)
+    assert dialog.decimals_spin.minimum() == 0
+    assert dialog.decimals_spin.maximum() == 6
+    assert dialog.decimals_spin.value() == 0
+    assert dialog.separator_check.isChecked()
+    assert dialog.selected_decimals() == 0
+    assert dialog.selected_thousands_separator() is True
+
+
+def test_preferences_number_format_applies_immediately(window, monkeypatch):
+    """Confirming a format change persists it and re-renders amounts at once."""
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "x", 1, 131.5, "011")
+    detail = open_project_tab(window, project)
+    assert detail.total_label.text() == "Total: 132 CHF"
+
+    def fill(dialog):
+        dialog.decimals_spin.setValue(2)
+        dialog.separator_check.setChecked(False)
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert int(window.settings.value(DECIMALS_SETTING_KEY)) == 2
+    assert str(window.settings.value(THOUSANDS_SEPARATOR_SETTING_KEY)).lower() == "false"
+    assert current_decimals() == 2
+    assert current_thousands_separator() is False
+    assert detail.total_label.text() == "Total: 131.50 CHF"
+
+
+def test_preferences_thousands_separator_renders_group_separator(window, monkeypatch):
+    """With the separator on, large amounts show the language's group separator."""
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "x", 1, 1234567.891, "011")
+    detail = open_project_tab(window, project)
+    assert detail.total_label.text() == "Total: 1,234,568 CHF"
+
+    def fill(dialog):
+        dialog.decimals_spin.setValue(2)
+
+    fake_dialog_exec(monkeypatch, PreferencesDialog, fill)
+    menu_action(window, "File", "Preferences…").trigger()
+
+    assert current_decimals() == 2
+    assert current_thousands_separator() is True
+    assert detail.total_label.text() == "Total: 1,234,567.89 CHF"
+
+
+def test_number_format_persists_across_restarts(tmp_path, qtbot):
+    """Saved format preferences are applied when a new window opens."""
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue(DECIMALS_SETTING_KEY, 3)
+    settings.setValue(THOUSANDS_SEPARATOR_SETTING_KEY, False)
+    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
+    qtbot.addWidget(win)
+    assert current_decimals() == 3
+    assert current_thousands_separator() is False
 
 

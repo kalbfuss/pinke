@@ -45,7 +45,7 @@ def test_detail_add_item_via_panel(window):
     phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
     assert detail.title_label.text() == "Demo"
-    assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert detail.total_label.text() == "Total: 0 CHF"
 
     trigger_action(window, "Add item")
     panel = detail.panel
@@ -55,7 +55,7 @@ def test_detail_add_item_via_panel(window):
     panel.price_input.setText("50")
     panel._select_code("011")
     panel.save_button.click()
-    assert detail.total_label.text() == "Total: 100.00 CHF"
+    assert detail.total_label.text() == "Total: 100 CHF"
     assert len(item_rows(detail)) == 1
     assert item_rows(detail)[0].text(1) == "a"  # text in the Description column
     assert not panel.creating  # switches to edit mode after saving
@@ -66,7 +66,7 @@ def test_detail_add_item_via_panel(window):
     panel.price_input.setText("10.5")
     panel._select_code("011")
     panel.save_button.click()
-    assert detail.total_label.text() == "Total: 131.50 CHF"
+    assert detail.total_label.text() == "Total: 132 CHF"
     assert len(item_rows(detail)) == 2
 
 
@@ -83,7 +83,7 @@ def test_detail_add_item_invalid_input_adds_nothing(window):
     panel.save_button.click()
     assert window.storage.line_items_for_project(project.id) == []
     assert len(item_rows(detail)) == 0
-    assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert detail.total_label.text() == "Total: 0 CHF"
     assert "greater than zero" in panel.error_label.text()
     assert not panel.isHidden()  # the panel stays open on invalid input
 
@@ -98,16 +98,16 @@ def test_detail_panel_new_item_starts_with_one_empty_alloc_row(window):
     assert panel.alloc_table.rowCount() == 2
     assert panel.alloc_table.item(0, panel.QUANTITY_COL).text() == ""
     assert panel.alloc_table.item(1, panel.PHASE_COL).text() == "Grand total"
-    assert grand_total_texts(panel) == ("0.00 CHF", "0.00 CHF")  # no quantity yet
+    assert grand_total_texts(panel) == ("0 CHF", "0 CHF")  # no quantity yet
     panel.price_input.setText("50")
     # still no quantity: the row totals stay empty
     assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == ""
-    assert grand_total_texts(panel)[0] == "0.00 CHF"
+    assert grand_total_texts(panel)[0] == "0 CHF"
     set_alloc_qty(panel, "2")  # fills the row, inserts a new empty row before the totals
     assert panel.alloc_table.rowCount() == 3
-    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
-    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
-    assert grand_total_texts(panel) == ("100.00 CHF", "100.00 CHF")
+    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "100 CHF"
+    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100 CHF"
+    assert grand_total_texts(panel) == ("100 CHF", "100 CHF")
 
 
 def test_detail_panel_notes_roundtrip(window):
@@ -196,15 +196,15 @@ def test_detail_line_items_rendered_as_tree(window):
     # entry rows aggregate exclusively in the "Grand total" column (column 6)
     assert entry_row.text(4) == "-"  # no local-currency total on entry rows
     assert entry_row.text(5) == ""
-    assert entry_row.text(6) == "100.00 CHF"  # aggregated subtree total
+    assert entry_row.text(6) == "100 CHF"  # aggregated subtree total
     item_row = rows[3]
     assert item_row.text(0) == "011.01"  # a single item is numbered 01
     assert item_row.text(1) == "a"  # the item's text in the Description column
     assert item_row.text(2) == "2"
-    assert item_row.text(3) == "50.00 CHF"
-    assert item_row.text(4) == "100.00 CHF"  # total in the item's currency
+    assert item_row.text(3) == "50 CHF"
+    assert item_row.text(4) == "100 CHF"  # total in the item's currency
     assert item_row.text(5) == "CHF"  # the item's currency
-    assert item_row.text(6) == "100.00 CHF"  # converted total ("Grand total" column)
+    assert item_row.text(6) == "100 CHF"  # converted total ("Grand total" column)
 
 
 def _confirm_deletion(monkeypatch, answer):
@@ -228,7 +228,7 @@ def test_detail_delete_acts_on_selected_row(window, monkeypatch):
 
     trigger_action(window, "Delete")
     assert len(window.storage.line_items_for_project(project.id)) == 1
-    assert detail.total_label.text() == "Total: 31.50 CHF"
+    assert detail.total_label.text() == "Total: 32 CHF"
     assert detail._selected_item_id is None
 
     # Delete without a selection shows an error
@@ -253,7 +253,7 @@ def test_detail_delete_cancel_keeps_item_selection_and_panel(window, monkeypatch
     panel.delete_button.click()  # panel path, cancelled
     assert len(window.storage.line_items_for_project(project.id)) == 1
     assert not panel.isHidden()
-    assert detail.total_label.text() == "Total: 100.00 CHF"
+    assert detail.total_label.text() == "Total: 100 CHF"
 
 
 def test_detail_selecting_row_opens_edit_panel(window):
@@ -284,7 +284,7 @@ def test_detail_selecting_row_opens_edit_panel(window):
     assert items[0].description == "edited"
     assert items[0].quantity == 1
     assert items[0].unit_price == 99.0
-    assert detail.total_label.text() == "Total: 99.00 CHF"
+    assert detail.total_label.text() == "Total: 99 CHF"
     assert item_rows(detail)[0].text(1) == "edited"
 
 
@@ -301,7 +301,7 @@ def test_detail_panel_delete_removes_item(window, monkeypatch):
     panel.delete_button.click()
     assert window.storage.line_items_for_project(project.id) == []
     assert panel.isHidden()
-    assert detail.total_label.text() == "Total: 0.00 CHF"
+    assert detail.total_label.text() == "Total: 0 CHF"
 
 
 def test_detail_panel_allows_empty_description(window):
@@ -379,10 +379,10 @@ def test_detail_tree_aggregates_higher_levels(window):
         by_code.setdefault(key, row)
     # both leaves sit under 01, whose parent 0 aggregates everything
     # (entry rows aggregate in the "Grand total" column 6 only)
-    assert by_code["01"].text(6) == "110.00 CHF"  # 100.00 + 10.00
-    assert by_code["0"].text(6) == "110.00 CHF"
-    assert by_code["011"].text(6) == "100.00 CHF"
-    assert by_code["012"].text(6) == "10.00 CHF"
+    assert by_code["01"].text(6) == "110 CHF"  # 100.00 + 10.00
+    assert by_code["0"].text(6) == "110 CHF"
+    assert by_code["011"].text(6) == "100 CHF"
+    assert by_code["012"].text(6) == "10 CHF"
     # entry rows carry no Qty/Unit price/item-currency; the local total is "-"
     assert by_code["01"].text(2) == ""
     assert by_code["01"].text(3) == ""
@@ -397,8 +397,8 @@ def test_detail_tree_aggregates_higher_levels(window):
         for row in rows
         if row.data(0, Qt.ItemDataRole.UserRole)[0] == "entry"
     }
-    assert by_code["01"].text(6) == "111.00 CHF"  # aggregation updated
-    assert by_code["012"].text(6) == "11.00 CHF"
+    assert by_code["01"].text(6) == "111 CHF"  # aggregation updated
+    assert by_code["012"].text(6) == "11 CHF"
     # the two items on 012 are numbered
     item_rows_012 = [
         row
@@ -590,10 +590,10 @@ def test_detail_screen_amounts_use_the_projects_currency(window):
     detail = open_project_tab(window, project)
     detail.refresh()
 
-    assert detail.total_label.text() == "Total: $100.00"
+    assert detail.total_label.text() == "Total: $100"
     item_row = item_rows(detail)[0]
-    assert item_row.text(3) == "$50.00"
-    assert item_row.text(4) == "$100.00"
+    assert item_row.text(3) == "$50"
+    assert item_row.text(4) == "$100"
 
 
 def test_detail_screen_amounts_follow_a_currency_change(window):
@@ -601,14 +601,14 @@ def test_detail_screen_amounts_follow_a_currency_change(window):
     project = make_project(window)
     window.storage.add_line_item(project.id, "a", 1, 10.0, "011")
     detail = open_project_tab(window, project)
-    assert detail.total_label.text() == "Total: 10.00 CHF"
+    assert detail.total_label.text() == "Total: 10 CHF"
 
     window.storage.update_project(
         project.id, project.name, project.cbs_template_id, currency_code="EUR"
     )
     detail.project = window.storage.get_project(project.id)
     detail.refresh()
-    assert detail.total_label.text() == "Total: 10.00 €"
+    assert detail.total_label.text() == "Total: 10 €"
 
 
 def test_items_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
@@ -707,9 +707,9 @@ def test_alloc_table_appends_row_computes_and_fits_height(window):
     panel.price_input.setText("10")
     set_alloc_qty(panel, "2")  # fills row 0 -> a new empty row is inserted before the totals
     assert panel.alloc_table.rowCount() == 3
-    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "20.00 CHF"
-    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "20.00 CHF"
-    assert grand_total_texts(panel) == ("20.00 CHF", "20.00 CHF")
+    assert panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL).text() == "20 CHF"
+    assert panel.alloc_table.item(0, panel.TOTAL_DEFAULT_COL).text() == "20 CHF"
+    assert grand_total_texts(panel) == ("20 CHF", "20 CHF")
 
     # the computed cells are read-only and color-distinguished from editable ones
     local_cell = panel.alloc_table.item(0, panel.TOTAL_LOCAL_COL)
@@ -739,7 +739,7 @@ def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
     assert table.horizontalHeaderItem(panel.TOTAL_LOCAL_COL).text() == "Total"
     assert not table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
-    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 CHF"
+    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100 CHF"
 
     # unit of measure + foreign currency: "Local total" plus the converted "Total"
     panel.currency_combo.setCurrentIndex(panel.currency_combo.findData("EUR"))
@@ -747,8 +747,8 @@ def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
     assert not table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert not table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     assert table.horizontalHeaderItem(panel.TOTAL_DEFAULT_COL).text() == "Total"
-    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100.00 €"
-    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"  # rate 1.0
+    assert table.item(0, panel.TOTAL_LOCAL_COL).text() == "100 €"
+    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100 CHF"  # rate 1.0
 
     # direct costs (no unit of measure) + foreign currency: the cost column is
     # headed "Local total", the local-total column is hidden
@@ -757,13 +757,13 @@ def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
     assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert not table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     set_alloc_qty(panel, "100")  # the quantity is now the direct cost in EUR
-    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100.00 CHF"
+    assert table.item(0, panel.TOTAL_DEFAULT_COL).text() == "100 CHF"
     # the grand total of the entered costs sits in the cost column's last cell,
     # and the entered cost displays with the currency (edit value stays raw)
     totals_row = table.rowCount() - 1
-    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100.00 €"
+    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100 €"
     assert table.item(0, panel.QUANTITY_COL).text() == "100"  # raw edit value
-    assert panel._cost_delegate.displayText("100", QLocale()) == "100.00 €"
+    assert panel._cost_delegate.displayText("100", QLocale()) == "100 €"
 
     # direct costs + project currency: cost column headed "Total", both total
     # columns hidden, grand total in the cost column's last cell
@@ -772,8 +772,8 @@ def test_alloc_table_total_columns_follow_unit_of_measure_and_currency(window):
     assert table.isColumnHidden(panel.TOTAL_LOCAL_COL)
     assert table.isColumnHidden(panel.TOTAL_DEFAULT_COL)
     assert table.item(0, panel.QUANTITY_COL).text() == "100"  # the direct cost itself
-    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100.00 CHF"
-    assert panel._cost_delegate.displayText("100", QLocale()) == "100.00 CHF"
+    assert table.item(totals_row, panel.QUANTITY_COL).text() == "100 CHF"
+    assert panel._cost_delegate.displayText("100", QLocale()) == "100 CHF"
 
     # back in unit mode the cost cells display the raw number again
     panel.use_unit_checkbox.setChecked(True)
@@ -893,13 +893,13 @@ def test_tree_group_columns_show_phase_and_subproject_totals(window):
     assert width == sum(tree.header().sectionSize(c) for c in (6, 7))
     rows = tree_items(tree)
     item_row = rows[-1]
-    assert item_row.text(6) == "20.00 CHF"  # (Planning, Part A): 2 x 10
-    assert item_row.text(7) == "20.00 CHF"  # phase Total: only the Planning allocation
-    assert item_row.text(8) == "50.00 CHF"  # Grand total: all allocations (2+3) x 10
+    assert item_row.text(6) == "20 CHF"  # (Planning, Part A): 2 x 10
+    assert item_row.text(7) == "20 CHF"  # phase Total: only the Planning allocation
+    assert item_row.text(8) == "50 CHF"  # Grand total: all allocations (2+3) x 10
     entry_row = rows[2]  # the "011" entry row aggregates its subtree
-    assert entry_row.text(6) == "20.00 CHF"
-    assert entry_row.text(7) == "20.00 CHF"
-    assert entry_row.text(8) == "50.00 CHF"
+    assert entry_row.text(6) == "20 CHF"
+    assert entry_row.text(7) == "20 CHF"
+    assert entry_row.text(8) == "50 CHF"
     # headers of the group columns are right-aligned like the numeric columns
     assert tree.headerItem().textAlignment(6) & Qt.AlignRight
     assert tree.headerItem().textAlignment(7) & Qt.AlignRight
@@ -938,13 +938,13 @@ def test_tree_two_level_grouping_multiple_phases(window):
         "Execution",
     ]
     item_row = item_rows(detail)[0]
-    assert item_row.text(6) == "10.00 CHF"  # (P1, A): 1 x 10
+    assert item_row.text(6) == "10 CHF"  # (P1, A): 1 x 10
     assert item_row.text(7) == "-"  # (P1, B): nothing
-    assert item_row.text(8) == "10.00 CHF"  # P1 Total
+    assert item_row.text(8) == "10 CHF"  # P1 Total
     assert item_row.text(9) == "-"  # (P2, A): nothing
-    assert item_row.text(10) == "20.00 CHF"  # (P2, B): 2 x 10
-    assert item_row.text(11) == "50.00 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
-    assert item_row.text(12) == "60.00 CHF"  # Grand total: all allocations
+    assert item_row.text(10) == "20 CHF"  # (P2, B): 2 x 10
+    assert item_row.text(11) == "50 CHF"  # P2 Total: (P2,B) 20 + (P2,None) 30
+    assert item_row.text(12) == "60 CHF"  # Grand total: all allocations
 
 
 def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(window):
@@ -963,8 +963,8 @@ def test_tree_group_columns_phase_without_subproject_counts_in_phase_total(windo
     item_row = item_rows(detail)[0]
     assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
     assert item_row.text(6) == "-"  # (Planning, Part A): no such combination
-    assert item_row.text(7) == "10.00 CHF"  # phase Total includes the no-subproject row
-    assert item_row.text(8) == "30.00 CHF"  # Grand total includes both rows
+    assert item_row.text(7) == "10 CHF"  # phase Total includes the no-subproject row
+    assert item_row.text(8) == "30 CHF"  # Grand total includes both rows
 
 
 def test_tree_zero_and_missing_costs_shown_as_dash(window):
@@ -1001,7 +1001,7 @@ def test_tree_group_columns_legacy_item_without_allocations(window):
     assert tree_headers(detail.items_tree)[6:] == ["Part A", "Total", "Grand total"]
     assert item_row.text(6) == "-"
     assert item_row.text(7) == "-"  # zero phase total shown as a dash
-    assert item_row.text(8) == "100.00 CHF"  # the whole quantity counts as unassigned
+    assert item_row.text(8) == "100 CHF"  # the whole quantity counts as unassigned
 
 
 def test_tree_subprojects_without_phases_show_unnamed_group(window):
@@ -1017,8 +1017,8 @@ def test_tree_subprojects_without_phases_show_unnamed_group(window):
     assert tree_headers(tree)[6:] == ["Part A", "Grand total"]
     assert detail.group_band.isHidden()  # no phases -> no band
     item_row = item_rows(detail)[0]
-    assert item_row.text(6) == "20.00 CHF"
-    assert item_row.text(7) == "20.00 CHF"
+    assert item_row.text(6) == "20 CHF"
+    assert item_row.text(7) == "20 CHF"
 
 
 def test_items_tree_ignores_stored_removed_total_column_key(tmp_path, qtbot, qapp):
@@ -1228,7 +1228,7 @@ def test_alloc_table_totals_row_is_readonly_last_row(window, qapp):
     table = panel.alloc_table
     totals_row = table.rowCount() - 1
     assert table.item(totals_row, panel.PHASE_COL).text() == "Grand total"
-    assert grand_total_texts(panel) == ("20.00 CHF", "20.00 CHF")
+    assert grand_total_texts(panel) == ("20 CHF", "20 CHF")
     # the whole totals row is read-only
     for col in range(5):
         assert not (table.item(totals_row, col).flags() & Qt.ItemFlag.ItemIsEditable)
@@ -1349,12 +1349,12 @@ def test_detail_save_without_unit_stores_direct_cost(window):
     assert item.use_unit is False
     assert item.quantity == 200.0
     assert item.total_default == 200.0
-    assert detail.total_label.text() == "Total: 200.00 CHF"
+    assert detail.total_label.text() == "Total: 200 CHF"
 
     row = item_rows(detail)[0]
     assert row.text(2) == "-"  # Qty column
     assert row.text(3) == "-"  # Unit price column
-    assert row.text(4) == "200.00 CHF"  # "Local total" column
+    assert row.text(4) == "200 CHF"  # "Local total" column
 
     # edit mode: checkbox unchecked, fields locked, cost column headed "Total"
     # (item currency = project currency: the entered cost is the item's total)

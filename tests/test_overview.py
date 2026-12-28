@@ -40,7 +40,7 @@ def test_overview_lists_projects_as_tree(window):
     assert isinstance(tree, QTreeWidget)
     assert tree.selectionBehavior() == QAbstractItemView.SelectRows
     assert tree_headers(tree) == OVERVIEW_HEADERS
-    assert tree_row(tree, 0) == ["Demo", builtin.name, "", "", "", "0.00 CHF"]
+    assert tree_row(tree, 0) == ["Demo", builtin.name, "", "", "", "0 CHF"]
 
 
 def test_overview_shows_total_column(window):
@@ -57,8 +57,8 @@ def test_overview_shows_total_column(window):
         tree_row(tree, r)[0]: tree_row(tree, r)
         for r in range(len(tree_items(tree)))
     }
-    assert rows["Demo"][TOTAL_COLUMN] == "131.50 CHF"
-    assert rows["Empty"][TOTAL_COLUMN] == "0.00 CHF"
+    assert rows["Demo"][TOTAL_COLUMN] == "132 CHF"
+    assert rows["Empty"][TOTAL_COLUMN] == "0 CHF"
 
 
 def test_overview_totals_update_when_tab_is_shown(window):
@@ -68,10 +68,10 @@ def test_overview_totals_update_when_tab_is_shown(window):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail.refresh()
     # the overview still shows the stale total until it is displayed again
-    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "0.00 CHF"
+    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "0 CHF"
 
     window.show_overview()
-    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "100.00 CHF"
+    assert tree_row(window.overview.tree, 0)[TOTAL_COLUMN] == "100 CHF"
 
 
 def test_overview_double_click_opens_project_tab(window):
@@ -896,8 +896,8 @@ def test_overview_total_uses_the_projects_currency(window):
         tree_row(window.overview.tree, r)[0]: tree_row(window.overview.tree, r)
         for r in range(len(tree_items(window.overview.tree)))
     }
-    assert rows["Dollar"][TOTAL_COLUMN] == "$100.00"
-    assert rows["Euro"][TOTAL_COLUMN] == "100.00 €"
+    assert rows["Dollar"][TOTAL_COLUMN] == "$100"
+    assert rows["Euro"][TOTAL_COLUMN] == "100 €"
 
 
 @pytest.mark.slow

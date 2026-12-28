@@ -15,6 +15,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSettings, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -32,7 +33,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.i18n import LANGUAGE_SETTING_KEY, SYSTEM, language_choices, tr, trf
+from pinke.i18n import (
+    DECIMALS_SETTING_KEY,
+    LANGUAGE_SETTING_KEY,
+    MAX_DECIMALS,
+    SYSTEM,
+    THOUSANDS_SEPARATOR_SETTING_KEY,
+    language_choices,
+    resolve_number_format,
+    tr,
+    trf,
+)
 from pinke.models import Currency, Phase, PREFIX, Project, Subproject, SUFFIX, Unit
 from pinke.storage import Storage
 from pinke.uistyle import make_error_label
@@ -666,12 +677,14 @@ class PreferencesDialog(QDialog):
     """Tabbed dialog for application preferences.
 
     The "General" tab offers the language picker ("System language" the
-    default, English, German) and the maximum undo steps; accepting persists
-    both to QSettings (``i18n/language`` and ``undo/max_steps``) and the
-    caller applies them to the running application. The "Currencies" tab
-    manages the configured currencies directly in the storage (see
-    ``CurrenciesTab``); the "Units of measure" tab manages the configured
-    units of measure the same way (see ``UnitsTab``).
+    default, English, German), the maximum undo steps, and the number format
+    for displayed cost amounts (decimal places and thousands separator; the
+    separator characters follow the selected language); accepting persists
+    them to QSettings (``i18n/language``, ``undo/max_steps``, ``format/decimals``,
+    ``format/thousands_separator``) and the caller applies them to the running
+    application. The "Currencies" tab manages the configured currencies directly
+    in the storage (see ``CurrenciesTab``); the "Units of measure" tab manages
+    the configured units of measure the same way (see ``UnitsTab``).
     """
 
     def __init__(
@@ -693,10 +706,21 @@ class PreferencesDialog(QDialog):
         self.undo_steps_spin.setRange(0, 999)
         self.undo_steps_spin.setValue(self._saved_undo_steps())
 
+        saved_decimals, saved_separator = resolve_number_format(self.settings)
+        self.decimals_spin = QSpinBox()
+        self.decimals_spin.setRange(0, MAX_DECIMALS)
+        self.decimals_spin.setValue(saved_decimals)
+        self.separator_check = QCheckBox()
+        self.separator_check.setChecked(saved_separator)
+        self.format_hint = QLabel(tr("The separators follow the selected language."))
+
         general = QWidget()
         form = QFormLayout(general)
         form.addRow(tr("Language"), self.language_combo)
         form.addRow(tr("Maximum undo steps"), self.undo_steps_spin)
+        form.addRow(tr("Decimal places"), self.decimals_spin)
+        form.addRow(tr("Thousands separator"), self.separator_check)
+        form.addRow(self.format_hint)
 
         self.currencies_tab = CurrenciesTab(storage, self)
         self.units_tab = UnitsTab(storage, self)
@@ -733,10 +757,22 @@ class PreferencesDialog(QDialog):
         """The picked maximum number of undo steps."""
         return self.undo_steps_spin.value()
 
+    def selected_decimals(self) -> int:
+        """The picked number of decimal places for displayed amounts."""
+        return self.decimals_spin.value()
+
+    def selected_thousands_separator(self) -> bool:
+        """Whether displayed amounts use a group separator."""
+        return self.separator_check.isChecked()
+
     def accept(self) -> None:
         """Persist the chosen preferences, then close with Accept."""
         self.settings.setValue(LANGUAGE_SETTING_KEY, self.selected_language())
         self.settings.setValue(UNDO_STEPS_SETTING_KEY, self.selected_undo_steps())
+        self.settings.setValue(DECIMALS_SETTING_KEY, self.selected_decimals())
+        self.settings.setValue(
+            THOUSANDS_SEPARATOR_SETTING_KEY, self.selected_thousands_separator()
+        )
         self.settings.sync()
         super().accept()
 

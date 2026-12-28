@@ -20,7 +20,7 @@ from __future__ import annotations
 import gettext
 from pathlib import Path
 
-from PySide6.QtCore import QLocale
+from PySide6.QtCore import QLocale, QSettings
 
 SYSTEM = "system"
 """Preference value meaning: follow the operating system's locale."""
@@ -31,6 +31,21 @@ FALLBACK_LANGUAGE = ENGLISH
 
 LANGUAGE_SETTING_KEY = "i18n/language"
 """QSettings key of the persisted language preference."""
+
+DECIMALS_SETTING_KEY = "format/decimals"
+"""QSettings key of the persisted decimal-places preference."""
+
+THOUSANDS_SEPARATOR_SETTING_KEY = "format/thousands_separator"
+"""QSettings key of the persisted thousands-separator preference."""
+
+DEFAULT_DECIMALS = 0
+"""Default number of decimal places for displayed cost amounts."""
+
+DEFAULT_THOUSANDS_SEPARATOR = True
+"""Default: displayed cost amounts use a group separator."""
+
+MAX_DECIMALS = 6
+"""Upper bound for the decimal places (matches the Preferences spin box)."""
 
 UI_DOMAIN = "pinke"
 """gettext domain of the user-interface texts (msgid = English source)."""
@@ -48,6 +63,8 @@ LANGUAGE_ENDONYMS: dict[str, str] = {
 """Display names of the available languages (each language names itself)."""
 
 _active_language = ENGLISH
+_active_decimals = DEFAULT_DECIMALS
+_active_thousands_separator = DEFAULT_THOUSANDS_SEPARATOR
 _translations: dict[tuple[str, str], gettext.NullTranslations] = {}
 
 
@@ -102,14 +119,57 @@ LANGUAGE_LOCALES: dict[str, QLocale] = {
 """The QLocale matching each supported interface language."""
 
 
+def set_number_format(decimals: int, thousands_separator: bool) -> None:
+    """Set the active number format for displayed amounts.
+
+    ``decimals`` is clamped to 0..MAX_DECIMALS. The separator characters are
+    not set here; they always follow the active language's locale.
+    """
+    global _active_decimals, _active_thousands_separator
+    _active_decimals = min(max(int(decimals), 0), MAX_DECIMALS)
+    _active_thousands_separator = bool(thousands_separator)
+
+
+def current_decimals() -> int:
+    """The active number of decimal places for displayed amounts."""
+    return _active_decimals
+
+
+def current_thousands_separator() -> bool:
+    """Whether displayed amounts use a group (thousands) separator."""
+    return _active_thousands_separator
+
+
+def resolve_number_format(settings: QSettings) -> tuple[int, bool]:
+    """Read the persisted number-format preference from QSettings.
+
+    Returns (decimals, thousands_separator); missing or malformed values fall
+    back to the defaults (0 decimals, separator on). INI roundtrips may yield
+    strings for the bool, so strings are interpreted case-insensitively.
+    """
+    try:
+        decimals = int(settings.value(DECIMALS_SETTING_KEY, DEFAULT_DECIMALS))
+    except (TypeError, ValueError):
+        decimals = DEFAULT_DECIMALS
+    separator = settings.value(
+        THOUSANDS_SEPARATOR_SETTING_KEY, DEFAULT_THOUSANDS_SEPARATOR
+    )
+    if isinstance(separator, str):
+        separator = separator.strip().lower() == "true"
+    return decimals, bool(separator)
+
+
 def amount_locale() -> QLocale:
     """The locale for number formatting in the active interface language.
 
     Falls back to the C locale (dot decimal separator) for languages without
-    a mapping, matching the English source-text fallback.
+    a mapping, matching the English source-text fallback. The group separator
+    is omitted when the thousands-separator preference is off; the decimal
+    separator always follows the language.
     """
     locale = QLocale(LANGUAGE_LOCALES.get(current_language(), QLocale(QLocale.Language.C)))
-    locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
+    if not _active_thousands_separator:
+        locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
     return locale
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pinke.i18n import amount_locale
+from pinke.i18n import amount_locale, current_decimals
 
 
 @dataclass
@@ -237,17 +237,18 @@ def manual_order_key(obj) -> tuple:
 
 
 def format_amount(value: float, currency: Currency | None = None) -> str:
-    """Format a money amount with two decimals in the active UI language.
+    """Format a money amount in the active UI language and number format.
 
-    The decimal separator follows the interface language (dot for English,
-    comma for German); no group separator is used, matching the previous
-    display. When a ``currency`` is given, its symbol is placed before or
-    after the amount as recorded in ``symbol_position``; a currency without
-    a symbol falls back to its 3-letter code. A symbol before the amount is
-    written without a space ("$100.00"), everything else with one
-    ("100.00 €", "100.00 CHF", "CHF 100.00").
+    The number of decimals comes from the configured preference (default 0);
+    the decimal and group separators follow the interface language (dot
+    decimal / comma group for English, comma decimal / dot group for German),
+    with the group separator omitted when the preference disables it. When a
+    ``currency`` is given, its symbol is placed before or after the amount as
+    recorded in ``symbol_position``; a currency without a symbol falls back to
+    its 3-letter code. A symbol before the amount is written without a space
+    ("$100"), everything else with one ("100 €", "100 CHF", "CHF 100").
     """
-    amount = amount_locale().toString(float(value), "f", 2)
+    amount = amount_locale().toString(float(value), "f", current_decimals())
     if currency is None:
         return amount
     token = currency.symbol or currency.code
