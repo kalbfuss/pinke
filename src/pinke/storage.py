@@ -87,6 +87,10 @@ SEED_CURRENCIES: list[tuple[str, str, str]] = [
 SEED_UNITS: list[tuple[str, str]] = [
     ("h", "Work hours"),
     ("pc", "Pieces"),
+    ("m3", "Volume"),
+    ("m2", "Area"),
+    ("m", "Length"),
+    ("kg", "Mass"),
 ]
 """Units of measure seeded into an empty units table: (code, label).
 

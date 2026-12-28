@@ -4,7 +4,8 @@
 
 Lets users configure the units of measure (Mengeneinheiten) available for
 line items — each with a short unique code and a label — in the Preferences
-dialog, seeded with "h" (Work hours) and "pc" (Pieces) on first start.
+dialog, seeded with "h" (Work hours), "pc" (Pieces), "m3" (Volume), "m2"
+("Area"), "m" (Length), and "kg" (Mass) on first start.
 
 ## Requirements
 
@@ -18,7 +19,7 @@ rejected with an error message when line items still reference its code.
 
 #### Scenario: Viewing the seeded units
 - **WHEN** the user opens the "Units of measure" tab of the Preferences dialog on a fresh database
-- **THEN** "h" with label "Work hours" and "pc" with label "Pieces" are listed
+- **THEN** "h"/"Work hours", "pc"/"Pieces", "m3"/"Volume", "m2"/"Area", "m"/"Length", and "kg"/"Mass" are listed
 
 #### Scenario: Adding a unit
 - **WHEN** the user adds a unit with a new code and a label
@@ -37,14 +38,15 @@ rejected with an error message when line items still reference its code.
 - **THEN** the label is updated and the code stays unchanged
 
 ### Requirement: Seed the built-in units on first start
-The system SHALL seed the units table with "h" ("Work hours") and "pc"
-("Pieces") when it is empty (fresh database), and SHALL leave an existing
+The system SHALL seed the units table with "h" ("Work hours"), "pc"
+("Pieces"), "m3" ("Volume"), "m2" ("Area"), "m" ("Length"), and "kg"
+("Mass") when it is empty (fresh database), and SHALL leave an existing
 table untouched. Seed labels are English source texts translated through
 the active interface language.
 
 #### Scenario: Fresh database
 - **WHEN** the application starts on a new database
-- **THEN** the units table contains exactly "h"/"Work hours" and "pc"/"Pieces"
+- **THEN** the units table contains exactly "h"/"Work hours", "pc"/"Pieces", "m3"/"Volume", "m2"/"Area", "m"/"Length", and "kg"/"Mass"
 
 #### Scenario: Existing database
 - **WHEN** the application starts on a database whose units table is not empty

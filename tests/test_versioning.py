@@ -223,14 +223,14 @@ def test_folder_changes_are_versioned(storage, tmp_path):
 
 def test_unit_changes_are_versioned(storage, tmp_path):
     """Create/update/delete of a unit of measure writes history rows."""
-    unit = storage.create_unit("m2", "Square meters")
+    unit = storage.create_unit("l", "Liters")
     rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
     assert [row.operation_type for row in rows] == [INSERT]
-    assert rows[0].code == "m2" and rows[0].label == "Square meters"
-    storage.update_unit("m2", "m²")
+    assert rows[0].code == "l" and rows[0].label == "Liters"
+    storage.update_unit("l", "Liter")
     rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE]
-    assert rows[-1].label == "m²"
-    storage.delete_unit("m2")
+    assert rows[-1].label == "Liter"
+    storage.delete_unit("l")
     rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]

@@ -1514,26 +1514,30 @@ def test_allocations_survive_snapshot_restore(storage):
 
 
 def test_units_are_seeded_on_first_start(storage):
-    """A fresh database starts with h (Work hours) and pc (Pieces)."""
+    """A fresh database starts with the six built-in units of measure."""
     units = {u.code: u for u in storage.list_units()}
-    assert set(units) == {"h", "pc"}
+    assert set(units) == {"h", "pc", "m3", "m2", "m", "kg"}
     assert units["h"].label == "Work hours"
     assert units["pc"].label == "Pieces"
+    assert units["m3"].label == "Volume"
+    assert units["m2"].label == "Area"
+    assert units["m"].label == "Length"
+    assert units["kg"].label == "Mass"
 
 
 def test_unit_crud(storage):
     """Units of measure can be created, read, updated, and deleted."""
-    created = storage.create_unit("m2", "Square meters")
-    assert created.code == "m2"
-    assert storage.get_unit("m2").label == "Square meters"
-    updated = storage.update_unit("m2", "m²")
-    assert updated.label == "m²"
-    assert updated.code == "m2"  # the code is immutable via update
-    assert storage.update_unit("m2", "x") is not None
+    created = storage.create_unit("l", "Liters")
+    assert created.code == "l"
+    assert storage.get_unit("l").label == "Liters"
+    updated = storage.update_unit("l", "Liter")
+    assert updated.label == "Liter"
+    assert updated.code == "l"  # the code is immutable via update
+    assert storage.update_unit("l", "x") is not None
     assert storage.update_unit("nope", "x") is None  # missing unit
-    storage.delete_unit("m2")
-    assert storage.get_unit("m2") is None
-    storage.delete_unit("m2")  # deleting a missing unit is a no-op
+    storage.delete_unit("l")
+    assert storage.get_unit("l") is None
+    storage.delete_unit("l")  # deleting a missing unit is a no-op
 
 
 def test_unit_code_must_be_unique_and_well_formed(storage):
@@ -1597,13 +1601,13 @@ def test_copy_project_copies_unit_code(storage):
 def test_snapshot_restore_roundtrip_with_units(storage):
     """Snapshots include units and line-item unit codes; restoring undoes edits."""
     before = storage.snapshot()
-    storage.create_unit("m2", "Square meters")
+    storage.create_unit("l", "Liters")
     storage.update_unit("h", "Stunden")
     p = storage.create_project("Demo")
     item = storage.add_line_item(p.id, "w", 1, 1.0, "011", unit_code="pc")
     storage.update_line_item(item.id, "w", 1, 1.0, "011", unit_code="h")
     storage.restore(before)
-    assert [u.code for u in storage.list_units()] == ["h", "pc"]
+    assert [u.code for u in storage.list_units()] == ["h", "kg", "m", "m2", "m3", "pc"]
     assert storage.get_unit("h").label == "Work hours"
     assert storage.line_items_for_project(p.id) == []
 
@@ -1628,7 +1632,7 @@ def test_migration_from_pre_unit_of_measure_database(tmp_path):
 
     s = Storage(db)
     try:
-        assert {u.code for u in s.list_units()} == {"h", "pc"}
+        assert {u.code for u in s.list_units()} == {"h", "pc", "m3", "m2", "m", "kg"}
         # the re-added column is empty: the legacy item has no unit
         assert s.line_items_for_project(p.id)[0].unit_code is None
     finally:

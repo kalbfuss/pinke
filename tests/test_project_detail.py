@@ -1285,6 +1285,10 @@ def test_detail_panel_unit_defaults_to_no_unit_and_lists_configured_units(window
     assert [panel.unit_combo.itemData(i) for i in range(panel.unit_combo.count())] == [
         None,
         "h",
+        "kg",
+        "m",
+        "m2",
+        "m3",
         "pc",
     ]
     assert panel.unit_combo.itemText(1) == "h (Work hours)"

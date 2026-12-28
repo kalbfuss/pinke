@@ -198,7 +198,7 @@ def test_preferences_dialog_has_general_currencies_and_units_tabs(tmp_path, stor
     titles = [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())]
     assert titles == ["General", "Currencies", "Units of measure"]
     assert dialog.currencies_tab.table.rowCount() == 3
-    assert dialog.units_tab.table.rowCount() == 2
+    assert dialog.units_tab.table.rowCount() == 6
 
 
 def test_subproject_dialog_creates_subproject_on_accept(storage, qapp):
@@ -294,12 +294,12 @@ def test_unit_dialog_adds_a_unit(storage, qapp):
 
     dialog = UnitDialog(storage)
     assert dialog.windowTitle() == "Add unit"
-    dialog.code_input.setText("m2")
-    dialog.label_input.setText("Square meters")
+    dialog.code_input.setText("l")
+    dialog.label_input.setText("Liters")
     saved = dialog.save_unit()
     assert saved is not None
-    assert saved.code == "m2"
-    assert storage.get_unit("m2").label == "Square meters"
+    assert saved.code == "l"
+    assert storage.get_unit("l").label == "Liters"
 
 
 def test_unit_dialog_rejects_invalid_input(storage, qapp):
@@ -339,9 +339,16 @@ def test_units_tab_lists_the_seeded_units(storage, qapp):
     from pinke.dialogs import UnitsTab
 
     tab = UnitsTab(storage)
-    assert tab.table.rowCount() == 2
-    rows = [[tab.table.item(r, c).text() for c in range(2)] for r in range(2)]
-    assert rows == [["h", "Work hours"], ["pc", "Pieces"]]
+    assert tab.table.rowCount() == 6
+    rows = [[tab.table.item(r, c).text() for c in range(2)] for r in range(6)]
+    assert rows == [
+        ["h", "Work hours"],
+        ["kg", "Mass"],
+        ["m", "Length"],
+        ["m2", "Area"],
+        ["m3", "Volume"],
+        ["pc", "Pieces"],
+    ]
 
 
 def test_units_tab_add_and_delete(storage, qapp, monkeypatch):
@@ -353,23 +360,23 @@ def test_units_tab_add_and_delete(storage, qapp, monkeypatch):
     tab = UnitsTab(storage)
 
     def fake_exec(dialog):
-        dialog.code_input.setText("m2")
-        dialog.label_input.setText("Square meters")
+        dialog.code_input.setText("l")
+        dialog.label_input.setText("Liters")
         dialog.accept()
         return dialog.result()
 
     monkeypatch.setattr(UnitDialog, "exec", fake_exec)
     tab._add()
-    assert storage.get_unit("m2") is not None
-    assert tab.table.rowCount() == 3
+    assert storage.get_unit("l") is not None
+    assert tab.table.rowCount() == 7
 
-    tab.table.setCurrentCell(1, 0)  # m2 (codes order: h, m2, pc)
+    tab.table.setCurrentCell(2, 0)  # l (codes order: h, kg, l, m, m2, m3, pc)
     monkeypatch.setattr(
         QMessageBox, "question", lambda *a, **k: QMessageBox.Yes
     )
     tab._delete()
-    assert storage.get_unit("m2") is None
-    assert tab.table.rowCount() == 2
+    assert storage.get_unit("l") is None
+    assert tab.table.rowCount() == 6
 
 
 def test_units_tab_delete_in_use_shows_error(storage, qapp, monkeypatch):

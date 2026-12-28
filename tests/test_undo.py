@@ -319,16 +319,16 @@ def test_primary_currency_change_undo_restores_rates_and_totals(facade, storage)
 def test_unit_operations_are_recorded(facade, storage):
     """Unit-of-measure mutations are recorded on the undo stack."""
     wrapped, stack = facade
-    wrapped.create_unit("m2", "Square meters")
-    wrapped.update_unit("m2", "m²")
-    wrapped.delete_unit("m2")
+    wrapped.create_unit("l", "Liters")
+    wrapped.update_unit("l", "Liter")
+    wrapped.delete_unit("l")
     assert stack.can_undo()
     depth = 0
     while stack.can_undo():
         storage.restore(stack.undo(wrapped.snapshot()))
         depth += 1
     assert depth == 3
-    assert [u.code for u in storage.list_units()] == ["h", "pc"]
+    assert [u.code for u in storage.list_units()] == ["h", "kg", "m", "m2", "m3", "pc"]
 
 
 def test_line_item_unit_change_is_recorded(facade, storage):

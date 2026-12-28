@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-28 18:27+0000\n"
+"POT-Creation-Date: 2026-12-28 18:39+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -296,7 +296,7 @@ msgstr ""
 msgid "Label"
 msgstr ""
 
-#: src/pinke/dialogs.py:581 src/pinke/storage.py:1173
+#: src/pinke/dialogs.py:581 src/pinke/storage.py:1177
 msgid "unit of measure does not exist"
 msgstr ""
 
@@ -477,6 +477,22 @@ msgstr ""
 msgid "Pieces"
 msgstr ""
 
+#: src/pinke/i18n.py:347
+msgid "Volume"
+msgstr ""
+
+#: src/pinke/i18n.py:348
+msgid "Area"
+msgstr ""
+
+#: src/pinke/i18n.py:349
+msgid "Length"
+msgstr ""
+
+#: src/pinke/i18n.py:350
+msgid "Mass"
+msgstr ""
+
 #: src/pinke/overview.py:169
 msgid "No projects yet"
 msgstr ""
@@ -514,16 +530,16 @@ msgid "Delete the phase \"{label}\"?"
 msgstr ""
 
 #: src/pinke/overview.py:601 src/pinke/overview.py:752
-#: src/pinke/overview.py:779 src/pinke/storage.py:1268
-#: src/pinke/storage.py:1417 src/pinke/storage.py:1463
-#: src/pinke/storage.py:1523 src/pinke/storage.py:1554
-#: src/pinke/storage.py:1609 src/pinke/storage.py:1732
-#: src/pinke/storage.py:1751
+#: src/pinke/overview.py:779 src/pinke/storage.py:1272
+#: src/pinke/storage.py:1421 src/pinke/storage.py:1467
+#: src/pinke/storage.py:1527 src/pinke/storage.py:1558
+#: src/pinke/storage.py:1613 src/pinke/storage.py:1736
+#: src/pinke/storage.py:1755
 msgid "project does not exist"
 msgstr ""
 
 #: src/pinke/overview.py:626 src/pinke/overview.py:750
-#: src/pinke/overview.py:773 src/pinke/storage.py:1067
+#: src/pinke/overview.py:773 src/pinke/storage.py:1071
 msgid "folder does not exist"
 msgstr ""
 
@@ -647,7 +663,7 @@ msgstr ""
 msgid "CBS code is not a lowest-level entry"
 msgstr ""
 
-#: src/pinke/project_detail.py:715 src/pinke/storage.py:1414
+#: src/pinke/project_detail.py:715 src/pinke/storage.py:1418
 msgid "line item does not exist"
 msgstr ""
 
@@ -664,81 +680,81 @@ msgstr ""
 msgid "select a line item first"
 msgstr ""
 
-#: src/pinke/storage.py:693
+#: src/pinke/storage.py:697
 msgid "built-in CBS template is missing"
 msgstr ""
 
-#: src/pinke/storage.py:1065
+#: src/pinke/storage.py:1069
 msgid "folder cannot be its own parent"
 msgstr ""
 
-#: src/pinke/storage.py:1069
+#: src/pinke/storage.py:1073
 msgid "folder parent reference would create a cycle"
 msgstr ""
 
-#: src/pinke/storage.py:1078
+#: src/pinke/storage.py:1082
 msgid "currency does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:1115
+#: src/pinke/storage.py:1119
 #, python-brace-format
 msgid "currency code {code!r} already exists"
 msgstr ""
 
-#: src/pinke/storage.py:1163
+#: src/pinke/storage.py:1167
 msgid "currency is still in use and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1202
+#: src/pinke/storage.py:1206
 #, python-brace-format
 msgid "unit code {code!r} already exists"
 msgstr ""
 
-#: src/pinke/storage.py:1238
+#: src/pinke/storage.py:1242
 msgid "unit of measure is still in use and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1423
+#: src/pinke/storage.py:1427
 msgid "phase does not belong to the project"
 msgstr ""
 
-#: src/pinke/storage.py:1425
+#: src/pinke/storage.py:1429
 msgid "subproject does not belong to the project"
 msgstr ""
 
-#: src/pinke/storage.py:1531
+#: src/pinke/storage.py:1535
 msgid "invalid subproject order"
 msgstr ""
 
-#: src/pinke/storage.py:1617
+#: src/pinke/storage.py:1621
 msgid "invalid phase order"
 msgstr ""
 
-#: src/pinke/storage.py:1754
+#: src/pinke/storage.py:1758
 msgid "currency is the project's primary currency"
 msgstr ""
 
-#: src/pinke/storage.py:1756
+#: src/pinke/storage.py:1760
 msgid "currency is not used by line items of this project"
 msgstr ""
 
-#: src/pinke/storage.py:1811
+#: src/pinke/storage.py:1815
 msgid "built-in CBS template cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1827
+#: src/pinke/storage.py:1831
 msgid "template does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:1890
+#: src/pinke/storage.py:1894
 msgid "entry does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:2091
+#: src/pinke/storage.py:2095
 msgid "project has no CBS template"
 msgstr ""
 
-#: src/pinke/storage.py:2094
+#: src/pinke/storage.py:2098
 msgid "project's CBS template does not exist"
 msgstr ""
 

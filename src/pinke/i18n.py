@@ -344,3 +344,7 @@ def _declare_variable_msgids() -> None:
     # seed labels of the units of measure, translated via tr(unit.label)
     tr("Work hours")
     tr("Pieces")
+    tr("Volume")
+    tr("Area")
+    tr("Length")
+    tr("Mass")
