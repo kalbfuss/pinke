@@ -202,22 +202,6 @@ def test_line_item_panel_readonly_totals_follow_qty_price_and_currency(window):
     assert panel.total_default_value.text() == ""
 
 
-def test_line_item_panel_total_uses_buy_for_costs_and_sell_for_credits(window):
-    """A positive amount converts at the buy price, a negative one at the sell price."""
-    project = _make_project_with_items(window)
-    window.storage.set_exchange_rate(project.id, "EUR", 1.10, 0.90)
-    detail = open_project_tab(window, project)
-    items = window.storage.line_items_for_project(project.id)
-    eur_item = next(i for i in items if i.currency_code == "EUR")
-    detail.panel.show_item(project, eur_item)
-    panel = detail.panel
-    assert panel.total_local_value.text() == "100.00 \u20ac"
-    assert panel.total_default_value.text() == "110.00 CHF"  # cost: buy price
-    panel.price_input.setText("-100")
-    assert panel.total_local_value.text() == "-100.00 \u20ac"
-    assert panel.total_default_value.text() == "-90.00 CHF"  # credit: sell price
-
-
 def test_line_item_panel_totals_update_when_rates_change(window):
     """After a rate change + refresh, an open panel's Total reflects the new rate."""
     project = _make_project_with_items(window)

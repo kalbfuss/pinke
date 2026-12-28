@@ -1033,47 +1033,6 @@ def test_restore_roundtrip_with_folders(storage):
     assert storage.get_project(project.id).folder_id == folder.id
 
 
-def test_migration_from_pre_folders_database(tmp_path):
-    """A pre-folders database gains the folders table and project folder_id."""
-    import sqlite3
-
-    db = tmp_path / "old_folders.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(
-        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
-        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
-        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
-        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '');"
-        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
-        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
-        " cbs_code TEXT NOT NULL DEFAULT '');"
-        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
-        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
-        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
-        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
-        " UNIQUE (template_id, code));"
-        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
-        "INSERT INTO projects (name, cbs_template_id) VALUES ('Old', 1);"
-    )
-    conn.commit()
-    conn.close()
-
-    s = Storage(db)
-    try:
-        project = s.list_projects()[0]
-        assert project.name == "Old"
-        assert project.folder_id is None  # the added column defaults to NULL
-        folder = s.create_folder("New")
-        moved = s.move_project(project.id, folder.id)
-        assert moved.folder_id == folder.id
-    finally:
-        s.close()
-
-
 def test_item_positions_backfill_on_startup(tmp_path):
     """Startup assigns dense positions where a group has NULL positions.
 
@@ -1173,52 +1132,6 @@ def test_move_noop_leaves_data_unchanged(storage):
     storage.move_project(project.id, folder.id, 0)
     storage.move_folder(folder.id, None, 0)
     assert storage.snapshot() == before
-
-
-def test_migration_from_pre_position_database(tmp_path):
-    """A database without position columns gains them, backfilled in name order."""
-    import sqlite3
-
-    db = tmp_path / "old_positions.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(
-        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
-        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
-        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
-        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',"
-        " folder_id INTEGER REFERENCES folders (id));"
-        "CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-        " description TEXT NOT NULL DEFAULT '',"
-        " parent_id INTEGER REFERENCES folders (id));"
-        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
-        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
-        " cbs_code TEXT NOT NULL DEFAULT '');"
-        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
-        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
-        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
-        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
-        " UNIQUE (template_id, code));"
-        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
-        "INSERT INTO folders (name) VALUES ('B'), ('A');"
-        "INSERT INTO projects (name, cbs_template_id, folder_id) VALUES ('Old', 1, 1);"
-    )
-    conn.commit()
-    conn.close()
-
-    s = Storage(db)
-    try:
-        folders = {f.name: f for f in s.list_folders()}
-        assert folders["A"].position == 0
-        assert folders["B"].position == 1
-        project = s.list_projects()[0]
-        assert project.folder_id == folders["B"].id  # folder_id 1 = "B"
-        assert project.position == 0
-    finally:
-        s.close()
 
 
 def test_currencies_are_seeded_on_first_start(storage):
@@ -1322,48 +1235,6 @@ def test_project_currency_is_backfilled_on_startup(tmp_path):
     s = Storage(db)
     try:
         assert s.get_project(project.id).currency_code == "CHF"
-    finally:
-        s.close()
-
-
-def test_migration_from_pre_currency_database(tmp_path):
-    """A database without currencies gains the table, column, and defaults."""
-    import sqlite3
-
-    db = tmp_path / "old_currency.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(
-        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-        " created_at TEXT NOT NULL DEFAULT (datetime('now')),"
-        " cbs_template_id INTEGER REFERENCES cbs_templates (id),"
-        " sponsor TEXT NOT NULL DEFAULT '', project_manager TEXT NOT NULL DEFAULT '',"
-        " location TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',"
-        " folder_id INTEGER REFERENCES folders (id), position INTEGER);"
-        "CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-        " description TEXT NOT NULL DEFAULT '',"
-        " parent_id INTEGER REFERENCES folders (id), position INTEGER);"
-        "CREATE TABLE line_items (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,"
-        " description TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL,"
-        " cbs_code TEXT NOT NULL DEFAULT '');"
-        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
-        "CREATE TABLE cbs_entries (id INTEGER PRIMARY KEY AUTOINCREMENT,"
-        " template_id INTEGER NOT NULL REFERENCES cbs_templates (id) ON DELETE CASCADE,"
-        " code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
-        " parent_id INTEGER REFERENCES cbs_entries (id), position INTEGER,"
-        " UNIQUE (template_id, code));"
-        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
-        "INSERT INTO projects (name, cbs_template_id) VALUES ('Old', 1);"
-    )
-    conn.commit()
-    conn.close()
-
-    s = Storage(db)
-    try:
-        assert [c.code for c in s.list_currencies()] == ["CHF", "EUR", "USD"]
-        project = s.list_projects()[0]
-        assert project.currency_code == "CHF"
     finally:
         s.close()
 

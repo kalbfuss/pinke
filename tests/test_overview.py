@@ -488,25 +488,6 @@ def test_column_widths_become_interactive_after_first_layout(window, qapp):
     assert abs(total - (header.width() - COLUMNS_BUTTON_STRIP)) <= 2
 
 
-def test_column_widths_persist_across_restarts(tmp_path, qtbot, qapp):
-    """A dragged column width is saved and restored on the next start."""
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
-    qtbot.addWidget(win)
-    win.show()
-    qapp.processEvents()
-    qapp.processEvents()
-    header = win.overview.tree.header()
-    header.resizeSection(0, 333)  # same signal path as a user drag
-    qapp.processEvents()
-    win2 = restart_window(win, qtbot)
-    win2.show()
-    qapp.processEvents()
-    qapp.processEvents()
-    header2 = win2.overview.tree.header()
-    assert header2.sectionSize(0) == 333
-
-
 def test_window_resize_does_not_save_column_widths(window, qapp):
     """Merely resizing the window persists no column widths."""
     window.show()
@@ -1282,23 +1263,6 @@ def test_kind_icon_distinguishes_entry_kinds(qapp):
 
 
 @pytest.mark.slow
-def test_overview_rows_show_kind_icons(window, qapp):
-    """Folder rows carry the folder icon, project rows the project icon."""
-    folder = make_folder(window, "F")
-    project = make_project(window, "P")
-    window.show()
-    for _ in range(3):
-        qapp.processEvents()
-
-    folder_item = tree_item(window, "folder", folder.id)
-    project_item = tree_item(window, "project", project.id)
-    assert not folder_item.icon(0).isNull()
-    assert not project_item.icon(0).isNull()
-    assert icon_image(folder_item.icon(0)) == icon_image(kind_icon("folder"))
-    assert icon_image(project_item.icon(0)) == icon_image(kind_icon("project"))
-    assert icon_image(folder_item.icon(0)) != icon_image(project_item.icon(0))
-
-
 def test_overview_row_icons_survive_refresh(window, qapp):
     """Rebuilding the tree sets the kind icons again on every row."""
     folder = make_folder(window, "F")

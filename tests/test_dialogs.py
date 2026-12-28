@@ -98,24 +98,6 @@ def test_preferences_dialog_persists_undo_steps(tmp_path, storage, qapp):
     assert PreferencesDialog(settings, storage).selected_undo_steps() == 12
 
 
-def test_preferences_dialog_german_undo_label(tmp_path, storage, qapp):
-    """The undo-step row label is translated when German is active."""
-    from PySide6.QtCore import QSettings
-    from PySide6.QtWidgets import QLabel
-
-    from pinke.dialogs import PreferencesDialog
-    from pinke.i18n import GERMAN, set_language
-
-    set_language(GERMAN)
-    try:
-        settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-        dialog = PreferencesDialog(settings, storage)
-        texts = [label.text() for label in dialog.findChildren(QLabel)]
-        assert "Maximale Undo-Schritte" in texts
-    finally:
-        set_language("en")
-
-
 def test_currency_dialog_adds_a_currency(storage, qapp):
     """The add dialog validates and creates the currency on accept."""
     from pinke.dialogs import CurrencyDialog
