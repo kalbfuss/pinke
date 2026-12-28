@@ -125,15 +125,17 @@ boundaries and SHALL persist them per table across restarts. Every column
 SHALL have a content-derived minimum width that layout never undershoots;
 when space runs out, columns overflow past the window edge (horizontal
 scrollbar) instead. The last column absorbs remaining space so tables fill
-the view width — the line-item table is exempt and always content-fits its
-columns (see line-item-estimation).
+the view width — the project overview and the line-item table are exempt
+and always content-fit their columns (each at its content plus the spacing
+allowance, every column width user-adjustable and persisted; see
+project-management and line-item-estimation).
 
 #### Scenario: Resizing the window
 - **WHEN** the user widens or narrows the main window
-- **THEN** the table still fills the available width
+- **THEN** a stretching table (e.g. the CBS template list) still fills the available width, while the project overview and the line-item table stay content-fitted
 
 #### Scenario: First run without saved widths
-- **WHEN** no column widths have been saved for a table
+- **WHEN** no column widths have been saved for a stretching table
 - **THEN** its columns stretch to fill the available width, each at least at its content minimum
 
 #### Scenario: Dragging a column boundary
@@ -151,7 +153,6 @@ columns (see line-item-estimation).
 #### Scenario: Adjusted widths persist across restarts
 - **WHEN** the user adjusts column widths, quits, and relaunches the application
 - **THEN** the table shows the adjusted widths again
-
 ### Requirement: Column width provides the spacing between columns
 Every table and tree SHALL size each column from its content plus a fixed
 spacing allowance, so the content is fully visible and keeps sufficient

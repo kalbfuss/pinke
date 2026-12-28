@@ -24,8 +24,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -65,114 +63,6 @@ from pinke.validation import (
     require_symbol_position,
     require_unit_code,
 )
-
-
-class ColumnsDialog(QDialog):
-    """Modal dialog for choosing the visible overview columns and their order.
-
-    Receives the column definitions as ``(key, header msgid, locked)``
-    tuples, the currently visible keys, and the current column order; the
-    columns are listed as checkable rows in that order, and Up/Down buttons
-    move the selected row (the same pattern as the CBS entry editor). The
-    locked Name column stays checked and first: its row cannot be moved and
-    no row can move above it. The owning screen reads ``visible_keys()``
-    and ``ordered_keys()`` after acceptance and persists both. All texts go
-    through ``tr()``.
-    """
-
-    def __init__(
-        self,
-        columns: list[tuple[str, str, bool]],
-        visible_keys: list[str],
-        ordered_keys: list[str],
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(tr("Columns"))
-        self._locked_key = next(
-            (key for key, _label, locked in columns if locked), None
-        )
-        by_key = {key: (label, locked) for key, label, locked in columns}
-
-        self.list = QListWidget()
-        for key in ordered_keys:
-            label, locked = by_key[key]
-            item = QListWidgetItem(tr(label))
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setFlags(
-                Qt.ItemFlag.ItemIsEnabled
-                | Qt.ItemFlag.ItemIsSelectable
-                | Qt.ItemFlag.ItemIsUserCheckable
-            )
-            item.setCheckState(
-                Qt.CheckState.Checked
-                if locked or key in visible_keys
-                else Qt.CheckState.Unchecked
-            )
-            self.list.addItem(item)
-        self.list.itemChanged.connect(self._on_item_changed)
-        self.list.currentRowChanged.connect(self._update_move_buttons)
-
-        self.up_button = QPushButton(tr("Up"))
-        self.down_button = QPushButton(tr("Down"))
-        self.up_button.clicked.connect(lambda: self._move_current(-1))
-        self.down_button.clicked.connect(lambda: self._move_current(1))
-        move_buttons = QVBoxLayout()
-        move_buttons.addWidget(self.up_button)
-        move_buttons.addWidget(self.down_button)
-        move_buttons.addStretch(1)
-
-        row = QHBoxLayout()
-        row.addWidget(self.list, 1)
-        row.addLayout(move_buttons)
-
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-
-        layout = QVBoxLayout(self)
-        layout.addLayout(row)
-        layout.addWidget(self.buttons)
-        self._update_move_buttons()
-
-    def _on_item_changed(self, item: QListWidgetItem) -> None:
-        """Keep the locked column checked when the user toggles it."""
-        if (
-            item.data(Qt.ItemDataRole.UserRole) == self._locked_key
-            and item.checkState() != Qt.CheckState.Checked
-        ):
-            item.setCheckState(Qt.CheckState.Checked)
-
-    def _move_current(self, delta: int) -> None:
-        """Move the selected row by delta; the locked first row never moves."""
-        row = self.list.currentRow()
-        target = row + delta
-        if row <= 0 or not 1 <= target < self.list.count():
-            return  # the first (locked) row stays first; nothing moves above it
-        item = self.list.takeItem(row)
-        self.list.insertItem(target, item)
-        self.list.setCurrentRow(target)
-
-    def _update_move_buttons(self, *args: object) -> None:
-        """Enable Up/Down only when the selected row can actually move."""
-        row = self.list.currentRow()
-        self.up_button.setEnabled(row > 1)
-        self.down_button.setEnabled(0 < row < self.list.count() - 1)
-
-    def visible_keys(self) -> list[str]:
-        """The keys of the checked columns, in list order."""
-        return [
-            self.list.item(row).data(Qt.ItemDataRole.UserRole)
-            for row in range(self.list.count())
-            if self.list.item(row).checkState() == Qt.CheckState.Checked
-        ]
-
-    def ordered_keys(self) -> list[str]:
-        """All column keys in list order."""
-        return [
-            self.list.item(row).data(Qt.ItemDataRole.UserRole)
-            for row in range(self.list.count())
-        ]
 
 
 def _position_label(position: str) -> str:

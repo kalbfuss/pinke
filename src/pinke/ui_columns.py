@@ -1,29 +1,19 @@
-"""Column machinery for pinke's tables and trees: the column registries and
-the persisted, user-configurable column widths, visibility, and order.
+"""Column machinery for pinke's tables and trees: the column registries, the
+fixed visible columns of the app's main trees, and the persisted,
+user-resizable column widths.
 
 Split out of ``ui_helpers`` (change ``ui-code-reuse``) together with the
 table and tree building blocks (``ui_tables`` / ``ui_trees``).
 """
 from __future__ import annotations
-from collections.abc import Callable
-from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
-    QDialog,
     QHeaderView,
     QTableWidget,
-    QToolButton,
     QTreeWidget,
     QTreeWidgetItemIterator,
 )
-
-from pinke.i18n import tr
-from pinke.ui_helpers import make_glyph_icon
-
-if TYPE_CHECKING:
-    from pinke.ui_tables import TableSort
-    from pinke.ui_trees import TreeSort
 
 OVERVIEW_COLUMNS: list[tuple[str, str, bool]] = [
     ("name", "Name", True),
@@ -35,12 +25,14 @@ OVERVIEW_COLUMNS: list[tuple[str, str, bool]] = [
 ]
 """Overview tree columns as (key, header msgid, locked) in display order.
 
-The tree always has all columns with stable indices; visibility is pure
-header state. Locked columns (Name) are always visible.
+The tree always has all columns with stable indices; only the
+``DEFAULT_OVERVIEW_COLUMNS`` are visible, the rest stay hidden (there is no
+configuration UI). The locked Name column is always visible and first.
 """
 
-DEFAULT_OVERVIEW_COLUMNS = ("name", "sponsor", "manager", "location", "total")
-"""Column keys visible when no configuration is stored."""
+DEFAULT_OVERVIEW_COLUMNS = ("name", "sponsor", "manager", "total")
+"""The fixed visible column keys of the overview: Name, Sponsor, Project
+manager, and Total; CBS and Location are always hidden."""
 
 OVERVIEW_COLUMN_INDEX = {
     key: index for index, (key, _label, _locked) in enumerate(OVERVIEW_COLUMNS)
@@ -49,9 +41,6 @@ OVERVIEW_COLUMN_INDEX = {
 
 TOTAL_COLUMN_INDEX = OVERVIEW_COLUMN_INDEX["total"]
 """Fixed index of the Total column in the overview tree."""
-
-COLUMNS_BUTTON_STRIP = 26
-"""Pixel strip reserved at the header's right end for the columns button."""
 
 ITEM_COLUMNS: list[tuple[str, str, bool]] = [
     ("code", "CBS code", True),
@@ -524,26 +513,18 @@ class ColumnWidths(QObject):
 
 
 class ColumnConfig(QObject):
-    """Column visibility, order, and widths for one table or tree.
+    """Fixed visible columns and persisted, user-resizable widths for one table or tree.
 
-    Generalizes the overview's column machinery for reuse on any
-    ``QTableWidget``/``QTreeWidget`` with a registry of
-    ``(key, header msgid, locked)`` columns. The visible keys persist
-    under ``columns/<key>Visible``, the visual order of all keys under
-    ``columns/<key>Order``; the column widths live in a ``ColumnWidths``
-    under ``columns/<key>``, persisted by column identity. With
-    ``configurable=True`` (the default) a gear button at the header's right
-    end opens the ``ColumnsDialog``, and dragging header sections reorders
-    the columns, with the locked column (e.g. Name) always kept first.
-    With ``configurable=False`` there is no button, the header sections are
-    not movable, no order is persisted, and the visible columns are fixed to
-    ``default_visible`` — stored ``columns/<key>Visible``/``...Order``
-    settings are ignored. Hiding the sorted column clears the passed
-    ``sort`` (a ``TableSort``/``TreeSort``). ``on_change`` runs after a
-    configuration application so the owning screen can rebuild its rows.
-    ``stretch_last`` is passed through to the ``ColumnWidths``: with False
-    the table's columns are content-fitted instead of stretching the last
-    column to fill the width.
+    The registry of ``(key, header msgid, locked)`` columns gives every
+    column a stable logical index; only the ``default_visible`` keys are
+    shown, all other columns stay hidden. There is no UI to change the
+    visibility or the order: the header sections are not movable, and no
+    visibility or order settings are read or written (stored ones are
+    ignored). The column widths live in a ``ColumnWidths`` under
+    ``columns/<key>``, persisted by column identity: every column is
+    content-fitted (its content plus the spacing allowance to the
+    neighboring columns), the user can resize any column by dragging its
+    header boundary, and the widths are restored on restart.
     """
 
     def __init__(
@@ -552,52 +533,28 @@ class ColumnConfig(QObject):
         settings: QSettings,
         key: str,
         columns: list[tuple[str, str, bool]],
-        sort: TableSort | TreeSort | None = None,
         default_visible: tuple[str, ...] | None = None,
-        on_change: Callable[[], None] | None = None,
-        stretch_last: bool = True,
-        configurable: bool = True,
     ) -> None:
         super().__init__(table)
         self.table = table
         self.settings = settings
         self.key = key
         self.columns = columns
-        self.sort = sort
-        self._on_change = on_change
-        self._configurable = configurable
         self._default_visible = tuple(
             default_visible or [column_key for column_key, _label, _locked in columns]
         )
-        self._index = {
-            column_key: index
-            for index, (column_key, _label, _locked) in enumerate(columns)
-        }
-        self._locked_key = next(
-            (column_key for column_key, _label, locked in columns if locked), None
-        )
-        self._moving_locked = False
-        self._applying = False
         header = self._header()
-        header.setSectionsMovable(configurable)
-        # order and visibility before ColumnWidths validates the saved widths
-        self._apply_column_order()
+        header.setSectionsMovable(False)
+        # fixed visibility before ColumnWidths validates the saved widths
         self._apply_column_visibility()
         self.column_widths = ColumnWidths(
             table,
             settings,
             key,
-            right_strip=COLUMNS_BUTTON_STRIP if configurable else 0,
+            right_strip=0,
             column_keys=[column_key for column_key, _label, _locked in columns],
-            stretch_last=stretch_last,
+            stretch_last=False,  # content-fitted columns, no stretch
         )
-        if configurable:
-            header.sectionMoved.connect(self._on_section_moved)
-            self.button = QToolButton(table)
-            self.button.setIcon(make_glyph_icon("⚙", 16))
-            self.button.clicked.connect(self.open_dialog)
-            table.installEventFilter(self)
-            self._place_button()
 
     def _header(self) -> QHeaderView:
         """The header view of the table or tree."""
@@ -605,85 +562,16 @@ class ColumnConfig(QObject):
             return self.table.header()
         return self.table.horizontalHeader()
 
-    def _visible_setting_key(self) -> str:
-        """The QSettings key of the configured visible column keys."""
-        return f"columns/{self.key}Visible"
-
-    def _order_setting_key(self) -> str:
-        """The QSettings key of the configured column order (visual, all keys)."""
-        return f"columns/{self.key}Order"
-
-    def _setting_parts(self, raw: object) -> list[str]:
-        """Normalize a QSettings value to a list of strings."""
-        if isinstance(raw, (list, tuple)):
-            return [str(part) for part in raw]
-        return str(raw).split(",")
-
     def visible_keys(self) -> list[str]:
-        """The configured visible column keys; the locked key is always included.
-
-        Unknown keys are dropped; an absent or unusable setting falls back
-        to the default column set. With ``configurable=False`` the columns are
-        fixed: the default set is returned and stored settings are ignored.
-        """
-        if not self._configurable:
-            return list(self._default_visible)
-        raw = self.settings.value(self._visible_setting_key())
-        if raw is None:
-            return list(self._default_visible)
-        parts = self._setting_parts(raw)
-        keys = [
-            column_key
-            for column_key, _label, _locked in self.columns
-            if column_key in parts
-        ]
-        if self._locked_key is not None and self._locked_key not in keys:
-            keys.insert(0, self._locked_key)
-        return keys or list(self._default_visible)
-
-    def order_keys(self) -> list[str]:
-        """The persisted column order: known keys, deduplicated, locked first.
-
-        Missing keys append in registry order; an absent setting yields the
-        registry order. With ``configurable=False`` the registry order is
-        fixed and stored settings are ignored.
-        """
-        known = [column_key for column_key, _label, _locked in self.columns]
-        if not self._configurable:
-            return known
-        raw = self.settings.value(self._order_setting_key())
-        if raw is None:
-            return known
-        keys: list[str] = []
-        for part in self._setting_parts(raw):
-            column_key = part.strip()
-            if column_key in known and column_key not in keys:
-                keys.append(column_key)
-        keys += [column_key for column_key in known if column_key not in keys]
-        if self._locked_key is not None:
-            keys.remove(self._locked_key)
-            keys.insert(0, self._locked_key)
-        return keys
-
-    def _apply_column_order(self) -> None:
-        """Move the header sections into the persisted visual order.
-
-        Sections are placed left to right; already-placed sections are not
-        disturbed. Runs at construction before the ``sectionMoved`` listener
-        is connected.
-        """
-        header = self._header()
-        for visual, column_key in enumerate(self.order_keys()):
-            logical = self._index[column_key]
-            header.moveSection(header.visualIndex(logical), visual)
+        """The fixed visible column keys."""
+        return list(self._default_visible)
 
     def _apply_column_visibility(self) -> None:
-        """Show/hide the header sections per the configured visible columns.
+        """Show/hide the header sections per the fixed visible columns.
 
         Runs inside the ``ColumnWidths`` update pause when it exists, so
         the transient section resize signals of ``setSectionHidden`` are
-        never treated as user drags. Hiding the sorted column resets the
-        sorting to the manual order.
+        never treated as user drags.
         """
         visible = set(self.visible_keys())
         header = self._header()
@@ -696,113 +584,3 @@ class ColumnConfig(QObject):
         finally:
             if widths is not None:
                 widths.end_update()
-        if (
-            self.sort is not None
-            and self.sort.column is not None
-            and header.isSectionHidden(self.sort.column)
-        ):
-            self.sort.clear()  # a hidden sort column resets to manual order
-
-    def _save_column_order(self) -> None:
-        """Persist the visual order of all columns, including hidden ones."""
-        header = self._header()
-        logicals = sorted(
-            range(header.count()), key=lambda column: header.visualIndex(column)
-        )
-        # dynamic columns beyond the registry (e.g. group columns) have no key
-        keys = [
-            self.columns[column][0]
-            for column in logicals
-            if column < len(self.columns)
-        ]
-        self.settings.setValue(self._order_setting_key(), ",".join(keys))
-
-    def _on_section_moved(
-        self, logical: int, old_visual: int, new_visual: int
-    ) -> None:
-        """Keep the locked column first, persist the order, re-lay out widths.
-
-        When the locked column is not first (dragged away, or another column
-        dragged to the front), it is moved back to visual position 0; the
-        ``_moving_locked`` guard ignores the nested ``sectionMoved`` emission
-        of that correction move, and ``_applying`` ignores the programmatic
-        moves of a dialog application.
-        """
-        if self._moving_locked or self._applying:
-            return
-        header = self._header()
-        if self._locked_key is not None:
-            locked = self._index[self._locked_key]
-            if header.visualIndex(locked) != 0:
-                self._moving_locked = True
-                try:
-                    header.moveSection(header.visualIndex(locked), 0)
-                finally:
-                    self._moving_locked = False
-        self._save_column_order()
-        self.column_widths.refresh_layout()
-
-    def open_dialog(self) -> None:
-        """Open the column dialog, persist visibility and order, and apply both."""
-        from pinke.dialogs import ColumnsDialog  # local import: dialogs imports this module
-
-        dialog = ColumnsDialog(
-            self.columns,
-            self.visible_keys(),
-            self.order_keys(),
-            self.table,
-        )
-        if dialog.exec() != QDialog.Accepted:
-            return
-        self._apply_configuration(dialog.visible_keys(), dialog.ordered_keys())
-
-    def _apply_configuration(
-        self, visible_keys: list[str], ordered_keys: list[str]
-    ) -> None:
-        """Persist the visible columns and their order, then apply both."""
-        self.settings.setValue(
-            self._visible_setting_key(), ",".join(visible_keys)
-        )
-        self.settings.setValue(
-            self._order_setting_key(), ",".join(ordered_keys)
-        )
-        self._apply_column_configuration()
-
-    def _apply_column_configuration(self) -> None:
-        """Apply the persisted order and visibility after a dialog change.
-
-        The ``_applying`` guard keeps the programmatic section moves from
-        triggering the ``sectionMoved`` handler (which would re-save
-        intermediate orders); the layout is refreshed once at the end.
-        """
-        self._applying = True
-        try:
-            self._apply_column_order()
-            self._apply_column_visibility()
-        finally:
-            self._applying = False
-        self.column_widths.refresh_layout()
-        if self._on_change is not None:
-            self._on_change()
-
-    def _place_button(self) -> None:
-        """Keep the columns button at the right end of the header row."""
-        self.button.setFixedSize(
-            COLUMNS_BUTTON_STRIP - 2, max(18, self._header().height())
-        )
-        self.button.move(self.table.width() - self.button.width() - 2, 0)
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Reposition the columns button when the table is resized."""
-        if (
-            self._configurable
-            and watched is self.table
-            and event.type() == QEvent.Type.Resize
-        ):
-            self._place_button()
-        return super().eventFilter(watched, event)
-
-    def retranslate(self) -> None:
-        """Re-apply the active language to the button tooltip."""
-        if self._configurable:
-            self.button.setToolTip(tr("Configure columns"))

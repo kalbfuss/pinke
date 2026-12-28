@@ -31,13 +31,13 @@ The system SHALL show every stored project in the project overview as a
 tree widget (QTreeWidget) with a header row, listing each project by name
 inside its folder hierarchy (top-level projects at the root), with
 whole-row selection. The tree SHALL offer the columns Name, CBS, Sponsor,
-Project manager, Location, and Total; the visible columns SHALL be
-configurable per the "Configure the overview columns" requirement, with
-Name, Sponsor, Project manager, Location, and Total visible by default.
+Project manager, Location, and Total; the visible columns are fixed to
+Name, Sponsor, Project manager, and Total (see the fixed-columns
+requirement), CBS and Location are always hidden.
 
 #### Scenario: Viewing the project list
-- **WHEN** the project overview tab is displayed with the default configuration
-- **THEN** every stored project is listed by name in the tree under the headers Name, Sponsor, Project manager, Location, and Total, nested inside its folder
+- **WHEN** the project overview tab is displayed
+- **THEN** every stored project is listed by name in the tree under the headers Name, Sponsor, Project manager, and Total, nested inside its folder
 
 #### Scenario: Selecting a project row
 - **WHEN** the user clicks a project's row in the overview tree
@@ -171,71 +171,33 @@ at a glance. The icons SHALL be the platform's native standard icons.
 - **THEN** every project row shows a document icon in front of its name,
   visually distinct from the folder icon
 
-### Requirement: Configure the overview columns
-The system SHALL let users choose which overview columns are visible via a
-dialog opened from a button at the right end of the tree's header row. The
-Name column SHALL always be visible and SHALL NOT be hideable. The chosen
-columns SHALL be persisted in the preferences and restored on the next
-start; hiding the sorted column SHALL reset the sorting to the manual order.
+### Requirement: Fixed columns of the project overview
+The project overview SHALL show exactly the columns Name, Sponsor, Project
+manager, and Total; the CBS and Location columns SHALL always be hidden.
+There SHALL be no button, menu, or dialog to configure the visible columns
+of the overview (no gear symbol in its header), and its column order SHALL
+NOT be changeable (the header sections are not movable). A persisted column
+configuration for the overview SHALL be ignored: the fixed columns are shown
+regardless of stored settings. The columns SHALL be content-fitted (content
+plus the spacing allowance to the neighboring columns), the user SHALL be
+able to adjust every column's width by dragging its header boundary, and the
+widths SHALL be persisted per column and restored on the next start.
 
-#### Scenario: Opening the column dialog
-- **WHEN** the user clicks the gear button at the right end of the header row
-- **THEN** a dialog lists every column with a checkbox, Name checked and disabled
+#### Scenario: Fixed visible columns
+- **WHEN** the project overview is shown
+- **THEN** the columns Name, Sponsor, Project manager, and Total are visible and the CBS and Location columns are hidden
 
-#### Scenario: Hiding and showing columns
-- **WHEN** the user unchecks a column and accepts the dialog
-- **THEN** the column disappears from the overview immediately and the choice is stored in the preferences
+#### Scenario: No columns configuration UI
+- **WHEN** the overview header is shown
+- **THEN** it has no gear button, and no popup menu or dialog for column visibility can be opened from it
 
-#### Scenario: Name stays visible
-- **WHEN** the stored configuration does not contain the Name column
-- **THEN** the Name column is still shown as the first column
+#### Scenario: Stored configuration is ignored
+- **WHEN** a persisted column configuration exists for the overview
+- **THEN** it is ignored without error and the overview shows the fixed columns
 
-#### Scenario: Configuration survives a restart
-- **WHEN** the user restarts the application after changing the visible columns
-- **THEN** the overview shows the configured columns
-
-#### Scenario: Hiding the sorted column
-- **WHEN** the user hides the column the overview is currently sorted by
-- **THEN** the sorting resets to the manual order
-
-### Requirement: Reorder the overview columns
-The system SHALL let users reorder the overview columns by dragging header
-sections and in the Columns dialog, with the Name column always remaining
-the first column. The column order SHALL be persisted in the preferences
-and restored on the next start. Column widths SHALL be persisted by column
-identity, not by position, so a width stays with its column across
-reordering and restarts.
-
-#### Scenario: Dragging a column to a new position
-- **WHEN** the user drags a header section to another position
-- **THEN** the column moves there with its width and its data, and the new order is stored in the preferences
-
-#### Scenario: Reordering in the Columns dialog
-- **WHEN** the user selects a column row in the Columns dialog and activates Up or Down
-- **THEN** the row moves accordingly, and accepting the dialog applies and stores the new order
-
-#### Scenario: Name stays first
-- **WHEN** the user drags the Name column away from the first position, drags another column to the front, or tries to move the Name row or move a row above it in the dialog
-- **THEN** the Name column remains (or returns to) the first position
-
-#### Scenario: Order survives a restart
-- **WHEN** the user restarts the application after reordering columns
-- **THEN** the overview shows the columns in the persisted order
-
-#### Scenario: Width follows the column identity
-- **WHEN** the user resized a column, reorders the columns, and restarts the application
-- **THEN** each column keeps its own width at its new position
-
-#### Scenario: Sorting after reordering
-- **WHEN** the user sorts by a column that was moved to a different position
-- **THEN** the rows sort by that column's values and the sort indicator shows on the moved column
-
-
-
-
-
-
-
+#### Scenario: Widths are content-fitted, adjustable, and persisted
+- **WHEN** the user drags a column boundary of the overview
+- **THEN** the column takes the dragged width (never below its content plus the spacing allowance) and the width is stored per column and restored on the next start
 ### Requirement: Create and list subprojects in the project detail view
 A project SHALL have subprojects (non-empty name, optional description, one
 owning project, persisted position). The overview's detail view SHALL list

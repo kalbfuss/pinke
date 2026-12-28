@@ -4,13 +4,11 @@ from PySide6.QtCore import QMimeData, QPointF, QSettings, Qt
 from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QTreeWidget,
 )
 import pinke.app as app_module
 from pinke.app import MainWindow
 from pinke.cbs import INDENT
-from pinke.dialogs import ColumnsDialog
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,
@@ -207,8 +205,9 @@ def test_detail_panel_delete_removes_project(window, monkeypatch):
     assert panel.isHidden()
 
 
-def test_additional_fields_shown_as_configurable_columns(window):
-    """The overview tree offers the metadata as columns (default visible)."""
+def test_additional_fields_available_as_columns(window):
+    """The overview tree offers the metadata as columns (CBS and Location exist
+    but stay hidden — the visible columns are fixed)."""
     project = make_project(window)
     window.storage.update_project(
         project.id,
@@ -1021,65 +1020,60 @@ def test_project_panel_save_without_folder_change_keeps_the_position(window, qap
     assert window.storage.get_project(second.id).position == 1
 
 
-def test_columns_dialog_applies_and_persists(tmp_path, qtbot, qapp, monkeypatch):
-    """Accepting the dialog hides the column, stores it, and survives a restart."""
+def test_overview_has_fixed_columns_and_no_config_button(window, qapp):
+    """The overview has no gear button and no columns configuration: the header
+    sections are not movable, and the fixed visible columns are Name, Sponsor,
+    Project manager, and Total (CBS and Location are always hidden)."""
+    make_project(window, "Demo")
+    window.overview.refresh()
+    qapp.processEvents()
+    header = overview_header(window)
+    assert not hasattr(window.overview.column_config, "button")  # no gear symbol
+    assert not header.sectionsMovable()
+    assert window.overview.column_config.visible_keys() == [
+        "name",
+        "sponsor",
+        "manager",
+        "total",
+    ]
+    visible = [c for c in range(header.count()) if not header.isSectionHidden(c)]
+    assert visible == [0, 2, 3, 5]  # Name, Sponsor, Project manager, Total
+    assert header.isSectionHidden(1)  # CBS
+    assert header.isSectionHidden(4)  # Location
+    # no visibility/order configuration is written for the overview
+    assert window.settings.value("columns/overviewVisible") is None
+    assert window.settings.value("columns/overviewOrder") is None
+
+
+def test_overview_ignores_stored_column_configuration(tmp_path, qtbot, qapp):
+    """A persisted column configuration for the overview is ignored without
+    error: the fixed columns are shown and the stored settings are not
+    rewritten."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    settings.setValue("columns/overviewVisible", "name,cbs,total")
+    settings.setValue(
+        "columns/overviewOrder", "total,name,cbs,sponsor,manager,location"
+    )
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
-
-    def fill(dialog):
-        items = {
-            dialog.list.item(row).text(): dialog.list.item(row)
-            for row in range(dialog.list.count())
-        }
-        name_item = items["Name"]
-        assert name_item.checkState() == Qt.Checked
-        name_item.setCheckState(Qt.Unchecked)
-        assert name_item.checkState() == Qt.Checked  # the locked column stays checked
-        items["Location"].setCheckState(Qt.Unchecked)
-        items["CBS"].setCheckState(Qt.Checked)
-
-    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
-    win.overview.columns_button.click()
-
-    header = win.overview.tree.header()
-    assert header.isSectionHidden(4)  # Location hidden
-    assert not header.isSectionHidden(1)  # CBS shown
-    assert settings.value("columns/overviewVisible") == "name,cbs,sponsor,manager,total"
-    win2 = restart_window(win, qtbot)
-    header2 = win2.overview.tree.header()
-    assert header2.isSectionHidden(4)
-    assert not header2.isSectionHidden(1)
-
-
-def test_columns_dialog_cancel_keeps_the_columns(window, monkeypatch):
-    """Rejecting the dialog changes nothing."""
-    monkeypatch.setattr(ColumnsDialog, "exec", lambda self: QDialog.Rejected)
-    window.overview.columns_button.click()
-    header = overview_header(window)
-    assert [c for c in range(header.count()) if header.isSectionHidden(c)] == [1]
-    assert window.settings.value("columns/overviewVisible") is None
-
-
-def test_hiding_the_sorted_column_resets_the_sort(window, monkeypatch):
-    """Hiding the sort column falls back to the manual order."""
-    make_project(window, "Bravo")
-    make_project(window, "Alpha")
-    tree = window.overview.tree
-    tree.header().sectionClicked.emit(TOTAL_COLUMN)
-    assert tree.header().isSortIndicatorShown()
-
-    def fill(dialog):
-        for row in range(dialog.list.count()):
-            item = dialog.list.item(row)
-            if item.text() == "Total":
-                item.setCheckState(Qt.Unchecked)
-
-    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
-    window.overview.columns_button.click()
-    assert overview_header(window).isSectionHidden(TOTAL_COLUMN)
-    assert not tree.header().isSortIndicatorShown()
-    assert [tree_row(tree, r)[0] for r in range(2)] == ["Bravo", "Alpha"]
+    make_project(win, "Demo")
+    win.show()
+    qapp.processEvents()
+    header = overview_header(win)
+    assert win.overview.column_config.visible_keys() == [
+        "name",
+        "sponsor",
+        "manager",
+        "total",
+    ]
+    visible = [c for c in range(header.count()) if not header.isSectionHidden(c)]
+    assert visible == [0, 2, 3, 5]
+    assert not header.sectionsMovable()
+    # the stored settings are left untouched
+    assert settings.value("columns/overviewVisible") == "name,cbs,total"
+    assert settings.value("columns/overviewOrder") == (
+        "total,name,cbs,sponsor,manager,location"
+    )
 
 
 def test_overview_sorts_by_a_metadata_column(window):
@@ -1096,42 +1090,6 @@ def test_overview_sorts_by_a_metadata_column(window):
     tree = window.overview.tree
     tree.header().sectionClicked.emit(2)  # Sponsor ascending
     assert [tree_row(tree, r)[0] for r in range(2)] == ["P2", "P1"]
-
-
-def test_reordering_moves_the_column_with_its_data(window, qapp):
-    """Moving a header section moves the column with its cells."""
-    project = make_project(window)
-    window.storage.update_project(
-        project.id, project.name, project.cbs_template_id, sponsor="ACME"
-    )
-    window.overview.refresh()
-    tree = window.overview.tree
-    header = tree.header()
-    header.moveSection(header.visualIndex(2), 1)  # Sponsor to visual position 1
-    qapp.processEvents()
-    assert header.visualIndex(2) == 1
-    assert header.visualIndex(1) == 2  # CBS shifted right
-    # the data stays with the logical column, now displayed second
-    assert tree_row(tree, 0)[2] == "ACME"
-    assert window.settings.value("columns/overviewOrder") == (
-        "name,sponsor,cbs,manager,location,total"
-    )
-
-
-def test_column_order_persists_across_restarts(tmp_path, qtbot, qapp):
-    """A dragged column order is restored on the next start."""
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
-    qtbot.addWidget(win)
-    win.show()
-    qapp.processEvents()
-    header = win.overview.tree.header()
-    header.moveSection(header.visualIndex(5), 1)  # Total to visual position 1
-    qapp.processEvents()
-    win2 = restart_window(win, qtbot)
-    header2 = win2.overview.tree.header()
-    assert header2.visualIndex(5) == 1  # Total still second
-    assert header2.visualIndex(0) == 0  # Name still first
 
 
 def test_column_drag_clamps_at_content_minimum_and_still_persists(window, qapp):
@@ -1156,8 +1114,9 @@ def test_column_drag_clamps_at_content_minimum_and_still_persists(window, qapp):
     assert "sponsor:333" in str(window.settings.value("columns/overview"))
 
 
-def test_column_widths_follow_the_column_identity(tmp_path, qtbot, qapp):
-    """A resized column keeps its width across reordering and a restart."""
+def test_column_width_persists_across_restart_by_key(tmp_path, qtbot, qapp):
+    """A dragged overview column width is persisted by column key and restored
+    with the column on the next start."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
     win = MainWindow(str(seeded_db_copy(tmp_path, "app.db")), settings=settings)
     qtbot.addWidget(win)
@@ -1168,52 +1127,12 @@ def test_column_widths_follow_the_column_identity(tmp_path, qtbot, qapp):
     header.resizeSection(2, 333)  # Sponsor (logical column 2)
     qapp.processEvents()
     assert "sponsor:333" in str(settings.value("columns/overview"))
-    header.moveSection(header.visualIndex(2), 1)  # reorder after resizing
-    qapp.processEvents()
     win2 = restart_window(win, qtbot)
     win2.show()
     qapp.processEvents()
     qapp.processEvents()
     header2 = win2.overview.tree.header()
-    assert header2.visualIndex(2) == 1  # order restored
-    assert header2.sectionSize(2) == 333  # width followed the identity
-
-
-def test_sorting_works_on_a_moved_column(window, qapp):
-    """Sorting by a moved column still uses that column's values."""
-    high = make_project(window, "High")
-    low = make_project(window, "Low")
-    window.storage.add_line_item(high.id, "x", 2, 50.0, "011")
-    window.storage.add_line_item(low.id, "x", 1, 10.0, "011")
-    window.overview.refresh()
-    tree = window.overview.tree
-    header = tree.header()
-    header.moveSection(header.visualIndex(TOTAL_COLUMN), 1)  # Total second
-    qapp.processEvents()
-
-    header.sectionClicked.emit(TOTAL_COLUMN)
-    assert [tree_row(tree, r)[0] for r in range(2)] == ["Low", "High"]
-    assert header.sortIndicatorSection() == TOTAL_COLUMN
-
-
-def test_columns_dialog_reorders_and_persists(window, monkeypatch):
-    """Moving rows in the dialog reorders the header and stores the order."""
-    header = window.overview.tree.header()
-
-    def fill(dialog):
-        # move the Total row (last) up to position 1
-        dialog.list.setCurrentRow(dialog.list.count() - 1)
-        for _ in range(dialog.list.count() - 2):
-            dialog.up_button.click()
-
-    fake_dialog_exec(monkeypatch, ColumnsDialog, fill)
-    window.overview.columns_button.click()
-
-    assert header.visualIndex(TOTAL_COLUMN) == 1
-    assert header.visualIndex(0) == 0  # Name still first
-    assert window.settings.value("columns/overviewOrder") == (
-        "name,total,cbs,sponsor,manager,location"
-    )
+    assert header2.sectionSize(2) == 333  # width restored with the column
 
 
 def _confirm_subproject_deletion(monkeypatch, answer):

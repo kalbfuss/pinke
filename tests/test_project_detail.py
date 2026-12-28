@@ -657,7 +657,6 @@ def test_items_tree_has_fixed_columns_and_no_config_button(window, qapp):
     detail = open_project_tab(window, project)
     qapp.processEvents()
     header = items_header(detail)
-    assert detail.column_config._configurable is False
     assert not hasattr(detail.column_config, "button")  # no gear symbol
     assert not header.sectionsMovable()
     assert detail.column_config.visible_keys() == ["code", "description"]

@@ -89,12 +89,9 @@ class ProjectListScreen(QWidget):
             window.settings,
             "overview",
             OVERVIEW_COLUMNS,
-            sort=self.sort,
             default_visible=DEFAULT_OVERVIEW_COLUMNS,
-            on_change=self.refresh,
         )
-        # aliases kept for call sites and tests
-        self.columns_button = self.column_config.button
+        # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths
         self.tree.itemSelectionChanged.connect(self._on_selection)
         self.tree.itemClicked.connect(self._on_item_clicked)
@@ -168,7 +165,6 @@ class ProjectListScreen(QWidget):
         self.title_label.setText(tr("Projects"))
         self.empty_label.setText(tr("No projects yet"))
         retranslate_tree(self.tree)
-        self.column_config.retranslate()
         self.panel.retranslate()
         self.folder_panel.retranslate()
         self.refresh()

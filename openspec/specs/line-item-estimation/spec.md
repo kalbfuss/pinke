@@ -124,7 +124,8 @@ menu, or dialog to configure the visible columns of the items table (no gear
 symbol in its header), and its column order SHALL NOT be changeable (the
 header sections are not movable). A persisted column configuration for
 the items table SHALL be ignored: the fixed columns are shown regardless of
-stored settings. (The project overview keeps its configurable columns.)
+stored settings. (The project overview's columns are fixed as well — see
+project-management.)
 
 #### Scenario: Fixed visible columns
 - **WHEN** the items tree is shown
@@ -137,7 +138,6 @@ stored settings. (The project overview keeps its configurable columns.)
 #### Scenario: Stored configuration is ignored
 - **WHEN** a persisted column configuration exists for the items table (including removed keys such as `details` or `total_default`)
 - **THEN** it is ignored without error and the items table shows the fixed columns
-
 ### Requirement: Line-item table columns are content-fitted and user-resizable
 The line-item table (items tree) SHALL size every column to its content
 plus the fixed spacing allowance and SHALL NOT stretch the last column to

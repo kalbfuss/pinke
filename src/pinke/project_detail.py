@@ -119,8 +119,6 @@ class ProjectDetailScreen(QWidget):
             "project-items",
             ITEM_COLUMNS,
             default_visible=DEFAULT_ITEM_COLUMNS,
-            stretch_last=False,  # all columns content-fitted, no stretch
-            configurable=False,  # fixed columns: no gear button, no configuration
         )
         # alias kept for call sites and tests
         self.column_widths = self.column_config.column_widths
@@ -188,7 +186,6 @@ class ProjectDetailScreen(QWidget):
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
         retranslate_tree(self.items_tree)
-        self.column_config.retranslate()
         self.panel.retranslate()
         self.refresh()
 
