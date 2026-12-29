@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from pinke.app import MainWindow
 from pinke.i18n import LANGUAGE_SETTING_KEY
 from pinke.storage import Storage
+from pinke.storage_portability import default_examples_dir, install_example_templates
 
 OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "Total"]
 
@@ -22,9 +23,10 @@ def seeded_db_copy(tmp_path, name="app.db"):
     """Copy a once-initialized database to a fresh per-test path.
 
     The template database is initialized lazily with the real ``Storage``
-    on first use per process, so its initial state is identical to a fresh
-    database: schema, built-in template, and currencies. Copying avoids
-    repeating the expensive seed work for every test while keeping each
+    plus the first-start examples import on first use per process, so its
+    initial state is identical to a fresh database after first start: schema,
+    currencies, the "Examples" folder, and the built-in template. Copying
+    avoids repeating the expensive import for every test while keeping each
     test's database isolated. An existing destination is left untouched so
     that reopening a persisted database keeps working.
     """
@@ -32,11 +34,25 @@ def seeded_db_copy(tmp_path, name="app.db"):
     if _SEEDED_DB_PATH is None:
         directory = Path(tempfile.mkdtemp(prefix="pinke-test-seed-"))
         _SEEDED_DB_PATH = directory / "seed.db"
-        Storage(_SEEDED_DB_PATH).close()
+        seed = Storage(_SEEDED_DB_PATH)
+        install_example_templates(seed, default_examples_dir())
+        seed.close()
     destination = Path(tmp_path) / name
     if not destination.exists():
         shutil.copyfile(_SEEDED_DB_PATH, destination)
     return destination
+
+
+def fresh_storage(path):
+    """Open a fresh ``Storage`` at ``path`` with the first-start examples import.
+
+    Mirrors what the application does on first start with an empty database,
+    so tests see the same initial state: schema, currencies, the "Examples"
+    folder, and the built-in SIA BKP template inside it.
+    """
+    storage = Storage(path)
+    install_example_templates(storage, default_examples_dir())
+    return storage
 
 
 def restart_window(win, qtbot):

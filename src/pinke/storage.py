@@ -27,11 +27,8 @@ from sqlalchemy.exc import IntegrityError, ResourceClosedError
 from sqlalchemy.orm import Session, configure_mappers, declarative_base, relationship
 from sqlalchemy_history import make_versioned
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES, bkp_entry_type
 from pinke.cbs import (
     BUILTIN_SIA_BKP_UUID,
-    BUILTIN_TEMPLATE_DESCRIPTION,
-    DEFAULT_TEMPLATE_NAME,
     CbsEntry,
     CbsTemplate,
     sort_entries_tree,
@@ -506,7 +503,6 @@ class Storage:
         self._preflight_uuid_identities()
         self._backfill_uuid_identities()
         self._create_uuid_indexes()
-        self._sync_builtin_template()
         self._backfill_project_templates()
         self._backfill_positions()
         self._backfill_item_positions()
@@ -736,78 +732,24 @@ class Storage:
         for index in UUID_INDEXES:
             index.create(self._engine, checkfirst=True)
 
-    def _sync_builtin_template(self) -> None:
-        """Synchronize the built-in template with the bundled BKP seed.
-
-        Creates the built-in SIA BKP template when missing with its permanent
-        UUID, rejects a conflicting identity, inserts seed entries whose code
-        is not yet present, refreshes the official title and parent link of
-        seed entries, fills only missing seed types, and preserves explicit
-        seed choices and user-added entries. Parent links are set in a second
-        pass once all rows have ids.
-        Writes happen only when something actually changed, so opening an
-        up-to-date database stays read-only (no version-history rows).
-        """
-        row = self._session.execute(
-            select(CbsTemplateRow).where(CbsTemplateRow.is_builtin.is_(True))
-        ).scalar_one_or_none()
-        changed = False
-        if row is None:
-            row = CbsTemplateRow(
-                name=DEFAULT_TEMPLATE_NAME,
-                is_builtin=True,
-                uuid=BUILTIN_SIA_BKP_UUID,
-                description=BUILTIN_TEMPLATE_DESCRIPTION,
-            )
-            self._session.add(row)
-            self._session.flush()
-            changed = True
-        elif not row.description:
-            row.description = BUILTIN_TEMPLATE_DESCRIPTION
-            changed = True
-        elif row.uuid != BUILTIN_SIA_BKP_UUID:
-            raise ValueError(
-                "built-in SIA BKP template UUID conflict: "
-                f"expected {BUILTIN_SIA_BKP_UUID}, found {row.uuid!r}"
-            )
-        existing = {entry.code: entry for entry in row.entries}
-        for code, title, _parent_code in BKP_SEED_ENTRIES:
-            entry = existing.get(code)
-            if entry is None:
-                entry = CbsEntryRow(
-                    template_id=row.id,
-                    code=code,
-                    description=title,
-                    entry_type=bkp_entry_type(code),
-                )
-                self._session.add(entry)
-                existing[code] = entry
-                changed = True
-            elif entry.description != title:
-                entry.description = title
-                changed = True
-            if entry.entry_type is None:
-                entry.entry_type = bkp_entry_type(code)
-                changed = True
-        if changed:
-            self._session.flush()
-        for code, _title, parent_code in BKP_SEED_ENTRIES:
-            if parent_code is None:
-                continue
-            entry = existing.get(code)
-            parent = existing.get(parent_code)
-            if entry is not None and parent is not None and entry.parent_id != parent.id:
-                entry.parent_id = parent.id
-                changed = True
-        if changed:
-            self._session.commit()
-
     def _backfill_project_templates(self) -> None:
-        """Point projects without a CBS template at the built-in template."""
-        builtin_id = self._builtin_template_id()
-        rows = self._session.execute(
-            select(ProjectRow).where(ProjectRow.cbs_template_id.is_(None))
-        ).scalars()
+        """Point projects without a CBS template at the built-in template, if any.
+
+        Databases without a built-in template (the examples were never
+        imported) keep their projects templateless.
+        """
+        rows = list(
+            self._session.execute(
+                select(ProjectRow).where(ProjectRow.cbs_template_id.is_(None))
+            ).scalars()
+        )
+        if not rows:
+            return
+        builtin_id = self._session.execute(
+            select(CbsTemplateRow.id).where(CbsTemplateRow.is_builtin.is_(True))
+        ).scalar_one_or_none()
+        if builtin_id is None:
+            return
         for row in rows:
             row.cbs_template_id = builtin_id
         self._session.commit()
