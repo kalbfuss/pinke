@@ -45,13 +45,6 @@ from pinke.i18n import (
 SOURCE_DIR = Path(__file__).resolve().parent.parent / "src" / "pinke"
 
 
-@pytest.fixture(autouse=True)
-def reset_language():
-    """Restore English after each test that changes the active language."""
-    yield
-    set_language(ENGLISH)
-
-
 def test_tr_returns_source_text_in_english():
     assert tr("Projects") == "Projects"
 

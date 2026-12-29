@@ -847,6 +847,7 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
 # -- first-start examples import -------------------------------------------
 
 
+@pytest.mark.slow
 def test_install_examples_imports_into_examples_folders(tmp_path):
     """An empty database gets both Examples folders: SIA BKP plus 3 projects."""
     from pinke.storage_portability import (

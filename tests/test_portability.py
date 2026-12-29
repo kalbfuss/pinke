@@ -694,6 +694,7 @@ FIXTURE_DIRECTORY = Path(__file__).parent / "fixtures" / "portability"
     ],
     ids=["project", "template"],
 )
+@pytest.mark.slow
 def test_binary_golden_fixtures_round_trip_and_match_deterministic_bytes(
     filename, factory, tmp_path
 ):
@@ -712,6 +713,7 @@ def test_binary_golden_fixtures_round_trip_and_match_deterministic_bytes(
     assert regenerated.read_bytes() == raw
 
 
+@pytest.mark.slow
 def test_project_golden_fixture_preserves_decimals_and_custom_definitions():
     """The project fixture retains decimal scale and custom GBP/day definitions."""
     package = read_container(FIXTURE_DIRECTORY / "project-with-template.pinke")
@@ -728,6 +730,7 @@ def test_project_golden_fixture_preserves_decimals_and_custom_definitions():
     assert package.units == [UnitData(code="day", label="Work days")]
 
 
+@pytest.mark.slow
 def test_template_golden_fixture_preserves_parent_and_position():
     """The template fixture retains its file-local parent link and sibling order."""
     package = read_container(FIXTURE_DIRECTORY / "hierarchical-template.pinke")

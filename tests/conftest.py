@@ -13,24 +13,7 @@ from pinke.i18n import (
     set_number_format,
 )
 from pinke.storage import Storage
-
-
-class _FakeLocale:
-    """A QLocale stand-in with a fixed name."""
-
-    def __init__(self, name):
-        self._name = name
-
-    def name(self):
-        return self._name
-
-
-class _FakeQLocale:
-    """A QLocale stand-in whose system locale is fixed to US English."""
-
-    @staticmethod
-    def system():
-        return _FakeLocale("en_US")
+from ui_helpers import FakeQLocale, make_window, seeded_db_copy
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +29,7 @@ def english_language(monkeypatch):
     """
     import pinke.app as app_module
 
-    monkeypatch.setattr(app_module, "QLocale", _FakeQLocale)
+    monkeypatch.setattr(app_module, "QLocale", FakeQLocale)
     set_language(ENGLISH)
     set_number_format(DEFAULT_DECIMALS, DEFAULT_THOUSANDS_SEPARATOR)
     yield
@@ -60,16 +43,8 @@ def storage(tmp_path):
     yield s
     s.close()
 
-from PySide6.QtCore import QSettings
-
-from pinke.app import MainWindow
-from ui_helpers import seeded_db_copy
-
 
 @pytest.fixture
 def window(tmp_path, qapp, qtbot):
     """A MainWindow on a fresh temp database; closed (and storage closed) after the test."""
-    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
-    win = MainWindow(str(seeded_db_copy(tmp_path)), settings=settings)
-    qtbot.addWidget(win)
-    return win
+    return make_window(tmp_path, qtbot)

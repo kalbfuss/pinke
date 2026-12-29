@@ -1,13 +1,16 @@
 """Tests for the CBS template manager and CBS entries screens."""
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 
 from pinke.i18n import format_timestamp
 from pinke.ui_helpers import TOP_LEVEL_LABEL
 from ui_helpers import (
     action_texts,
+    confirm_dialog,
     tree_headers,
     tree_items,
     trigger_action,
+    settle,
 )
 
 def _cbs_select(cbs, kind, row_id):
@@ -85,7 +88,7 @@ def test_cbs_manager_tree_select_edit_delete(window, monkeypatch):
     assert updated.name == "Renamed" and updated.description == "desc"
 
     # the built-in template cannot be deleted
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     _cbs_select(cbs, "template", builtin.id)
     cbs.delete_selected()
     assert "cannot be deleted" in cbs.error_label.text()
@@ -93,13 +96,13 @@ def test_cbs_manager_tree_select_edit_delete(window, monkeypatch):
 
     # deleting the user template asks for confirmation first
     shown = []
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Cancel, recorder=shown)
+    confirm_dialog(monkeypatch, QMessageBox.Cancel, recorder=shown)
     _cbs_select(cbs, "template", template.id)
     cbs.delete_selected()
     assert window.storage.get_template(template.id) is not None  # cancel keeps it
     assert shown and "Renamed" in shown[0][1]
 
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     _cbs_select(cbs, "template", template.id)
     cbs.delete_selected()
     assert window.storage.get_template(template.id) is None
@@ -140,7 +143,7 @@ def test_cbs_delete_template_referenced_by_project_is_rejected(window, monkeypat
     project = window.storage.create_project("Demo", cbs_template_id=template.id)
     cbs.refresh()
 
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     _cbs_select(cbs, "template", template.id)
     cbs.delete_selected()
     assert "used by projects" in cbs.error_label.text()
@@ -197,8 +200,7 @@ def test_cbs_template_panel_timestamps_reformat_on_language_change(window):
 def test_cbs_template_folders_organize_the_tree(window, qapp):
     """Template folders nest templates in the tree, separate from project folders."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     window.open_cbs_overview()
     cbs = window.cbs_overview
 
@@ -255,8 +257,7 @@ def test_cbs_template_folders_organize_the_tree(window, qapp):
 def test_cbs_template_clipboard_copy_cut_paste_duplicate(window, qapp):
     """Copy/Paste deep-copies a template with its entries; Cut moves; Duplicate copies."""
     window.show()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     window.open_cbs_overview()
     cbs = window.cbs_overview
     source = window.storage.create_folder("Source", kind="template")
@@ -301,8 +302,7 @@ def test_cbs_delete_folder_moves_templates_to_parent(window, monkeypatch, qapp):
     from PySide6.QtWidgets import QMessageBox
 
     window.show()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     window.open_cbs_overview()
     cbs = window.cbs_overview
     root = window.storage.create_folder("Root", kind="template")
@@ -310,7 +310,7 @@ def test_cbs_delete_folder_moves_templates_to_parent(window, monkeypatch, qapp):
     template = window.storage.create_template("T", folder_id=child.id)
     cbs.refresh()
 
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     _cbs_select(cbs, "folder", child.id)
     cbs.delete_selected()
     assert window.storage.get_folder(child.id) is None
@@ -322,8 +322,7 @@ def test_cbs_template_drag_and_drop(window, qapp):
     from PySide6.QtWidgets import QAbstractItemView
 
     window.show()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     window.open_cbs_overview()
     cbs = window.cbs_overview
     folder = window.storage.create_folder("F", kind="template")
@@ -366,8 +365,7 @@ def test_cbs_template_drag_and_drop(window, qapp):
 def test_cbs_template_expand_collapse_and_level(window, qapp):
     """Expand all / collapse all / expand to level drive the folder nodes."""
     window.show()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     window.open_cbs_overview()
     cbs = window.cbs_overview
     root = window.storage.create_folder("Root", kind="template")
@@ -427,21 +425,6 @@ def _select_code(screen, code):
     item = next(it for it in tree_items(screen.entries_tree) if it.text(0) == code)
     screen.entries_tree.setCurrentItem(item)
     return item
-
-
-def _confirm_entry_deletion(monkeypatch, answer, recorder=None):
-    """Patch the delete confirmation to always answer ``answer``.
-
-    When ``recorder`` is a list, each (title, text) shown is appended.
-    """
-    from PySide6.QtWidgets import QMessageBox  # noqa: F401  (answer comes from the caller)
-
-    def fake_question(parent, title, text, *args, **kwargs):
-        if recorder is not None:
-            recorder.append((title, text))
-        return answer
-
-    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.question", staticmethod(fake_question))
 
 
 def test_cbs_entries_screen_add_and_reject_duplicate(window):
@@ -624,7 +607,7 @@ def test_cbs_entries_screen_selection_editor(window, monkeypatch):
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A", "B"]
 
     # Delete asks for confirmation, then removes the selection and closes the panel
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     trigger_action(window, "Delete")
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A"]
     assert screen._selected_id is None
@@ -689,7 +672,7 @@ def test_cbs_entries_delete_asks_confirmation(window, monkeypatch):
 
     # Cancel keeps the entry and the panel; the dialog mentions the children
     shown = []
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Cancel, recorder=shown)
+    confirm_dialog(monkeypatch, QMessageBox.Cancel, recorder=shown)
     screen.delete_selected()
     assert [e.code for e in storage.entries_for_template(template.id)] == ["A", "A1"]
     assert screen._selected_id == root.id
@@ -697,7 +680,7 @@ def test_cbs_entries_delete_asks_confirmation(window, monkeypatch):
     assert shown and "top-level" in shown[0][1] and "A — Alpha" in shown[0][1]
 
     # Yes deletes the entry; its child is promoted to top level
-    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     screen.delete_selected()
     entries = {e.code: e for e in storage.entries_for_template(template.id)}
     assert "A" not in entries
