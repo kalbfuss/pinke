@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from pinke.cbs import BUILTIN_SIA_BKP_UUID
 from pinke.storage import CbsEntryRow, CbsTemplateRow, ProjectRow, Storage
 from pinke.validation import ValidationError
-from ui_helpers import seeded_db_copy
+from ui_helpers import fresh_storage, seeded_db_copy
 
 
 def _spy_entry_row_gets(storage, monkeypatch):
@@ -464,7 +464,7 @@ def test_delete_line_item(storage):
 
 def test_persistence_across_reopen(tmp_path):
     db = tmp_path / "data.db"
-    s1 = Storage(db)
+    s1 = fresh_storage(db)
     p = s1.create_project("Demo")
     s1.add_line_item(p.id, "a", 2, 50.0, "011")
     s1.close()
@@ -480,7 +480,7 @@ def test_persistence_across_reopen(tmp_path):
 
 def test_uuid_identities_survive_rename_and_reopen(tmp_path):
     db = tmp_path / "uuid.db"
-    s1 = Storage(db)
+    s1 = fresh_storage(db)
     try:
         project = s1.create_project("Project")
         template = s1.create_template("Template")
@@ -564,35 +564,21 @@ def test_uuid_builtin_singleton_index_rejects_second_builtin(storage):
     assert len([t for t in storage.list_templates() if t.is_builtin]) == 1
 
 
-def test_uuid_builtin_identity_survives_sync_and_restart(tmp_path):
+def test_uuid_builtin_identity_survives_restart(tmp_path):
+    """The built-in template installed from the examples keeps its fixed UUID."""
     db = tmp_path / "builtin-uuid.db"
-    s1 = Storage(db)
+    s1 = fresh_storage(db)
     try:
         builtin = [t for t in s1.list_templates() if t.is_builtin][0]
         assert builtin.uuid == BUILTIN_SIA_BKP_UUID
-        s1._sync_builtin_template()
-        assert s1.get_template(builtin.id).uuid == BUILTIN_SIA_BKP_UUID
     finally:
         s1.close()
 
     s2 = Storage(db)
     try:
         assert s2.get_template(builtin.id).uuid == BUILTIN_SIA_BKP_UUID
-        s2._sync_builtin_template()
-        assert s2.get_template(builtin.id).uuid == BUILTIN_SIA_BKP_UUID
     finally:
         s2.close()
-
-
-def test_uuid_builtin_conflicting_identity_fails_loudly(storage):
-    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
-    row = storage._session.get(CbsTemplateRow, builtin.id)
-    row.uuid = "123e4567-e89b-42d3-a456-426614174000"
-    storage._session.commit()
-
-    with pytest.raises(ValueError, match="UUID conflict"):
-        storage._sync_builtin_template()
-    assert row.uuid == "123e4567-e89b-42d3-a456-426614174000"
 
 
 @pytest.mark.parametrize(
@@ -605,7 +591,7 @@ def test_uuid_builtin_conflicting_identity_fails_loudly(storage):
 )
 def test_uuid_conflict_rejects_invalid_project_identity(tmp_path, value):
     db = tmp_path / "invalid-uuid.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     project = storage.create_project("Project")
     storage.close()
     _execute_sql(db, "UPDATE projects SET uuid = ? WHERE id = ?", (value, project.id))
@@ -619,7 +605,7 @@ def test_uuid_conflict_rejects_invalid_project_identity(tmp_path, value):
 
 def test_uuid_conflict_rejects_duplicate_project_identities_before_backfill(tmp_path):
     db = tmp_path / "duplicate-project-uuid.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     first = storage.create_project("First")
     second = storage.create_project("Second")
     missing = storage.create_project("Missing")
@@ -660,7 +646,7 @@ def test_uuid_conflict_rejects_duplicate_template_identities(tmp_path):
 
 def test_uuid_conflict_rejects_multiple_builtin_rows(tmp_path):
     db = tmp_path / "multiple-builtins.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     storage.close()
     other_uuid = "123e4567-e89b-42d3-a456-426614174000"
     _execute_sql(db, "DROP INDEX uq_cbs_templates_builtin_singleton")
@@ -682,7 +668,7 @@ def test_uuid_conflict_rejects_multiple_builtin_rows(tmp_path):
 
 def test_uuid_conflict_rejects_builtin_uuid_mismatch_on_startup(tmp_path):
     db = tmp_path / "builtin-mismatch.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     storage.close()
     other_uuid = "123e4567-e89b-42d3-a456-426614174000"
     _execute_sql(
@@ -698,7 +684,7 @@ def test_uuid_conflict_rejects_builtin_uuid_mismatch_on_startup(tmp_path):
 
 def test_uuid_conflict_rejects_reserved_builtin_uuid_on_user_template(tmp_path):
     db = tmp_path / "reserved-builtin-uuid.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     storage.close()
     _execute_sql(db, "UPDATE cbs_templates SET is_builtin = 0 WHERE is_builtin = 1")
 
@@ -776,7 +762,7 @@ def test_uuid_migration_retries_indexes_without_regenerating_identities(
     from sqlalchemy import Index
 
     db = tmp_path / "retry-uuid.db"
-    storage = Storage(db)
+    storage = fresh_storage(db)
     project = storage.create_project("Project")
     template = storage.create_template("Template")
     builtin = [t for t in storage.list_templates() if t.is_builtin][0]
@@ -828,7 +814,7 @@ def test_uuid_migration_retries_indexes_without_regenerating_identities(
 
 def test_uuid_independent_fresh_databases_share_builtin_identity(tmp_path):
     paths = [tmp_path / "fresh-a.db", tmp_path / "fresh-b.db"]
-    stores = [Storage(path) for path in paths]
+    stores = [fresh_storage(path) for path in paths]
     try:
         builtin_uuids = []
         user_uuids = []
@@ -898,50 +884,6 @@ def test_builtin_template_seeded_with_full_bkp_hierarchy(storage):
     assert by_code["12"].entry_type == "indirect"
     assert by_code["58"].entry_type == "reserves"
     assert by_code["99"].entry_type == "indirect"
-
-
-def test_builtin_template_sync_keeps_user_entries(storage):
-    builtin = storage.list_templates()[0]
-    storage.add_entry(builtin.id, "X9", "Custom")
-    # simulate a restart: re-sync must keep the extra entry and refresh the seed
-    storage._sync_builtin_template()
-    entries = storage.entries_for_template(builtin.id)
-    by_code = {e.code: e for e in entries}
-    assert by_code["X9"].description == "Custom"
-    assert len(entries) == 918
-    assert by_code["2"].description == "Gebäude"
-    assert by_code["X9"].entry_type is None
-
-
-def test_builtin_type_sync_backfills_only_missing_seed_types(storage):
-    builtin = storage.list_templates()[0]
-    by_code = {e.code: e for e in storage.entries_for_template(builtin.id)}
-    missing = by_code["2"]
-    explicit = by_code["21"]
-    storage.update_entry(
-        missing.id,
-        missing.code,
-        missing.description,
-        missing.parent_id,
-        entry_type=None,
-    )
-    storage.update_entry(
-        explicit.id,
-        explicit.code,
-        explicit.description,
-        explicit.parent_id,
-        entry_type="reserves",
-    )
-    typed = storage.add_entry(builtin.id, "X-Typed", entry_type="indirect")
-    unassigned = storage.add_entry(builtin.id, "X-Unassigned")
-
-    storage._sync_builtin_template()
-
-    by_code = {e.code: e for e in storage.entries_for_template(builtin.id)}
-    assert by_code["2"].entry_type == "direct"
-    assert by_code["21"].entry_type == "reserves"
-    assert by_code[typed.code].entry_type == "indirect"
-    assert by_code[unassigned.code].entry_type is None
 
 
 def test_hierarchical_entry_crud(storage):
@@ -1215,7 +1157,7 @@ def test_migration_backfills_positions_in_current_order(tmp_path):
 
 
 def test_migration_from_pre_hierarchy_database(tmp_path):
-    """A database whose cbs_entries lacks parent_id gets the column and the seed."""
+    """A database whose cbs_entries lacks parent_id gets the column (no seed sync)."""
     import sqlite3
 
     db = tmp_path / "old_cbs.db"
@@ -1247,11 +1189,10 @@ def test_migration_from_pre_hierarchy_database(tmp_path):
     try:
         builtin = s.list_templates()[0]
         entries = s.entries_for_template(builtin.id)
-        assert len(entries) == 917
-        by_code = {e.code: e for e in entries}
-        # the old English label was refreshed to the official seed title
-        assert by_code["2"].description == "Gebäude"
-        assert by_code["21"].parent_id == by_code["2"].id
+        # startup no longer syncs the bundled seed: the legacy entry stays as stored
+        assert len(entries) == 1
+        assert entries[0].description == "Building"
+        assert entries[0].parent_id is None
         p = s.list_projects()[0]
         assert p.name == "Old"
         assert s.line_items_for_project(p.id)[0].cbs_code == "2"
@@ -1440,19 +1381,17 @@ def test_migration_from_pre_cbs_database(tmp_path):
 
     s = Storage(db)
     try:
-        builtin = s.list_templates()[0]
-        assert builtin.is_builtin
+        # a non-empty database gets no built-in template on startup anymore
+        assert s.list_templates() == []
         p = s.list_projects()[0]
         assert p.name == "Old"
-        assert p.cbs_template_id == builtin.id
+        assert p.cbs_template_id is None
         items = s.line_items_for_project(p.id)
         assert items[0].description == "legacy"
         assert items[0].cbs_code == ""
         assert s.project_total(p.id) == 100.0
         with pytest.raises(ValidationError):
-            s.add_line_item(p.id, "new", 1, 1.0, "")
-        s.add_line_item(p.id, "new", 1, 1.0, "011")
-        assert len(s.line_items_for_project(p.id)) == 2
+            s.add_line_item(p.id, "new", 1, 1.0, "011")
     finally:
         s.close()
 
@@ -1706,7 +1645,8 @@ def test_template_folder_kinds_are_separate_hierarchies(storage):
     tf = storage.create_folder("Tmpl folder", kind="template")
     assert pf.kind == "project" and tf.kind == "template"
     assert [f.name for f in storage.list_folders("project")] == ["Proj folder"]
-    assert [f.name for f in storage.list_folders("template")] == ["Tmpl folder"]
+    # the fixture database already has the "Examples" template folder
+    assert [f.name for f in storage.list_folders("template")] == ["Examples", "Tmpl folder"]
     # a folder's parent must belong to the same kind
     with pytest.raises(ValidationError):
         storage.create_folder("X", parent_id=tf.id)  # project folder under a template folder
@@ -1780,10 +1720,10 @@ def test_delete_folder_moves_templates_to_the_parent(storage):
     child = storage.create_folder("B", parent_id=root.id, kind="template")
     t = storage.create_template("T", folder_id=child.id)
     storage.delete_folder(child.id)
-    assert [f.name for f in storage.list_folders("template")] == ["A"]
+    assert sorted(f.name for f in storage.list_folders("template")) == ["A", "Examples"]
     assert storage.get_template(t.id).folder_id == root.id
     storage.delete_folder(root.id)  # top-level deletion moves templates to None
-    assert storage.list_folders("template") == []
+    assert [f.name for f in storage.list_folders("template")] == ["Examples"]
     assert storage.get_template(t.id).folder_id is None
 
 
@@ -1805,10 +1745,11 @@ def test_copy_template_folder_copies_templates_with_entries(storage):
     assert storage.get_template(t.id).folder_id == child.id
 
 
-def test_builtin_template_has_description_and_top_level(storage):
+def test_builtin_template_has_description_and_examples_folder(storage):
     builtin = [t for t in storage.list_templates() if t.is_builtin][0]
     assert builtin.description  # the seed description is non-empty
-    assert builtin.folder_id is None
+    folder = storage.get_folder(builtin.folder_id)
+    assert folder is not None and folder.name == "Examples" and folder.kind == "template"
     assert builtin.position is not None
 
 
@@ -1836,7 +1777,7 @@ def test_migration_adds_template_folder_columns(tmp_path):
         assert folder.kind == "project"  # existing folders become project folders
         assert s.list_folders("template") == []
         builtin = s.list_templates()[0]
-        assert builtin.description  # backfilled with the built-in seed description
+        assert builtin.description == ""  # no startup seed sync on legacy databases
         assert builtin.folder_id is None
         assert builtin.position is not None  # dense positions backfilled on startup
         # template folders work right away on the migrated database
@@ -1877,7 +1818,7 @@ def test_item_positions_backfill_on_startup(tmp_path):
     import sqlite3
 
     db = tmp_path / "backfill.db"
-    s = Storage(db)
+    s = fresh_storage(db)
     try:
         s.create_folder("B")
         s.create_folder("A")
@@ -1887,7 +1828,7 @@ def test_item_positions_backfill_on_startup(tmp_path):
     finally:
         s.close()
     conn = sqlite3.connect(db)
-    conn.execute("UPDATE folders SET position = NULL WHERE name IN ('B', 'C')")
+    conn.execute("UPDATE folders SET position = NULL WHERE name IN ('B', 'C', 'Examples')")
     conn.execute("UPDATE folders SET position = 5 WHERE name = 'A'")
     conn.execute("UPDATE projects SET position = NULL")
     conn.commit()
@@ -2056,7 +1997,7 @@ def test_project_currency_is_backfilled_on_startup(tmp_path):
     import sqlite3
 
     db = tmp_path / "backfill_currency.db"
-    s = Storage(db)
+    s = fresh_storage(db)
     try:
         project = s.create_project("Demo")
     finally:
@@ -2448,7 +2389,7 @@ def test_migration_from_pre_unit_of_measure_database(tmp_path):
     import sqlite3
 
     db = tmp_path / "old_units.db"
-    s = Storage(db)
+    s = fresh_storage(db)
     try:
         p = s.create_project("Demo")
         s.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
@@ -2536,7 +2477,7 @@ def test_migration_from_pre_use_unit_database(tmp_path):
     import sqlite3
 
     db = tmp_path / "old_use_unit.db"
-    s = Storage(db)
+    s = fresh_storage(db)
     try:
         p = s.create_project("Demo")
         item = s.add_line_item(p.id, "a", 2, 50.0, "011", use_unit=False)

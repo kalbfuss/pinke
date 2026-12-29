@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from pinke.bkp_seed import BKP_SEED_ENTRIES
-from pinke.cbs import BUILTIN_SIA_BKP_UUID
+from pinke.cbs import BUILTIN_SIA_BKP_UUID, BUILTIN_TEMPLATE_DESCRIPTION
 from pinke.i18n import trf
 from pinke.models import manual_order_key
 from pinke.portability import (
@@ -26,6 +27,7 @@ from pinke.portability import (
     ProjectData,
     SubprojectData,
     UnitData,
+    read_container,
 )
 from pinke.storage import (
     CbsEntryRow,
@@ -44,6 +46,70 @@ from pinke.validation import ValidationError, require_entry_type
 
 if TYPE_CHECKING:
     from pinke.storage import Storage
+
+EXAMPLES_FOLDER_NAME = "Examples"
+"""Name of the overview folders the bundled examples are imported into."""
+
+TEMPLATE_EXAMPLES_SUBDIR = "cbs templates"
+"""Subfolder of ``<workspace>/examples`` holding the CBS template containers."""
+
+PROJECT_EXAMPLES_SUBDIR = "projects"
+"""Subfolder of ``<workspace>/examples`` holding the project containers."""
+
+
+def default_examples_dir() -> Path:
+    """The workspace examples folder ``<workspace>/examples``.
+
+    Resolved relative to the package: for the source/editable install the
+    package lives in ``<workspace>/src/pinke``, so the workspace root is two
+    levels up from this file.
+    """
+    return Path(__file__).resolve().parents[2] / "examples"
+
+
+def install_examples(storage: "Storage", examples_dir: Path) -> list[str]:
+    """Import the bundled examples into a still-empty database.
+
+    Runs once per database: when the database has no projects, templates, or
+    folders yet, every ``*.pinke`` template container in
+    ``<examples_dir>/cbs templates`` is imported into a template folder
+    "Examples", and then every project container in ``<examples_dir>/projects``
+    into a project folder "Examples" (templates first, so project packages
+    resolve the built-in template by UUID). Within each subfolder the
+    containers are imported sorted by filename; containers of the other kind
+    and missing subfolders are skipped. Returns the imported object names,
+    templates first. A missing examples directory or a non-empty database is
+    a no-op and returns an empty list.
+    """
+    if (
+        storage.list_projects()
+        or storage.list_templates()
+        or storage.list_folders("project")
+        or storage.list_folders("template")
+    ):
+        return []
+    if not examples_dir.is_dir():
+        return []
+    imported: list[str] = []
+    for subdir, kind, expected in (
+        (TEMPLATE_EXAMPLES_SUBDIR, "template", "template"),
+        (PROJECT_EXAMPLES_SUBDIR, "project", "project"),
+    ):
+        folder = examples_dir / subdir
+        if not folder.is_dir():
+            continue
+        folder_id: int | None = None
+        for path in sorted(folder.glob("*.pinke")):
+            package = read_container(path)
+            if package.manifest.kind != expected:
+                continue
+            if folder_id is None:
+                folder_id = storage.create_folder(EXAMPLES_FOLDER_NAME, kind=kind).id
+            inspection = storage.apply_portability_import(
+                package, expected_kind=expected, target_folder_id=folder_id
+            )
+            imported.append(inspection.object_name)
+    return imported
 
 
 @dataclass
@@ -366,13 +432,42 @@ def _validate_portable_entry_types(data: CbsTemplateData) -> None:
             ) from error
 
 
-def _inspect_template(storage: Storage, data: CbsTemplateData) -> ImportInspection:
+def _validate_template_target_folder(
+    storage: Storage, target_folder_id: int | None
+) -> int | None:
+    """Validate the import target folder for a new template (kind "template")."""
+    if target_folder_id is None:
+        return None
+    if storage._session.get(FolderRow, target_folder_id) is None:
+        raise PortabilityError("folder_not_found", id=target_folder_id)
+    return storage._require_folder_parent(target_folder_id, kind="template")
+
+
+def _inspect_template(
+    storage: Storage,
+    data: CbsTemplateData,
+    *,
+    target_folder_id: int | None = None,
+) -> ImportInspection:
     """Inspect a user or built-in template without performing any writes."""
     _validate_portable_entry_types(data)
     row = _template_row(storage, data.uuid)
     if data.is_builtin or data.uuid == BUILTIN_SIA_BKP_UUID:
         if row is None:
-            raise PortabilityError("builtin_conflict", field="template")
+            # no built-in row yet: the archive installs the built-in template
+            if data.uuid != BUILTIN_SIA_BKP_UUID:
+                raise PortabilityError("builtin_conflict", field="template")
+            _validate_template_target_folder(storage, target_folder_id)
+            return ImportInspection(
+                kind="template",
+                action="create",
+                object_uuid=data.uuid,
+                object_name=data.name,
+                summary=trf(
+                    "Install the built-in CBS template '{name}'.", name=data.name
+                ),
+                requires_confirmation=False,
+            )
         additions = _builtin_additions(row, data)
         if additions:
             return ImportInspection(
@@ -512,7 +607,9 @@ def inspect_import(
             "wrong_package_kind", expected=expected_kind, actual=kind
         )
     if kind == "template" and package.template is not None and package.project is None:
-        return _inspect_template(storage, package.template)
+        return _inspect_template(
+            storage, package.template, target_folder_id=target_folder_id
+        )
     if kind == "project" and package.project is not None:
         return _inspect_project(storage, package, target_folder_id=target_folder_id)
     raise PortabilityError("invalid_package", field="manifest.kind")
@@ -582,17 +679,47 @@ def _apply_builtin_template(
 
 
 def _apply_template(
-    storage: Storage, data: CbsTemplateData, inspection: ImportInspection
+    storage: Storage,
+    data: CbsTemplateData,
+    inspection: ImportInspection,
+    *,
+    target_folder_id: int | None = None,
 ) -> None:
     """Apply one inspected template while preserving its logical identity."""
     row = _template_row(storage, data.uuid)
     if data.is_builtin or data.uuid == BUILTIN_SIA_BKP_UUID:
         if row is None:
-            raise PortabilityError("builtin_conflict", field="template")
+            # install the built-in template from the archive
+            if data.uuid != BUILTIN_SIA_BKP_UUID:
+                raise PortabilityError("builtin_conflict", field="template")
+            folder_id = _validate_template_target_folder(storage, target_folder_id)
+            row = CbsTemplateRow(
+                name=data.name,
+                is_builtin=True,
+                uuid=BUILTIN_SIA_BKP_UUID,
+                description=BUILTIN_TEMPLATE_DESCRIPTION,
+                folder_id=folder_id,
+                position=storage._append_position(
+                    CbsTemplateRow, CbsTemplateRow.folder_id, folder_id
+                ),
+            )
+            storage._session.add(row)
+            storage._session.flush()
+            _replace_template_entries(storage, row, data)
+            return
         _apply_builtin_template(storage, row, data, inspection)
         return
     if inspection.action == "create":
-        row = CbsTemplateRow(name=data.name, is_builtin=False, uuid=data.uuid)
+        folder_id = _validate_template_target_folder(storage, target_folder_id)
+        row = CbsTemplateRow(
+            name=data.name,
+            is_builtin=False,
+            uuid=data.uuid,
+            folder_id=folder_id,
+            position=storage._append_position(
+                CbsTemplateRow, CbsTemplateRow.folder_id, folder_id
+            ),
+        )
         storage._session.add(row)
         storage._session.flush()
     elif row is None:
@@ -619,7 +746,12 @@ def apply_import(
             target_folder_id=target_folder_id,
         )
         if package.manifest.kind == "template" and package.template is not None:
-            _apply_template(storage, package.template, inspection)
+            _apply_template(
+                storage,
+                package.template,
+                inspection,
+                target_folder_id=target_folder_id,
+            )
         elif package.manifest.kind == "project" and package.project is not None:
             _apply_project(
                 storage,

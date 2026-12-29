@@ -125,7 +125,8 @@ def test_cbs_overview_double_click_opens_editor_tab(window):
     window.storage.create_folder("F", kind="template")
     cbs.refresh()
     before = window.tabs.count()
-    cbs.tree.itemDoubleClicked.emit(cbs._items[("folder", window.storage.list_folders("template")[0].id)], 0)
+    folder_f = [f for f in window.storage.list_folders("template") if f.name == "F"][0]
+    cbs.tree.itemDoubleClicked.emit(cbs._items[("folder", folder_f.id)], 0)
     assert window.tabs.count() == before
 
 
@@ -209,7 +210,7 @@ def test_cbs_template_folders_organize_the_tree(window, qapp):
     panel.name_input.setText("Group")
     panel.description_edit.setPlainText("desc")
     panel.save_button.click()
-    folder = window.storage.list_folders("template")[0]
+    folder = [f for f in window.storage.list_folders("template") if f.name == "Group"][0]
     assert (folder.name, folder.description, folder.kind) == ("Group", "desc", "template")
 
     # a nested folder and a template inside it
@@ -230,8 +231,11 @@ def test_cbs_template_folders_organize_the_tree(window, qapp):
 
     builtin_name = [t for t in window.storage.list_templates() if t.is_builtin][0].name
     items = tree_items(cbs.tree)
-    assert [i.text(0) for i in items] == ["Group", "Sub", "T1", builtin_name]
-    assert items[1].parent() is items[0] and items[2].parent() is items[1]
+    # the seeded "Examples" folder nests the built-in template
+    assert [i.text(0) for i in items] == ["Examples", builtin_name, "Group", "Sub", "T1"]
+    assert items[1].parent() is items[0]  # built-in inside Examples
+    assert items[2].parent() is None
+    assert items[3].parent() is items[2] and items[4].parent() is items[3]
 
     # clicking a folder node shows the folder panel, not the template panel
     _cbs_select(cbs, "folder", folder.id)
@@ -838,8 +842,11 @@ def test_cbs_templates_tree_sort_and_selection(window):
     header = tree.header()
 
     header.sectionClicked.emit(0)  # Template name ascending
-    names = [item.text(0) for item in tree_items(tree)]
-    assert names == sorted(names)
+    # folders always sort first (by name), then templates by the column value
+    top_names = [
+        tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())
+    ]
+    assert top_names == ["Examples", "Another", "My plan"]
     assert header.isSortIndicatorShown()
 
     # selection acts on the sorted row's template

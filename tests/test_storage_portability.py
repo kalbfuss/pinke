@@ -9,6 +9,7 @@ from pinke.cbs import BUILTIN_SIA_BKP_UUID, leaf_entry_codes
 from pinke.models import PREFIX, SUFFIX
 from pinke.portability import PortabilityError, package_documents
 from pinke.storage import Storage
+from ui_helpers import fresh_storage
 
 
 def _project_aggregate(storage):
@@ -194,7 +195,7 @@ def test_import_inspection_detects_new_aggregate_in_fresh_target(storage, tmp_pa
     """Unknown UUIDs produce create actions with no update confirmation."""
     project, _template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -213,7 +214,7 @@ def test_import_inspection_rejects_template_name_conflict(storage, tmp_path):
     """A different local UUID may not be overwritten through a template name."""
     _project, template, *_rest = _project_aggregate(storage)
     package = storage.build_template_export(template.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.create_template("Export template")
         before = target.snapshot()
@@ -231,7 +232,7 @@ def test_import_inspection_rejects_unavailable_assigned_template(storage, tmp_pa
     """A project without its included template reports the missing UUID read-only."""
     project, template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=False)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -252,7 +253,7 @@ def test_import_inspection_rejects_supporting_definition_conflicts(
     """Different local definitions conflict while identical definitions are accepted."""
     project, _template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         if kind == "currency":
             target.create_currency("GBP", "different", SUFFIX)
@@ -299,7 +300,7 @@ def _template_import_package(storage):
 def test_import_template_create_preserves_uuid_and_remaps_parent_ids(storage, tmp_path):
     """A new target template keeps its recorded UUID and remaps local references."""
     package, source_parent, source_child = _template_import_package(storage)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         padding = target.create_template("Padding")
         target.add_entry(padding.id, "X1", "Padding 1")
@@ -327,7 +328,7 @@ def test_import_template_create_preserves_uuid_and_remaps_parent_ids(storage, tm
 def test_import_template_update_replaces_entries_and_preserves_identity(storage, tmp_path):
     """Reimport replaces local template data without replacing row ID or UUID."""
     package, _source_parent, _source_child = _template_import_package(storage)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.apply_portability_import(package, expected_kind="template")
         local = target.get_template_by_uuid(package.template.uuid)
@@ -367,7 +368,7 @@ def test_import_template_round_trip_preserves_every_type_and_unassigned(
     for code, entry_type in expected.items():
         storage.add_entry(template.id, code, entry_type=entry_type)
     package = storage.build_template_export(template.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.apply_portability_import(package, expected_kind="template")
 
@@ -386,7 +387,7 @@ def test_import_template_rejects_invalid_type_without_writes(storage, tmp_path):
     package, _parent, _child = _template_import_package(storage)
     package = copy.deepcopy(package)
     package.template.entries[0].entry_type = "invalid"
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -405,7 +406,7 @@ def test_import_template_apply_rolls_back_every_write_on_failure(
 ):
     """An injected commit failure leaves the complete target snapshot unchanged."""
     package, _source_parent, _source_child = _template_import_package(storage)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -427,7 +428,7 @@ def test_import_template_apply_rolls_back_every_write_on_failure(
 def test_import_template_apply_rechecks_name_conflict_atomically(storage, tmp_path):
     """Apply repeats conflict inspection and writes nothing when it fails."""
     package, _source_parent, _source_child = _template_import_package(storage)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.create_template("Portable template")
         before = target.snapshot()
@@ -449,7 +450,7 @@ def test_import_project_create_applies_complete_aggregate_in_target_folder(
         storage
     )
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         folder = target.create_folder("Import target")
         padding = target.create_project("Padding", folder_id=folder.id)
@@ -514,7 +515,7 @@ def test_import_project_with_separately_imported_template(storage, tmp_path):
     project, template, *_rest = _project_aggregate(storage)
     project_package = storage.build_project_export(project.id, include_template=False)
     template_package = storage.build_template_export(template.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.apply_portability_import(template_package, expected_kind="template")
         local_template = target.get_template_by_uuid(template.uuid)
@@ -534,7 +535,7 @@ def test_import_project_update_preserves_identity_folder_and_position(storage, t
     """Reimport replaces owned data but keeps project identity and tree context."""
     project, _template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target.apply_portability_import(package, expected_kind="project")
         local = target.get_project_by_uuid(project.uuid)
@@ -574,7 +575,7 @@ def test_import_project_rolls_back_template_supporting_rows_and_project(
     """A late project failure rolls back every earlier dependency write as well."""
     project, template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -600,7 +601,7 @@ def test_import_project_rejects_missing_target_folder_without_writes(storage, tm
     """A new project's target folder is validated before any apply writes."""
     project, _template, *_rest = _project_aggregate(storage)
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -639,7 +640,7 @@ def _seed_state(storage):
 def test_import_builtin_identical_content_is_atomic_noop(storage, tmp_path):
     """Identical built-in content preserves every row and creates no duplicate."""
     package, _template = _builtin_export(storage)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
         seed_before = _seed_state(target)
@@ -661,7 +662,7 @@ def test_import_builtin_older_archive_without_types_is_atomic_noop(storage, tmp_
     package = copy.deepcopy(package)
     for entry in package.template.entries:
         entry.entry_type = None
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -687,7 +688,7 @@ def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
         entry_type="reserves",
     )
     package = storage.build_template_export(builtin.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         target_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         target.add_entry(target_builtin.id, "PAD", "Independent local entry")
@@ -742,7 +743,7 @@ def test_import_builtin_rejects_seed_and_identity_conflicts(
         ]
     elif mutation == "flag":
         package.template.is_builtin = False
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
 
@@ -760,7 +761,7 @@ def test_import_builtin_rejects_ambiguous_user_entry_conflict(storage, tmp_path)
     _package, builtin = _builtin_export(storage)
     storage.add_entry(builtin.id, "X100", "Source description")
     package = storage.build_template_export(builtin.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         local_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         target.add_entry(local_builtin.id, "X100", "Local description")
@@ -783,7 +784,7 @@ def test_import_builtin_rejects_user_entry_type_conflict(storage, tmp_path):
         builtin.id, "X100", "Same description", entry_type="direct"
     )
     package = storage.build_template_export(builtin.id)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         local_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         target.add_entry(
@@ -808,7 +809,7 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
     """A project package reuses the local built-in UUID and its protected seed."""
     project = storage.create_project("Built-in project")
     package = storage.build_project_export(project.id, include_template=True)
-    target = Storage(tmp_path / "target.db")
+    target = fresh_storage(tmp_path / "target.db")
     try:
         seed_before = _seed_state(target)
 
@@ -820,5 +821,159 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
         assert imported.cbs_template_id == builtin.id
         assert _seed_state(target) == seed_before
         assert len([row for row in target.list_templates() if row.is_builtin]) == 1
+    finally:
+        target.close()
+
+
+# -- first-start examples import -------------------------------------------
+
+
+def test_install_examples_imports_into_examples_folders(tmp_path):
+    """An empty database gets both Examples folders: SIA BKP plus 3 projects."""
+    from pinke.storage_portability import (
+        EXAMPLES_FOLDER_NAME,
+        default_examples_dir,
+        install_examples,
+    )
+
+    target = Storage(tmp_path / "empty.db")
+    try:
+        assert target.list_templates() == []
+        imported = install_examples(target, default_examples_dir())
+        assert imported[0] == "SIA BKP"  # templates first …
+        assert imported[1:] == [  # … then the project examples, sorted by file
+            "Bürogebäude mit Kantine",
+            "Produktionsgebäude",
+            "Produktionszelle in bestehendem Gebäude",
+        ]
+        template_folders = target.list_folders("template")
+        assert [f.name for f in template_folders] == [EXAMPLES_FOLDER_NAME]
+        project_folders = target.list_folders("project")
+        assert [f.name for f in project_folders] == [EXAMPLES_FOLDER_NAME]
+        builtin = [t for t in target.list_templates() if t.is_builtin][0]
+        assert builtin.name == "SIA BKP"
+        assert builtin.uuid == BUILTIN_SIA_BKP_UUID
+        assert builtin.folder_id == template_folders[0].id
+        assert builtin.description  # the built-in seed description
+        entries = target.entries_for_template(builtin.id)
+        assert len(entries) == 917
+        by_code = {e.code: e for e in entries}
+        assert by_code["21"].parent_id == by_code["2"].id
+        assert by_code["58"].entry_type == "reserves"
+        # every example project sits in the project "Examples" folder and
+        # references the built-in template; each has line items with BKP codes
+        projects = target.list_projects()
+        assert len(projects) == 3
+        for project in projects:
+            assert project.folder_id == project_folders[0].id
+            assert project.cbs_template_id == builtin.id
+            items = target.line_items_for_project(project.id)
+            assert items and all(i.cbs_code for i in items)
+            assert target.project_total(project.id) > 0
+        # a second run on the now non-empty database is a no-op
+        assert install_examples(target, default_examples_dir()) == []
+        assert len(target.list_folders("template")) == 1
+        assert len(target.list_folders("project")) == 1
+        assert len(target.list_projects()) == 3
+    finally:
+        target.close()
+
+
+def test_install_examples_noop_without_examples_dir(tmp_path):
+    """A missing examples directory leaves an empty database untouched."""
+    from pinke.storage_portability import install_examples
+
+    target = Storage(tmp_path / "empty.db")
+    try:
+        assert install_examples(target, tmp_path / "no-such-dir") == []
+        assert target.list_templates() == []
+        assert target.list_projects() == []
+        assert target.list_folders("template") == []
+        assert target.list_folders("project") == []
+    finally:
+        target.close()
+
+
+def test_install_examples_skips_wrong_kind_containers(tmp_path):
+    """Each subfolder imports only its own kind; the other kind is skipped."""
+    import shutil
+
+    from pinke.portability import write_container
+    from pinke.storage_portability import (
+        EXAMPLES_FOLDER_NAME,
+        PROJECT_EXAMPLES_SUBDIR,
+        TEMPLATE_EXAMPLES_SUBDIR,
+        default_examples_dir,
+        install_examples,
+    )
+
+    examples = tmp_path / "examples"
+    (examples / TEMPLATE_EXAMPLES_SUBDIR).mkdir(parents=True)
+    (examples / PROJECT_EXAMPLES_SUBDIR).mkdir(parents=True)
+    # a project-kind container in "cbs templates" must be skipped there …
+    source = fresh_storage(tmp_path / "source.db")
+    project = source.create_project("Example project")
+    write_container(
+        examples / TEMPLATE_EXAMPLES_SUBDIR / "a-project.pinke",
+        source.build_project_export(project.id, include_template=False),
+    )
+    # … and a template container in "projects" must be skipped there
+    shutil.copyfile(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
+        examples / PROJECT_EXAMPLES_SUBDIR / "z-bkp.pinke",
+    )
+    source.close()
+    shutil.copyfile(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
+        examples / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
+    )
+    target = Storage(tmp_path / "empty.db")
+    try:
+        imported = install_examples(target, examples)
+        assert imported == ["SIA BKP"]  # only the template from its subfolder
+        assert not target.list_projects()
+        assert [f.name for f in target.list_folders("template")] == [EXAMPLES_FOLDER_NAME]
+        assert target.list_folders("project") == []  # no project folder created
+        assert len(target.list_templates()) == 1
+    finally:
+        target.close()
+
+
+def test_import_builtin_archive_installs_missing_builtin(tmp_path):
+    """A built-in template archive installs the built-in row when none exists."""
+    from pinke.storage_portability import (
+        EXAMPLES_FOLDER_NAME,
+        TEMPLATE_EXAMPLES_SUBDIR,
+        default_examples_dir,
+    )
+    from pinke.portability import read_container
+
+    source = fresh_storage(tmp_path / "source.db")
+    package = read_container(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke"
+    )
+    source.close()
+    target = Storage(tmp_path / "target.db")
+    try:
+        folder = target.create_folder(EXAMPLES_FOLDER_NAME, kind="template")
+        inspection = target.inspect_portability_import(
+            package, expected_kind="template", target_folder_id=folder.id
+        )
+        assert inspection.action == "create"
+        assert not inspection.requires_confirmation
+        applied = target.apply_portability_import(
+            package, expected_kind="template", target_folder_id=folder.id
+        )
+        assert applied.action == "create"
+        builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
+        assert builtin is not None and builtin.is_builtin
+        assert builtin.folder_id == folder.id
+        assert len(target.entries_for_template(builtin.id)) == 917
+        # re-importing is a no-op now that the row exists
+        again = target.apply_portability_import(
+            package, expected_kind="template", target_folder_id=folder.id
+        )
+        assert again.action == "noop"
+        assert len([t for t in target.list_templates() if t.is_builtin]) == 1
     finally:
         target.close()

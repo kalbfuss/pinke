@@ -99,6 +99,8 @@ The system SHALL import projects and user templates by UUID rather than name. Fo
 #### Scenario: Assigning folder context
 - **WHEN** a new project is imported while a target folder is selected
 - **THEN** the project is appended to that folder, or to the top level when no folder is selected; updating an existing project preserves its current folder and position
+- **WHEN** a new template is imported with a target template folder
+- **THEN** the template is appended to that folder, or to the top level when no folder is given; updating an existing template preserves its current folder and position
 
 ### Requirement: Validate archives and import atomically
 The system SHALL validate the container header, manifest and manifest version, JSON types, UUIDs, required references, package kind, and uniqueness constraints before writing. Invalid, unsupported, or conflicting packages SHALL be rejected atomically with a localized error.
@@ -124,7 +126,11 @@ The system SHALL validate the container header, manifest and manifest version, J
 - **THEN** the import is rejected with guidance to import the template first or export the project with the template included
 
 ### Requirement: Protect the built-in template identity and seed
-The system SHALL recognize the built-in SIA BKP template by its fixed UUID and SHALL NOT duplicate it or replace application-controlled seed content during import. Non-seed user entries SHALL be imported only when their codes and parent references are unambiguous; every conflict SHALL be reported without changing local data.
+The system SHALL recognize the built-in SIA BKP template by its fixed UUID and SHALL NOT duplicate it or replace application-controlled seed content during import. Non-seed user entries SHALL be imported only when their codes and parent references are unambiguous; every conflict SHALL be reported without changing local data. When no built-in row exists yet, importing a built-in archive SHALL install the built-in template (fixed UUID, built-in flag, complete seed hierarchy, optionally into a target folder) instead of rejecting it.
+
+#### Scenario: Installing the built-in template from an archive
+- **WHEN** a template archive declares the built-in UUID and built-in flag but the target database has no built-in row yet
+- **THEN** the built-in template is created with exactly the fixed UUID `437799a5-4f6b-4692-8bac-90b16c5961e5`, marked as built-in, with the complete imported entry hierarchy
 
 #### Scenario: Importing a project with the built-in template included
 - **WHEN** a project archive contains the built-in SIA BKP template with its fixed UUID

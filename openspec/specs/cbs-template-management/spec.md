@@ -205,19 +205,20 @@ The system SHALL offer Copy, Cut, Paste, and Duplicate actions for the selected 
 - **WHEN** the user selects an entry whose subtree has hundreds of entries (e.g. a chapter of the built-in SIA BKP) and activates Duplicate
 - **THEN** the whole subtree is copied without a noticeable delay
 
-### Requirement: Seed the SIA BKP as a built-in template
-The system SHALL create the SIA BKP template, marked as built-in, on first run when it does not exist yet, seeded with the full BKP code hierarchy as listed at https://edict.ch/de/bkp — main chapters, groups, trades, and sub-positions (codes such as `2`, `21`, `211`, `211.0`) with their official titles and parent links.
+### Requirement: Import the bundled examples on first start
+The system SHALL ship the built-in CBS templates as `.pinke` template containers in `<workspace>/examples/cbs templates/` and example projects as `.pinke` project containers in `<workspace>/examples/projects/`. When the application starts with an empty database (no projects, no templates, and no folders), the system SHALL first import every template container from `cbs templates/` into a template folder named "Examples" in the CBS overview, then import every project container from `projects/` into a project folder named "Examples" in the project overview (templates first, so project packages resolve the built-in template UUID). Within each subfolder the containers SHALL be imported sorted by filename; containers of the other kind SHALL be skipped. On later starts (non-empty database) or when a subfolder is missing, the system SHALL NOT import anything from it. Currently `cbs templates/` contains only the SIA BKP (`SIA-BKP.pinke`); `projects/` contains three BKP-based example projects (office building with canteen, production building, production cell in an existing building).
 
 #### Scenario: First launch on an empty database
-- **WHEN** the application starts with a fresh, empty database
-- **THEN** the SIA BKP template exists, is marked as built-in, and contains the full BKP hierarchy (e.g. chapter `2` with group `21`, trade `211`, and sub-position `211.0` linked as parent and child)
+- **WHEN** the application starts with a fresh, empty database and the examples subfolders exist
+- **THEN** the template folder "Examples" contains the SIA BKP template, marked as built-in with the fixed UUID `437799a5-4f6b-4692-8bac-90b16c5961e5` and the full BKP hierarchy (e.g. chapter `2` with group `21`, trade `211`, and sub-position `211.0` linked as parent and child), and the project folder "Examples" contains the example projects, each referencing the built-in SIA BKP template
 
-### Requirement: Synchronize the built-in template with the bundled BKP seed on startup
-The system SHALL synchronize the built-in SIA BKP template with the bundled seed on every startup: entries missing from the database are added, seed entries carry the official title and parent link, and entries the user added on top of the seed are kept.
+#### Scenario: Second start does not re-import
+- **WHEN** the application starts again on the now non-empty database
+- **THEN** no additional folder, template, or project is created and the existing "Examples" folders and their contents are unchanged
 
-#### Scenario: Upgrading an existing database
-- **WHEN** the application starts with a database whose built-in template contains only some of the BKP entries
-- **THEN** the missing BKP entries are added with their parent links, the seed entries show the official titles, and user-added entries of the built-in template remain
+#### Scenario: Missing examples subfolder
+- **WHEN** the application starts with an empty database but `examples/cbs templates/` or `examples/projects/` does not exist
+- **THEN** nothing is imported from the missing subfolder; the other subfolder is still imported and the database is no longer empty
 
 ### Requirement: Open a CBS template by double-click
 The system SHALL open the entry editor of a CBS template in its own tab when the user double-clicks the template's node in the CBS overview tree, focusing the existing tab if that template is already open.
@@ -242,14 +243,14 @@ The system SHALL assign every user-created CBS template a randomly generated can
 - **THEN** the row receives a random UUIDv4 once and keeps it on subsequent startups
 
 ### Requirement: Use a fixed UUIDv4 for the built-in SIA BKP template
-The system SHALL assign the application-provided SIA BKP template the fixed canonical UUID version 4 string `437799a5-4f6b-4692-8bac-90b16c5961e5`, represented by the documented constant `BUILTIN_SIA_BKP_UUID`, in every database. The system SHALL NOT generate a database-local random UUID for this built-in template or change its UUID during renaming, restart, seed synchronization, or snapshot restore. At most one built-in CBS template SHALL exist.
+The system SHALL assign the application-provided SIA BKP template the fixed canonical UUID version 4 string `437799a5-4f6b-4692-8bac-90b16c5961e5`, represented by the documented constant `BUILTIN_SIA_BKP_UUID`, in every database. The system SHALL NOT generate a database-local random UUID for this built-in template or change its UUID during renaming, restart, example import, or snapshot restore. At most one built-in CBS template SHALL exist.
 
 #### Scenario: Creating the built-in template in independent databases
-- **WHEN** two independent fresh databases each create the built-in SIA BKP template
+- **WHEN** two independent fresh databases each import the built-in SIA BKP example
 - **THEN** both templates have exactly the UUID `437799a5-4f6b-4692-8bac-90b16c5961e5`
 
-#### Scenario: Renaming, restarting, and synchronizing the built-in template
-- **WHEN** the built-in template is renamed, the application restarts, or its seed entries are synchronized
+#### Scenario: Renaming, restarting, and re-importing the built-in template
+- **WHEN** the built-in template is renamed, the application restarts, or its example archive is imported again
 - **THEN** the template keeps exactly the fixed UUID `437799a5-4f6b-4692-8bac-90b16c5961e5`
 
 #### Scenario: Migrating an existing built-in template without a UUID
@@ -276,16 +277,12 @@ The system SHALL allow each CBS entry to have an optional type of `direct`, `ind
 - **THEN** the entry is saved with no type and no type label is shown
 
 ### Requirement: Seed types in the built-in SIA BKP template
-The system SHALL assign every entry of the built-in SIA BKP template using the documented BKP chapter and second-level group mapping, with group 58 and all its descendants assigned to `reserves`. Startup synchronization SHALL fill missing seed types without changing user-added entries.
+The system SHALL assign every entry of the built-in SIA BKP template using the documented BKP chapter and second-level group mapping, with group 58 and all its descendants assigned to `reserves`. The built-in example archive (`examples/SIA-BKP.pinke`) carries the mapped types, so installing the example on an empty database assigns every seed entry its type; startup does not modify seed types of an existing database.
 
 #### Scenario: Fresh built-in template
-- **WHEN** a fresh database initializes the built-in SIA BKP template
+- **WHEN** the built-in SIA BKP example is imported into an empty database
 - **THEN** every seed entry has its mapped type, including direct building work, indirect fees and reserves group 58
 
 #### Scenario: Representative group assignments
 - **WHEN** the built-in seed is inspected
 - **THEN** physical construction groups are direct, honorar and administrative groups are indirect, site overhead groups 12 and 13 are indirect, external infrastructure groups 05 and 06 are direct, and group 58 is reserves
-
-#### Scenario: Upgrading an existing built-in template
-- **WHEN** startup opens a database whose seed entries have no type
-- **THEN** the missing seed types are filled from the bundled mapping and user-added entries keep their existing type or unassigned state
