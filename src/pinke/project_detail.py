@@ -20,7 +20,9 @@ from pinke.models import (
     LineItem,
     LineItemAllocation,
     Project,
+    allocation_local_amount,
     format_amount,
+    item_allocations,
     line_total,
 )
 from pinke.uistyle import apply_title_role, make_error_label
@@ -477,10 +479,7 @@ class ProjectDetailScreen(QWidget):
     ) -> list[LineItemAllocation]:
         """The item's allocation rows; a legacy item without rows counts as one
         unassigned allocation of its whole quantity (as in the editor panel)."""
-        rows = allocations.get(item.id)
-        if rows:
-            return rows
-        return [LineItemAllocation(line_item_id=item.id, quantity=item.quantity)]
+        return item_allocations(item, allocations.get(item.id))
 
     def _alloc_sums(
         self, item: LineItem, allocations: list[LineItemAllocation]
@@ -493,10 +492,7 @@ class ProjectDetailScreen(QWidget):
         phase_sums: dict[int | None, float] = {}
         grand = 0.0
         for alloc in allocations:
-            # with use_unit the allocation holds a quantity, without it a direct cost
-            local_amount = (
-                alloc.quantity * item.unit_price if item.use_unit else alloc.quantity
-            )
+            local_amount = allocation_local_amount(item, alloc)
             amount = self.storage.convert_amount(
                 self.project.id, item.currency_code, local_amount
             )

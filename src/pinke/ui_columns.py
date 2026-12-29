@@ -174,6 +174,8 @@ class ColumnWidths(QObject):
         model.modelReset.connect(self._invalidate_minimums)
         model.headerDataChanged.connect(self._invalidate_minimums)
         self._header.installEventFilter(self)
+        self._known_column_keys = set(self._column_keys or ())
+        self._dynamic_keys = False
         saved = self._saved_widths()
         if saved is not None:
             self._captured = True
@@ -212,6 +214,50 @@ class ColumnWidths(QObject):
         """Invalidate the cached minimums and schedule a layout pass."""
         self._invalidate_minimums()
 
+    def set_column_keys(self, column_keys: list[str]) -> None:
+        """Remap widths after a dynamic view rebuilds its logical columns.
+
+        Call ``begin_update()`` before rebuilding and this method afterward.
+        Known keys remain valid while temporarily hidden, session overrides
+        follow their keys, and current columns keep saved widths without going
+        below their content minimums. Fixed registries keep their existing
+        behavior until this method is explicitly used.
+        """
+        old_keys = list(self._column_keys or [])
+        old_overrides = {
+            old_keys[index]: width
+            for index, width in self._fit_overrides.items()
+            if index < len(old_keys)
+        }
+        self._applying = True
+        try:
+            self._column_keys = list(column_keys)
+            self._known_column_keys.update(column_keys)
+            self._dynamic_keys = True
+            self._fit_overrides = {
+                self._column_keys.index(key): width
+                for key, width in old_overrides.items()
+                if key in self._column_keys
+            }
+            self._minimums = None
+            saved = self._saved_widths()
+            visible = self._visible_columns()
+            for column in visible:
+                target = self._minimum(column)
+                persisted = self._persisted_width(column, visible, saved)
+                if persisted is not None:
+                    target = max(target, persisted)
+                override = self._fit_overrides.get(column)
+                if override is not None:
+                    target = max(target, override)
+                elif persisted is None:
+                    target = max(target, self._header.sectionSize(column))
+                if self._header.sectionSize(column) != target:
+                    self._header.resizeSection(column, target)
+        finally:
+            self._applying = False
+        self._invalidate_minimums()
+
     def _saved_widths(self) -> list[int] | dict[str, int] | None:
         """The persisted column widths, or None when absent/invalid.
 
@@ -247,7 +293,7 @@ class ColumnWidths(QObject):
             if not part:
                 continue
             key, sep, value = part.partition(":")
-            if not sep or key not in self._column_keys:
+            if not sep or key not in self._known_column_keys:
                 return None
             try:
                 width = int(value.strip())
@@ -271,7 +317,8 @@ class ColumnWidths(QObject):
             self._header.setSectionResizeMode(QHeaderView.Interactive)
             if isinstance(widths, dict):
                 for key, width in widths.items():
-                    self._header.resizeSection(self._column_keys.index(key), width)
+                    if key in self._column_keys:
+                        self._header.resizeSection(self._column_keys.index(key), width)
             else:
                 for column, width in zip(self._visible_columns(), widths):
                     self._header.resizeSection(column, width)
@@ -496,16 +543,25 @@ class ColumnWidths(QObject):
         In stretch mode the last column in visual order is layout-controlled
         and not persisted; in content-fit mode all visible columns are
         persisted. With ``column_keys`` the widths are stored by column
-        identity as "key:width" pairs.
+        identity as "key:width" pairs. Dynamic registries also retain known
+        hidden keys so a later projection can restore their widths.
         """
         visible = self._visible_columns()
         persisted = visible[:-1] if self._stretch_last else visible
         if self._column_keys is not None:
-            pairs = [
-                f"{self._column_keys[column]}:{self._header.sectionSize(column)}"
-                for column in persisted
-                if column < len(self._column_keys)
-            ]
+            if self._dynamic_keys:
+                saved = self._saved_widths()
+                widths = dict(saved) if isinstance(saved, dict) else {}
+                for column in persisted:
+                    if column < len(self._column_keys):
+                        widths[self._column_keys[column]] = self._header.sectionSize(column)
+                pairs = [f"{key}:{width}" for key, width in widths.items()]
+            else:
+                pairs = [
+                    f"{self._column_keys[column]}:{self._header.sectionSize(column)}"
+                    for column in persisted
+                    if column < len(self._column_keys)
+                ]
             self.settings.setValue(self._settings_key(), ",".join(pairs))
             return
         widths = [self._header.sectionSize(column) for column in persisted]

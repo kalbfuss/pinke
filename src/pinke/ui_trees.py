@@ -327,10 +327,10 @@ class GroupHeaderBand(QWidget):
     ``CE_HeaderSection`` control), so it shows the same lighter gray as the
     other column captions; the spans are aligned to the tree header's section
     geometry and follow column resizes, moves, and horizontal scrolling.
-    Each labeled span carries an MS-Excel-style boxed toggle button aligned
-    to the span's right edge (the phase boundary; "[-]" expanded / "[+]"
-    collapsed); clicking a span emits ``group_clicked`` with the span's index
-    (the collapse/expand toggle).
+    In the default interactive mode, each labeled span carries an
+    MS-Excel-style boxed toggle button aligned to the span's right edge and
+    clicking emits ``group_clicked``. Non-interactive bands paint only the
+    labels and never emit that signal.
     Place the band directly above the tree in a vertical layout with zero
     margins.
     """
@@ -338,9 +338,17 @@ class GroupHeaderBand(QWidget):
     group_clicked = Signal(int)
     """Emitted with the clicked span's index in ``_groups``."""
 
-    def __init__(self, tree: QTreeWidget, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        tree: QTreeWidget,
+        parent: QWidget | None = None,
+        *,
+        interactive: bool = True,
+    ) -> None:
+        """Create a group band, optionally without clickable group toggles."""
         super().__init__(parent)
         self._tree = tree
+        self._interactive = interactive
         self._groups: list[tuple[str, int, int]] = []  # (label, first col, last col)
         self._collapsed: set[int] = set()  # indices of the collapsed spans
         header = tree.header()
@@ -348,7 +356,7 @@ class GroupHeaderBand(QWidget):
         header.sectionMoved.connect(lambda *_: self.update())
         tree.horizontalScrollBar().valueChanged.connect(lambda *_: self.update())
         self.setFixedHeight(self.fontMetrics().height() + 8)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # toggled by mouse click
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
     def set_groups(
         self, groups: list[tuple[str, int, int]], collapsed: set[int] | None = None
@@ -385,13 +393,13 @@ class GroupHeaderBand(QWidget):
         return rects
 
     def toggle_button_rect(self, index: int) -> QRect | None:
-        """The [-]/[+] toggle button's rect of span ``index`` in band coordinates.
+        """Return the toggle rectangle, or None for a non-interactive band.
 
         The button is aligned to the span's right edge (the phase boundary),
         4 px inside, like MS Excel's group buttons — not next to the label.
         """
         rects = self.group_rects()
-        if index >= len(rects) or not rects[index][0]:
+        if not self._interactive or index >= len(rects) or not rects[index][0]:
             return None
         _label, x, width = rects[index]
         return QRect(x + width - 16, (self.height() - 12) // 2, 12, 12)
@@ -404,8 +412,8 @@ class GroupHeaderBand(QWidget):
         return None
 
     def mouseReleaseEvent(self, event) -> None:
-        """Emit ``group_clicked`` when a labeled span is clicked."""
-        if event.button() == Qt.MouseButton.LeftButton:
+        """Emit ``group_clicked`` for an interactive labeled-span click."""
+        if self._interactive and event.button() == Qt.MouseButton.LeftButton:
             index = self._span_at(event.position().toPoint())
             if index is not None and self._groups[index][0]:
                 self.group_clicked.emit(index)
@@ -414,8 +422,8 @@ class GroupHeaderBand(QWidget):
         super().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        """Pointing-hand cursor over a clickable span."""
-        if self._span_at(event.position().toPoint()) is not None:
+        """Show a pointing hand only over an interactive clickable span."""
+        if self._interactive and self._span_at(event.position().toPoint()) is not None:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.unsetCursor()
@@ -431,10 +439,9 @@ class GroupHeaderBand(QWidget):
         The whole band and each span are drawn via the style's
         ``CE_HeaderSection`` control, so the band shows the same (lighter)
         gray and separators as the column captions below. Each labeled span
-        carries the phase label at its left and, aligned to the span's
-        right edge (the phase boundary), a small boxed MS-Excel-style toggle
-        button: "-" ("[-]") while expanded — click collapses the group — and
-        "+" ("[+]") while collapsed.
+        carries the phase label at its left. In interactive mode, a boxed
+        MS-Excel-style toggle button aligned to the span's right edge shows
+        "-" ("[-]") while expanded and "+" ("[+]") while collapsed.
         """
         painter = QPainter(self)
         header = self._tree.header()
@@ -460,15 +467,15 @@ class GroupHeaderBand(QWidget):
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 text,
             )
-            # Excel-style toggle button at the span's right edge: boxed - or +
             button = self.toggle_button_rect(index)
-            painter.setPen(QPen(text_color, 1))
-            painter.drawRect(button)
-            painter.drawText(
-                button,
-                Qt.AlignmentFlag.AlignCenter,
-                "+" if index in self._collapsed else "-",
-            )
+            if button is not None:
+                painter.setPen(QPen(text_color, 1))
+                painter.drawRect(button)
+                painter.drawText(
+                    button,
+                    Qt.AlignmentFlag.AlignCenter,
+                    "+" if index in self._collapsed else "-",
+                )
 
 
 def retranslate_tree(tree: QTreeWidget) -> None:

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 17:32+0000\n"
+"POT-Creation-Date: 2026-12-29 18:21+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -18,167 +18,180 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: src/pinke/app.py:211 src/pinke/app.py:421
+#: src/pinke/app.py:215 src/pinke/app.py:440
 msgid "Actions"
 msgstr "Aktionen"
 
-#: src/pinke/app.py:215 src/pinke/app.py:417 src/pinke/overview.py:165
+#: src/pinke/app.py:219 src/pinke/app.py:436 src/pinke/overview.py:165
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:398 src/pinke/dialogs.py:647
+#: src/pinke/app.py:417 src/pinke/dialogs.py:647
 msgid "Language"
 msgstr "Sprache"
 
-#: src/pinke/app.py:402
+#: src/pinke/app.py:421
 msgid "File"
 msgstr "Datei"
 
-#: src/pinke/app.py:403
+#: src/pinke/app.py:422
 msgid "New project"
 msgstr "Neues Projekt"
 
-#: src/pinke/app.py:404 src/pinke/portability_controller.py:123
+#: src/pinke/app.py:423 src/pinke/portability_controller.py:123
 #: src/pinke/portability_controller.py:128
 msgid "Export project…"
 msgstr "Projekt exportieren…"
 
-#: src/pinke/app.py:405 src/pinke/portability_controller.py:171
+#: src/pinke/app.py:424 src/pinke/portability_controller.py:171
 msgid "Import project…"
 msgstr "Projekt importieren…"
 
-#: src/pinke/app.py:406
+#: src/pinke/app.py:425
 msgid "Preferences…"
 msgstr "Einstellungen…"
 
-#: src/pinke/app.py:407
+#: src/pinke/app.py:426
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/pinke/app.py:408 src/pinke/panels.py:401 src/pinke/panels.py:406
+#: src/pinke/app.py:427 src/pinke/panels.py:401 src/pinke/panels.py:406
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: src/pinke/app.py:409
+#: src/pinke/app.py:428
 msgid "CBS"
 msgstr "CBS"
 
-#: src/pinke/app.py:410 src/pinke/app.py:420 src/pinke/app.py:495
-#: src/pinke/app.py:660 src/pinke/cbs_screens.py:161
+#: src/pinke/app.py:429 src/pinke/app.py:439 src/pinke/app.py:516
+#: src/pinke/app.py:723 src/pinke/cbs_screens.py:161
 msgid "CBS templates"
 msgstr "CBS-Vorlagen"
 
-#: src/pinke/app.py:411 src/pinke/portability_controller.py:157
+#: src/pinke/app.py:430 src/pinke/portability_controller.py:157
 msgid "Export CBS template…"
 msgstr "CBS-Vorlage exportieren…"
 
-#: src/pinke/app.py:412 src/pinke/portability_controller.py:176
+#: src/pinke/app.py:431 src/pinke/portability_controller.py:176
 msgid "Import CBS template…"
 msgstr "CBS-Vorlage importieren…"
 
-#: src/pinke/app.py:413
+#: src/pinke/app.py:432
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/pinke/app.py:414
+#: src/pinke/app.py:433
 msgid "About"
 msgstr "Über"
 
-#: src/pinke/app.py:422 src/pinke/app.py:423
+#: src/pinke/app.py:441 src/pinke/app.py:442
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: src/pinke/app.py:424 src/pinke/app.py:425
+#: src/pinke/app.py:443 src/pinke/app.py:444
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: src/pinke/app.py:461
+#: src/pinke/app.py:482
 msgid "About pinke"
 msgstr "Über pinke"
 
-#: src/pinke/app.py:462
+#: src/pinke/app.py:483
 msgid "Project cost estimation software"
 msgstr "Software zur Projektkostenschätzung"
 
-#: src/pinke/app.py:650
+#: src/pinke/app.py:543 src/pinke/app.py:560 src/pinke/app.py:724
+#: src/pinke/app.py:734
+msgid "Cost summary"
+msgstr "Kostenübersicht"
+
+#: src/pinke/app.py:560 src/pinke/portability_controller.py:120
+msgid "Select a project first."
+msgstr "Zuerst ein Projekt auswählen."
+
+#: src/pinke/app.py:713
 msgid "Add project"
 msgstr "Projekt hinzufügen"
 
-#: src/pinke/app.py:651 src/pinke/app.py:674
+#: src/pinke/app.py:714 src/pinke/app.py:743
 msgid "New folder"
 msgstr "Neuer Ordner"
 
-#: src/pinke/app.py:652 src/pinke/app.py:665 src/pinke/app.py:675
-#: src/pinke/app.py:691 src/pinke/panels.py:402 src/pinke/panels.py:407
+#: src/pinke/app.py:715 src/pinke/app.py:729 src/pinke/app.py:744
+#: src/pinke/app.py:760 src/pinke/panels.py:402 src/pinke/panels.py:407
 #: src/pinke/panels.py:410 src/pinke/panels.py:711 src/pinke/panels.py:816
 #: src/pinke/panels.py:924 src/pinke/panels.py:1582
 msgid "Delete"
 msgstr "Löschen"
 
-#: src/pinke/app.py:653 src/pinke/app.py:676 src/pinke/app.py:692
+#: src/pinke/app.py:716 src/pinke/app.py:745 src/pinke/app.py:761
 msgid "Copy"
 msgstr "Kopieren"
 
-#: src/pinke/app.py:654 src/pinke/app.py:677 src/pinke/app.py:693
+#: src/pinke/app.py:717 src/pinke/app.py:746 src/pinke/app.py:762
 msgid "Cut"
 msgstr "Ausschneiden"
 
-#: src/pinke/app.py:655 src/pinke/app.py:678 src/pinke/app.py:694
+#: src/pinke/app.py:718 src/pinke/app.py:747 src/pinke/app.py:763
 msgid "Paste"
 msgstr "Einfügen"
 
-#: src/pinke/app.py:656 src/pinke/app.py:679 src/pinke/app.py:695
+#: src/pinke/app.py:719 src/pinke/app.py:748 src/pinke/app.py:764
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/pinke/app.py:657 src/pinke/app.py:666 src/pinke/app.py:680
-#: src/pinke/app.py:696
+#: src/pinke/app.py:720 src/pinke/app.py:730 src/pinke/app.py:749
+#: src/pinke/app.py:765
 msgid "Expand all"
 msgstr "Alle aufklappen"
 
-#: src/pinke/app.py:658 src/pinke/app.py:667 src/pinke/app.py:681
-#: src/pinke/app.py:697
+#: src/pinke/app.py:721 src/pinke/app.py:731 src/pinke/app.py:750
+#: src/pinke/app.py:766
 msgid "Collapse all"
 msgstr "Alle zuklappen"
 
-#: src/pinke/app.py:659 src/pinke/app.py:668 src/pinke/app.py:682
-#: src/pinke/app.py:698
+#: src/pinke/app.py:722 src/pinke/app.py:732 src/pinke/app.py:751
+#: src/pinke/app.py:767
 msgid "Expand to level…"
 msgstr "Bis Ebene aufklappen…"
 
-#: src/pinke/app.py:664
+#: src/pinke/app.py:728
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:669 src/pinke/dialogs.py:794
+#: src/pinke/app.py:733 src/pinke/dialogs.py:794
 msgid "Exchange rates"
 msgstr "Wechselkurse"
 
-#: src/pinke/app.py:673
+#: src/pinke/app.py:738
+msgid "Refresh"
+msgstr "Aktualisieren"
+
+#: src/pinke/app.py:742
 msgid "Add template"
 msgstr "Vorlage hinzufügen"
 
-#: src/pinke/app.py:686 src/pinke/panels.py:400 src/pinke/panels.py:405
+#: src/pinke/app.py:755 src/pinke/panels.py:400 src/pinke/panels.py:405
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: src/pinke/app.py:687
+#: src/pinke/app.py:756
 msgid "Up"
 msgstr "Nach oben"
 
-#: src/pinke/app.py:688
+#: src/pinke/app.py:757
 msgid "Down"
 msgstr "Nach unten"
 
-#: src/pinke/app.py:689
+#: src/pinke/app.py:758
 msgid "In"
 msgstr "Einrücken"
 
-#: src/pinke/app.py:690
+#: src/pinke/app.py:759
 msgid "Out"
 msgstr "Ausrücken"
 
-#: src/pinke/app.py:720
+#: src/pinke/app.py:789
 #, python-brace-format
 msgid "Level {level}"
 msgstr "Ebene {level}"
@@ -256,6 +269,55 @@ msgstr "Eintrag löschen"
 #: src/pinke/cli.py:38
 msgid "Usage: pinke [--import PATH]"
 msgstr "Verwendung: pinke [--import PATH]"
+
+#: src/pinke/cost_summary_screen.py:63 src/pinke/cost_summary_screen.py:121
+msgid "Hide cost-type level"
+msgstr "Kostenartenebene ausblenden"
+
+#: src/pinke/cost_summary_screen.py:64 src/pinke/cost_summary_screen.py:122
+msgid "Hide phase level"
+msgstr "Phasenebene ausblenden"
+
+#: src/pinke/cost_summary_screen.py:68 src/pinke/cost_summary_screen.py:224
+msgid "Cost type / CBS element"
+msgstr "Kostenart / CBS-Element"
+
+#: src/pinke/cost_summary_screen.py:222
+msgid "CBS element"
+msgstr "CBS-Element"
+
+#: src/pinke/cost_summary_screen.py:262 src/pinke/i18n.py:350
+#: src/pinke/panels.py:1519 src/pinke/panels.py:1522 src/pinke/panels.py:1529
+#: src/pinke/project_detail.py:428
+msgid "Total"
+msgstr "Gesamt"
+
+#: src/pinke/cost_summary_screen.py:276 src/pinke/cost_summary_screen.py:315
+#: src/pinke/panels.py:1579 src/pinke/panels.py:1694
+#: src/pinke/project_detail.py:435
+msgid "Grand total"
+msgstr "Gesamtsumme"
+
+#: src/pinke/cost_summary_screen.py:382
+msgid "Unknown"
+msgstr "Unbekannt"
+
+#: src/pinke/cost_summary_screen.py:399 src/pinke/panels.py:916
+msgid "Direct"
+msgstr "Direkt"
+
+#: src/pinke/cost_summary_screen.py:400 src/pinke/panels.py:917
+msgid "Indirect"
+msgstr "Indirekt"
+
+#: src/pinke/cost_summary_screen.py:401 src/pinke/panels.py:918
+msgid "Reserves"
+msgstr "Reserven"
+
+#: src/pinke/cost_summary_screen.py:402 src/pinke/cost_summary_screen.py:408
+#: src/pinke/cost_summary_screen.py:416
+msgid "Not assigned"
+msgstr "Nicht zugewiesen"
 
 #: src/pinke/dialogs.py:70 src/pinke/dialogs.py:101
 msgid "Before the amount"
@@ -452,14 +514,9 @@ msgstr "Menge"
 msgid "unit price"
 msgstr "Einzelpreis"
 
-#: src/pinke/i18n.py:349 src/pinke/project_detail.py:260
+#: src/pinke/i18n.py:349 src/pinke/project_detail.py:262
 msgid "Project"
 msgstr "Projekt"
-
-#: src/pinke/i18n.py:350 src/pinke/panels.py:1519 src/pinke/panels.py:1522
-#: src/pinke/panels.py:1529 src/pinke/project_detail.py:426
-msgid "Total"
-msgstr "Gesamt"
 
 #: src/pinke/i18n.py:351
 msgid "Template"
@@ -687,18 +744,6 @@ msgstr "Übergeordneter Eintrag"
 msgid "Type"
 msgstr "Typ"
 
-#: src/pinke/panels.py:916
-msgid "Direct"
-msgstr "Direkt"
-
-#: src/pinke/panels.py:917
-msgid "Indirect"
-msgstr "Indirekt"
-
-#: src/pinke/panels.py:918
-msgid "Reserves"
-msgstr "Reserven"
-
 #: src/pinke/panels.py:1090 src/pinke/panels.py:1184
 msgid "Search CBS codes"
 msgstr "CBS-Codes suchen"
@@ -722,11 +767,6 @@ msgstr "Mengeneinheit verwenden"
 #: src/pinke/panels.py:1571
 msgid "Unit of measure"
 msgstr "Mengeneinheit"
-
-#: src/pinke/panels.py:1579 src/pinke/panels.py:1694
-#: src/pinke/project_detail.py:433
-msgid "Grand total"
-msgstr "Gesamtsumme"
 
 #: src/pinke/panels.py:1580
 msgid "Notes"
@@ -821,10 +861,6 @@ msgstr ""
 msgid "'{name}' was exported to '{path}'."
 msgstr "'{name}' wurde nach '{path}' exportiert."
 
-#: src/pinke/portability_controller.py:120
-msgid "Select a project first."
-msgstr "Zuerst ein Projekt auswählen."
-
 #: src/pinke/portability_controller.py:129
 msgid "Should the assigned CBS template be included in the export?"
 msgstr "Soll die zugeordnete CBS-Vorlage in den Export eingeschlossen werden?"
@@ -842,24 +878,24 @@ msgstr "Import bestätigen"
 msgid "'{name}' was imported successfully."
 msgstr "'{name}' wurde erfolgreich importiert."
 
-#: src/pinke/project_detail.py:338
+#: src/pinke/project_detail.py:340
 msgid "CBS code is not a lowest-level entry"
 msgstr "Der CBS-Code ist kein Eintrag der untersten Ebene"
 
-#: src/pinke/project_detail.py:752 src/pinke/storage.py:1749
+#: src/pinke/project_detail.py:748 src/pinke/storage.py:1749
 msgid "line item does not exist"
 msgstr "Position existiert nicht"
 
-#: src/pinke/project_detail.py:780
+#: src/pinke/project_detail.py:776
 msgid "Delete line item"
 msgstr "Zeileneintrag löschen"
 
-#: src/pinke/project_detail.py:781
+#: src/pinke/project_detail.py:777
 #, python-brace-format
 msgid "Delete the line item \"{label}\"?"
 msgstr "Zeileneintrag „{label}“ wirklich löschen?"
 
-#: src/pinke/project_detail.py:796
+#: src/pinke/project_detail.py:792
 msgid "select a line item first"
 msgstr "Zuerst eine Position auswählen"
 
@@ -1020,7 +1056,9 @@ msgstr "Der CBS-Code darf nicht leer sein"
 
 #: src/pinke/validation.py:114
 msgid "CBS entry type must be direct, indirect, reserves, or unassigned"
-msgstr "Der CBS-Eintragstyp muss „Direkt“, „Indirekt“, „Reserven“ oder „nicht zugewiesen“ sein"
+msgstr ""
+"Der CBS-Eintragstyp muss „Direkt“, „Indirekt“, „Reserven“ oder „nicht "
+"zugewiesen“ sein"
 
 #: src/pinke/validation.py:123
 msgid "currency code must consist of 3 uppercase letters"
