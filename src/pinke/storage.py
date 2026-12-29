@@ -2362,6 +2362,70 @@ class Storage:
             quantity=row.quantity,
         )
 
+    def get_project_by_uuid(self, uuid: str) -> Project | None:
+        """Return the project with a persistent UUID, if one exists."""
+        self._require_open()
+        row = self._session.execute(
+            select(ProjectRow).where(ProjectRow.uuid == uuid)
+        ).scalars().first()
+        return self._to_project(row) if row is not None else None
+
+    def get_template_by_uuid(self, uuid: str) -> CbsTemplate | None:
+        """Return the CBS template with a persistent UUID, if one exists."""
+        self._require_open()
+        row = self._session.execute(
+            select(CbsTemplateRow).where(CbsTemplateRow.uuid == uuid)
+        ).scalars().first()
+        return self._to_template(row) if row is not None else None
+
+    def build_project_export(
+        self, project_id: int, *, include_template: bool
+    ) -> object:
+        """Build a neutral export package for one selected project."""
+        from pinke.storage_portability import build_project_export as build_export
+
+        return build_export(self, project_id, include_template=include_template)
+
+    def build_template_export(self, template_id: int) -> object:
+        """Build a neutral export package for one selected CBS template."""
+        from pinke.storage_portability import build_template_export as build_export
+
+        return build_export(self, template_id)
+
+    def inspect_portability_import(
+        self,
+        package: object,
+        *,
+        expected_kind: str | None = None,
+        target_folder_id: int | None = None,
+    ) -> object:
+        """Inspect a portable import without writing to the database."""
+        from pinke.storage_portability import inspect_import
+
+        return inspect_import(
+            self,
+            package,
+            expected_kind=expected_kind,
+            target_folder_id=target_folder_id,
+        )
+
+    def apply_portability_import(
+        self,
+        package: object,
+        *,
+        expected_kind: str | None = None,
+        target_folder_id: int | None = None,
+    ) -> object:
+        """Apply a portable import atomically after repeating its inspection."""
+        from pinke.storage_portability import apply_import
+
+        return apply_import(
+            self,
+            package,
+            expected_kind=expected_kind,
+            target_folder_id=target_folder_id,
+        )
+
     def _template_of_project(self, project: Project | None) -> CbsTemplate:
         if project is None or project.cbs_template_id is None:
             raise ValidationError(tr("project has no CBS template"))

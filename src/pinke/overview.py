@@ -385,6 +385,13 @@ class ProjectListScreen(QWidget):
             self._selected = self._rows[row_index]
             self.error_label.setText("")
 
+    def selected_project_id(self) -> int | None:
+        """Return the selected project ID, or None for folders/no selection."""
+        if self._selected is None:
+            return None
+        kind, row_id = self._selected
+        return row_id if kind == "project" else None
+
     def _on_double_click(self, item: QTreeWidgetItem, column: int) -> None:
         """Open the double-clicked project in its own tab."""
         kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
@@ -406,6 +413,10 @@ class ProjectListScreen(QWidget):
             return row_id
         project = self.storage.get_project(row_id)
         return project.folder_id if project is not None else None
+
+    def target_folder_id(self) -> int | None:
+        """Return the public target folder used for new projects and imports."""
+        return self._target_folder_id()
 
     def add_project(self) -> None:
         """Open the project panel in create mode for the target folder."""

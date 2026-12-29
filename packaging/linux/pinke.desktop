@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=pinke
+Exec=pinke --import %f
+Terminal=false
+MimeType=application/vnd.pinke.export;
+Categories=Office;

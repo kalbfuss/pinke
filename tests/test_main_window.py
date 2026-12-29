@@ -3,6 +3,7 @@ import os
 import pytest
 from PySide6.QtCore import QSettings, Qt
 import pinke.app as app_module
+import pinke.portability_controller as controller_module
 from pinke.app import (
     DB_FILENAME,
     MainWindow,
@@ -21,7 +22,9 @@ from pinke.i18n import (
     decimal_separator_override,
     group_separator_override,
 )
+from pinke.portability import CONTAINER_MAGIC, read_container, write_container
 from pinke.project_detail import ProjectDetailScreen
+from pinke.storage import Storage
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
     project_total_text,
@@ -320,6 +323,10 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     menus = {a.menu().title() for a in win.menuBar().actions()}
     assert menus == {"Datei", "Bearbeiten", "CBS", "Hilfe"}
     assert menu_action(win, "File", "Neues Projekt") is not None
+    assert menu_action(win, "File", "Projekt exportieren…") is not None
+    assert menu_action(win, "File", "Projekt importieren…") is not None
+    assert menu_action(win, "CBS", "CBS-Vorlage exportieren…") is not None
+    assert menu_action(win, "CBS", "CBS-Vorlage importieren…") is not None
     assert menu_action(win, "File", "Einstellungen…") is not None
     assert menu_action(win, "File", "Beenden") is not None
     assert menu_action(win, "Help", "Über") is not None
@@ -803,5 +810,263 @@ def test_number_format_persists_across_restarts(tmp_path, qtbot):
     qtbot.addWidget(win)
     assert current_decimals() == 3
     assert current_thousands_separator() is False
+
+
+def test_main_window_selection_resolvers_prefer_active_detail_tabs(window):
+    """Main-window resolvers prefer detail objects, then overview selections."""
+    assert window.selected_project_id() is None
+    assert window.selected_template_id() is None
+    first = make_project(window, "A project")
+    second = make_project(window, "B project")
+    select_tree_row(window.overview.tree, 0)
+    assert window.selected_project_id() == first.id
+
+    open_project_tab(window, second)
+    assert window.selected_project_id() == second.id
+
+    first_template = window.storage.create_template("A template")
+    second_template = window.storage.create_template("B template")
+    window.cbs_overview.select_template(first_template)
+    assert window.selected_template_id() == first_template.id
+    window.open_template(second_template)
+    assert window.selected_template_id() == second_template.id
+
+
+def _mock_save_dialog(monkeypatch, path):
+    """Mock the native save boundary and capture its arguments."""
+    calls = []
+
+    def save(*args, **kwargs):
+        """Return one predefined destination."""
+        calls.append((args, kwargs))
+        return str(path), ""
+
+    monkeypatch.setattr(
+        controller_module.QFileDialog, "getSaveFileName", staticmethod(save)
+    )
+    return calls
+
+
+def _mock_open_dialog(monkeypatch, path):
+    """Mock the native open boundary with one predefined container."""
+    monkeypatch.setattr(
+        controller_module.QFileDialog,
+        "getOpenFileName",
+        staticmethod(lambda *args, **kwargs: (str(path), "")),
+    )
+
+
+def _dialog_feedback(monkeypatch):
+    """Capture information and warning feedback without modal execution."""
+    messages = {"info": [], "warning": []}
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "information",
+        staticmethod(lambda *args: messages["info"].append(args)),
+    )
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "warning",
+        staticmethod(lambda *args: messages["warning"].append(args)),
+    )
+    return messages
+
+
+def _source_container(tmp_path, kind):
+    """Write a real source container and return its path and neutral package."""
+    source = Storage(tmp_path / f"source-{kind}.db")
+    try:
+        template = source.create_template("Imported template")
+        parent = source.add_entry(template.id, "P", "Parent")
+        source.add_entry(template.id, "C", "Child", parent_id=parent.id)
+        if kind == "template":
+            package = source.build_template_export(template.id)
+        else:
+            project = source.create_project(
+                "Imported project", cbs_template_id=template.id
+            )
+            package = source.build_project_export(project.id, include_template=True)
+        path = tmp_path / f"source-{kind}.pinke"
+        write_container(path, package)
+        return path, package
+    finally:
+        source.close()
+
+
+def test_portability_menu_actions_keep_existing_entries(window):
+    """All four new commands coexist with the previous menu actions."""
+    for menu, label in (
+        ("File", "Export project…"),
+        ("File", "Import project…"),
+        ("CBS", "Export CBS template…"),
+        ("CBS", "Import CBS template…"),
+        ("File", "New project"),
+        ("File", "Preferences…"),
+        ("File", "Quit"),
+        ("CBS", "CBS templates"),
+        ("Help", "About"),
+    ):
+        assert menu_action(window, menu, label) is not None
+
+
+@pytest.mark.parametrize("choice", ["yes", "no"])
+def test_export_project_dialog_suffix_and_template_choice(
+    window, tmp_path, monkeypatch, choice
+):
+    """Project export applies one suffix and honors Yes/No template inclusion."""
+    project = make_project(window, "Demo")
+    select_tree_row(window.overview.tree, 0)
+    selected = tmp_path / ("exported.pinke" if choice == "no" else "exported")
+    calls = _mock_save_dialog(monkeypatch, selected)
+    answer = (
+        controller_module.QMessageBox.Yes
+        if choice == "yes"
+        else controller_module.QMessageBox.No
+    )
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: answer),
+    )
+    _dialog_feedback(monkeypatch)
+
+    menu_action(window, "File", "Export project…").trigger()
+
+    destination = tmp_path / "exported.pinke"
+    assert destination.exists()
+    assert destination.read_bytes().startswith(CONTAINER_MAGIC)
+    package = read_container(destination, expected_kind="project")
+    assert package.project.uuid == project.uuid
+    assert package.manifest.template_included is (choice == "yes")
+    assert (package.template is not None) is (choice == "yes")
+    assert "*.pinke" in calls[0][0][-1]
+
+
+def test_export_project_cancel_writes_nothing(window, tmp_path, monkeypatch):
+    """Cancelling the template question leaves the accepted destination unused."""
+    make_project(window, "Demo")
+    select_tree_row(window.overview.tree, 0)
+    destination = tmp_path / "cancelled.pinke"
+    _mock_save_dialog(monkeypatch, destination)
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: controller_module.QMessageBox.Cancel),
+    )
+    feedback = _dialog_feedback(monkeypatch)
+
+    menu_action(window, "File", "Export project…").trigger()
+
+    assert not destination.exists()
+    assert feedback["info"] == []
+
+
+def test_export_without_selection_shows_error_and_no_dialog(window, monkeypatch):
+    """Missing project selection produces localized feedback and no save dialog."""
+    def unexpected_dialog(*args, **kwargs):
+        """Fail the test if a save dialog is opened without a selection."""
+        raise AssertionError("save dialog must not open")
+
+    monkeypatch.setattr(
+        controller_module.QFileDialog, "getSaveFileName", staticmethod(unexpected_dialog)
+    )
+    feedback = _dialog_feedback(monkeypatch)
+
+    assert window.portability.export_project() is False
+    assert "Select a project first." in feedback["warning"][0][-1]
+
+
+def test_export_template_creates_identified_hierarchy_container(
+    window, tmp_path, monkeypatch
+):
+    """Template export writes the complete selected hierarchy as a Pinke container."""
+    template = window.storage.create_template("Template")
+    parent = window.storage.add_entry(template.id, "P", "Parent")
+    window.storage.add_entry(template.id, "C", "Child", parent_id=parent.id)
+    window.cbs_overview.select_template(template)
+    destination = tmp_path / "template.pinke"
+    _mock_save_dialog(monkeypatch, destination)
+    _dialog_feedback(monkeypatch)
+
+    menu_action(window, "CBS", "Export CBS template…").trigger()
+
+    package = read_container(destination, expected_kind="template")
+    assert package.template.uuid == template.uuid
+    assert {entry.code for entry in package.template.entries} == {"P", "C"}
+
+
+def test_import_project_menu_creates_recorded_identities(window, tmp_path, monkeypatch):
+    """The File import command creates project and template with recorded UUIDs."""
+    path, package = _source_container(tmp_path, "project")
+    _mock_open_dialog(monkeypatch, path)
+    _dialog_feedback(monkeypatch)
+
+    menu_action(window, "File", "Import project…").trigger()
+
+    imported = window.storage.get_project_by_uuid(package.project.uuid)
+    assert imported is not None
+    assert imported.name == "Imported project"
+    assert window.storage.get_template_by_uuid(package.template.uuid) is not None
+
+
+def test_import_template_update_cancel_preserves_local_data(window, tmp_path, monkeypatch):
+    """Cancelling an existing-UUID confirmation leaves the snapshot unchanged."""
+    path, package = _source_container(tmp_path, "template")
+    _mock_open_dialog(monkeypatch, path)
+    _dialog_feedback(monkeypatch)
+    assert window.portability.import_template() is True
+    local = window.storage.get_template_by_uuid(package.template.uuid)
+    window.storage.rename_template(local.id, "Local rename")
+    before = window.storage.snapshot()
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: controller_module.QMessageBox.Cancel),
+    )
+
+    assert window.portability.import_template() is False
+    assert window.storage.snapshot() == before
+    assert window.storage.get_template(local.id).name == "Local rename"
+
+
+def test_import_template_update_refreshes_open_editor(window, tmp_path, monkeypatch):
+    """Confirmed reimport refreshes the bound editor and its tab title."""
+    path, package = _source_container(tmp_path, "template")
+    _mock_open_dialog(monkeypatch, path)
+    _dialog_feedback(monkeypatch)
+    assert window.portability.import_template() is True
+    local = window.storage.get_template_by_uuid(package.template.uuid)
+    window.open_template(local)
+    window.storage.rename_template(local.id, "Local rename")
+    monkeypatch.setattr(
+        controller_module.QMessageBox,
+        "question",
+        staticmethod(lambda *args, **kwargs: controller_module.QMessageBox.Yes),
+    )
+
+    assert window.portability.import_template() is True
+    editor = window._template_tabs[local.id]
+    assert editor.template.name == "Imported template"
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "Imported template"
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_import_rejects_wrong_kind_and_invalid_header_without_writes(
+    window, tmp_path, monkeypatch, invalid
+):
+    """Wrong package kinds and invalid headers fail before any database write."""
+    if invalid:
+        path = tmp_path / "invalid.pinke"
+        path.write_bytes(b"not a Pinke container")
+        expected_kind = None
+    else:
+        path, _package = _source_container(tmp_path, "template")
+        expected_kind = "project"
+    feedback = _dialog_feedback(monkeypatch)
+    before = window.storage.snapshot()
+
+    assert window.portability.import_path(path, expected_kind=expected_kind) is False
+    assert window.storage.snapshot() == before
+    assert feedback["warning"]
 
 

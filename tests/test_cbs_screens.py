@@ -466,3 +466,18 @@ def test_cbs_templates_sort_and_selection(window):
     assert cbs._selected_id is not None
 
 
+def test_public_template_selection_ids_cover_overview_and_editor(window):
+    """Both CBS screens expose their selected or open template ID publicly."""
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    assert cbs.selected_template_id() is None
+    cbs.name_input.setText("My plan")
+    cbs.new_template()
+    template = next(row for row in window.storage.list_templates() if row.name == "My plan")
+    assert cbs.selected_template_id() == template.id
+
+    window.open_template(template)
+    editor = window._template_tabs[template.id]
+    assert editor.selected_template_id() == template.id
+
+

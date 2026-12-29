@@ -141,6 +141,7 @@ class UndoableStorage:
             "create_unit",
             "update_unit",
             "delete_unit",
+            "apply_portability_import",
         }
     )
     """Names of the Storage methods that change data and must be recorded."""

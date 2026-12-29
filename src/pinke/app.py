@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
+from pinke.cli import CliError, parse_cli_args
 from pinke.dialogs import ExchangeRatesDialog, PreferencesDialog
 from pinke.i18n import (
     LANGUAGE_SETTING_KEY,
@@ -53,6 +54,7 @@ from pinke.undo import (
     UndoableStorage,
     UndoStack,
 )
+from pinke.portability_controller import PortabilityController
 from pinke.overview import ProjectListScreen
 from pinke.project_detail import ProjectDetailScreen
 from pinke.cbs_screens import CbsEntriesScreen, CbsManagerScreen
@@ -192,6 +194,7 @@ class MainWindow(QMainWindow):
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self.tabs)
+        self.portability = PortabilityController(self)
 
         self.toolbar = self.addToolBar(tr("Actions"))
         self._build_menus()
@@ -254,6 +257,10 @@ class MainWindow(QMainWindow):
         if target is None:
             return
         self.storage.restore(target)
+        self.refresh_views()
+
+    def refresh_views(self) -> None:
+        """Refresh all views, close stale tabs, and update undo actions."""
         self._close_stale_tabs()
         for screen in (
             self.overview,
@@ -280,9 +287,10 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         """Native menu bar: File, Edit, CBS, Help.
 
-        File holds New project, Preferences, Quit; Edit is filled by
-        ``_build_toolbar`` with the usual entries (Undo/Redo plus the active
-        tab's clipboard/delete actions); CBS and Help are static. The menus
+        File holds project creation, project export/import, Preferences, and
+        Quit; Edit is filled by ``_build_toolbar`` with the usual entries
+        (Undo/Redo plus the active tab's clipboard/delete actions); CBS holds
+        template overview and template export/import. The menus
         and actions are created without texts; ``retranslate`` sets all
         visible texts from the active language. Shortcuts are
         language-independent and set here once.
@@ -294,6 +302,11 @@ class MainWindow(QMainWindow):
         self.action_new_project.setShortcuts(
             _deduplicated_shortcuts(QKeySequence.New, QKeySequence("Ctrl+N"))
         )
+        self.action_export_project = self.menu_file.addAction("")
+        self.action_export_project.triggered.connect(self.portability.export_project)
+        self.action_import_project = self.menu_file.addAction("")
+        self.action_import_project.triggered.connect(self.portability.import_project)
+        self.menu_file.addSeparator()
         self.action_preferences = self.menu_file.addAction("")
         self.action_preferences.triggered.connect(self._open_preferences)
         self.action_preferences.setShortcuts(
@@ -308,6 +321,10 @@ class MainWindow(QMainWindow):
         self.menu_cbs = menu_bar.addMenu("")
         self.action_cbs_templates = self.menu_cbs.addAction("")
         self.action_cbs_templates.triggered.connect(self.open_cbs_overview)
+        self.action_export_template = self.menu_cbs.addAction("")
+        self.action_export_template.triggered.connect(self.portability.export_template)
+        self.action_import_template = self.menu_cbs.addAction("")
+        self.action_import_template.triggered.connect(self.portability.import_template)
         self.menu_help = menu_bar.addMenu("")
         self.action_about = self.menu_help.addAction("")
         self.action_about.triggered.connect(self._about)
@@ -372,11 +389,15 @@ class MainWindow(QMainWindow):
         """Re-apply the active language to menus, tab titles, and the toolbar."""
         self.menu_file.setTitle(tr("File"))
         self.action_new_project.setText(tr("New project"))
+        self.action_export_project.setText(tr("Export project…"))
+        self.action_import_project.setText(tr("Import project…"))
         self.action_preferences.setText(tr("Preferences…"))
         self.action_quit.setText(tr("Quit"))
         self.menu_edit.setTitle(tr("Edit"))
         self.menu_cbs.setTitle(tr("CBS"))
         self.action_cbs_templates.setText(tr("CBS templates"))
+        self.action_export_template.setText(tr("Export CBS template…"))
+        self.action_import_template.setText(tr("Import CBS template…"))
         self.menu_help.setTitle(tr("Help"))
         self.action_about.setText(tr("About"))
         overview_index = self.tabs.indexOf(self.overview)
@@ -428,6 +449,28 @@ class MainWindow(QMainWindow):
             tr("About pinke"),
             f"pinke 0.1.0\n{tr('Project cost estimation software')}",
         )
+
+    def selected_project_id(self) -> int | None:
+        """Resolve the active detail project before the overview selection."""
+        current = self.tabs.currentWidget()
+        if isinstance(current, ProjectDetailScreen):
+            project_id = current.selected_project_id()
+            if project_id is not None:
+                return project_id
+        return self.overview.selected_project_id()
+
+    def selected_template_id(self) -> int | None:
+        """Resolve the active template editor before the CBS overview selection."""
+        current = self.tabs.currentWidget()
+        if isinstance(current, CbsEntriesScreen):
+            template_id = current.selected_template_id()
+            if template_id is not None:
+                return template_id
+        return self.cbs_overview.selected_template_id()
+
+    def target_folder_id(self) -> int | None:
+        """Return the overview's public target folder for a new import."""
+        return self.overview.target_folder_id()
 
     def show_overview(self) -> None:
         """Focus the permanent project overview tab."""
@@ -692,23 +735,45 @@ class MainWindow(QMainWindow):
 
 
 class PinkeApp:
-    """Application entry point: resolves the database path and runs the Qt event loop."""
+    """Application entry point for the database, optional import, and Qt loop."""
 
-    def __init__(self, db_path: str | Path | None = None, **kwargs) -> None:
+    def __init__(
+        self,
+        db_path: str | Path | None = None,
+        *,
+        import_path: str | None = None,
+        qt_argv: list[str] | None = None,
+        **kwargs,
+    ) -> None:
         if db_path is None:
             db_path = os.path.join(_default_data_dir(), DB_FILENAME)
         self.db_path = str(db_path)
+        self.import_path = import_path
+        self.qt_argv = qt_argv
         self.window: MainWindow | None = None
 
     def run(self) -> int:
-        """Create the QApplication and main window, show it, and run the event loop."""
-        app = QApplication.instance() or QApplication(sys.argv)
+        """Create the application, optionally import a path, and run the event loop."""
+        app = QApplication.instance() or QApplication(self.qt_argv or sys.argv)
         app.setApplicationName("pinke")
         self.window = MainWindow(self.db_path)
         self.window.show()
+        if self.import_path is not None:
+            self.window.portability.import_path(self.import_path)
         return app.exec()
 
 
 def main() -> None:
-    """Run the pinke application."""
-    PinkeApp().run()
+    """Parse Pinke's import option and run the application."""
+    try:
+        options = parse_cli_args(sys.argv[1:])
+    except CliError as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(2) from None
+    if options.import_path is None:
+        PinkeApp().run()
+    else:
+        PinkeApp(
+            import_path=options.import_path,
+            qt_argv=[sys.argv[0], *options.remaining],
+        ).run()

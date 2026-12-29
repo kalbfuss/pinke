@@ -190,6 +190,11 @@ class CbsManagerScreen(SelectableTableScreen):
             return None
         return self.storage.get_template(self._selected_id)
 
+    def selected_template_id(self) -> int | None:
+        """Return the selected overview template's ID when it still exists."""
+        template = self._selected_template()
+        return template.id if template is not None else None
+
     def new_template(self) -> None:
         """Create a template from the name input and select it."""
         try:
@@ -342,6 +347,10 @@ class CbsEntriesScreen(QWidget):
         self.error_label.setText("")
         self.collapse_tracker.collapsed.clear()
         self.refresh()
+
+    def selected_template_id(self) -> int | None:
+        """Return the open editor template's ID when a template is bound."""
+        return self.template.id if self.template is not None else None
 
     def _entries(self) -> list:
         """The template's entries in tree order (empty without a template)."""
