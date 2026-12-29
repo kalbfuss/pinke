@@ -1,6 +1,7 @@
 """SQLite-backed storage for pinke, accessed exclusively via SQLAlchemy."""
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from sqlalchemy import (
     Column,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -16,6 +18,7 @@ from sqlalchemy import (
     func,
     inspect,
     select,
+    text,
     true,
 )
 from alembic.migration import MigrationContext
@@ -25,7 +28,13 @@ from sqlalchemy.orm import Session, configure_mappers, declarative_base, relatio
 from sqlalchemy_history import make_versioned
 
 from pinke.bkp_seed import BKP_SEED_ENTRIES
-from pinke.cbs import DEFAULT_TEMPLATE_NAME, CbsEntry, CbsTemplate, sort_entries_tree
+from pinke.cbs import (
+    BUILTIN_SIA_BKP_UUID,
+    DEFAULT_TEMPLATE_NAME,
+    CbsEntry,
+    CbsTemplate,
+    sort_entries_tree,
+)
 from pinke.i18n import tr, trf
 from pinke.models import (
     Currency,
@@ -40,6 +49,7 @@ from pinke.models import (
     PREFIX,
     SUFFIX,
     convert_to_default,
+    generate_uuid4,
     manual_order_key,
 )
 from pinke.models import project_total as compute_total
@@ -99,11 +109,31 @@ display time (see ``i18n._declare_variable_msgids``).
 """
 
 
+PROJECT_UUID_INDEX = Index("uq_projects_uuid", "uuid", unique=True)
+"""Unique identity index for current project rows."""
+CBS_TEMPLATE_UUID_INDEX = Index("uq_cbs_templates_uuid", "uuid", unique=True)
+"""Unique identity index for current CBS template rows."""
+CBS_BUILTIN_SINGLETON_INDEX = Index(
+    "uq_cbs_templates_builtin_singleton",
+    "is_builtin",
+    unique=True,
+    sqlite_where=text("is_builtin = 1"),
+)
+"""Partial unique index permitting at most one built-in CBS template."""
+UUID_INDEXES = (
+    PROJECT_UUID_INDEX,
+    CBS_TEMPLATE_UUID_INDEX,
+    CBS_BUILTIN_SINGLETON_INDEX,
+)
+"""Identity indexes created after backfilling legacy databases."""
+
+
 class ProjectRow(Base):
     """ORM row for the projects table."""
 
     __versioned__ = {}
     __tablename__ = "projects"
+    __table_args__ = (PROJECT_UUID_INDEX,)
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False)
     created_at = Column(
@@ -117,6 +147,7 @@ class ProjectRow(Base):
     folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     position = Column(Integer, nullable=True)
     currency_code = Column(String(3), nullable=True)
+    uuid = Column(String(36), nullable=True, default=generate_uuid4)
     line_items = relationship(
         "LineItemRow", cascade="all, delete-orphan", back_populates="project"
     )
@@ -305,9 +336,11 @@ class CbsTemplateRow(Base):
 
     __versioned__ = {}
     __tablename__ = "cbs_templates"
+    __table_args__ = (CBS_TEMPLATE_UUID_INDEX, CBS_BUILTIN_SINGLETON_INDEX)
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False, unique=True)
     is_builtin = Column(Boolean, nullable=False, default=False)
+    uuid = Column(String(36), nullable=True, default=generate_uuid4)
     entries = relationship(
         "CbsEntryRow", cascade="all, delete-orphan", back_populates="template"
     )
@@ -359,6 +392,61 @@ UPDATE_ORDER = (CurrencyRow, UnitRow, ProjectRow, ExchangeRateRow, LineItemRow, 
 """Restore update order (all data classes; kept explicit for symmetry)."""
 
 
+def _validate_uuid_values(
+    rows: list[tuple[int, object]], table_name: str, *, allow_missing: bool
+) -> None:
+    """Validate canonical, distinct UUIDv4 values for one entity table.
+
+    Missing values are accepted only for startup backfill. Snapshot restores
+    require every value so they never generate a replacement identity.
+    """
+    seen: dict[str, int] = {}
+    for row_id, value in rows:
+        if not value:
+            if allow_missing:
+                continue
+            raise ValueError(f"{table_name} row {row_id} has no UUID")
+        if not isinstance(value, str):
+            raise ValueError(f"{table_name} row {row_id} has an invalid UUIDv4")
+        try:
+            parsed = uuid.UUID(value)
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError(
+                f"{table_name} row {row_id} has an invalid UUIDv4: {value!r}"
+            ) from None
+        if (
+            parsed.version != 4
+            or parsed.variant != uuid.RFC_4122
+            or str(parsed) != value
+        ):
+            raise ValueError(
+                f"{table_name} row {row_id} has a non-canonical UUIDv4: {value!r}"
+            )
+        if value in seen:
+            raise ValueError(
+                f"{table_name} rows {seen[value]} and {row_id} share UUID {value}"
+            )
+        seen[value] = row_id
+
+
+def _validate_builtin_uuid_identities(
+    rows: list[tuple[int, object, bool]],
+) -> None:
+    """Validate the built-in singleton and its reserved permanent identity."""
+    if sum(1 for _row_id, _value, is_builtin in rows if is_builtin) > 1:
+        raise ValueError("cbs_templates contains multiple built-in rows")
+    for row_id, value, is_builtin in rows:
+        if is_builtin and value and value != BUILTIN_SIA_BKP_UUID:
+            raise ValueError(
+                "built-in SIA BKP template UUID conflict: "
+                f"expected {BUILTIN_SIA_BKP_UUID}, found {value!r}"
+            )
+        if not is_builtin and value == BUILTIN_SIA_BKP_UUID:
+            raise ValueError(
+                f"cbs_templates row {row_id} uses the reserved built-in UUID"
+            )
+
+
 class Storage:
     """CRUD access to the pinke SQLite database, exclusively via SQLAlchemy."""
 
@@ -373,6 +461,9 @@ class Storage:
         self._migrate()
         self._session = Session(self._engine)
         self._closed = False
+        self._preflight_uuid_identities()
+        self._backfill_uuid_identities()
+        self._create_uuid_indexes()
         self._sync_builtin_template()
         self._backfill_project_templates()
         self._backfill_positions()
@@ -520,11 +611,63 @@ class Storage:
                     if column.name not in existing:
                         op.add_column(table.name, column)
 
+    def _preflight_uuid_identities(self) -> None:
+        """Validate current-row identities before any UUID backfill write.
+
+        Invalid or non-canonical UUIDs, duplicates within an entity table,
+        multiple built-in rows, and conflicts with the reserved built-in
+        identity raise ``ValueError`` without changing any identity.
+        """
+        projects = self._session.execute(select(ProjectRow)).scalars().all()
+        templates = self._session.execute(select(CbsTemplateRow)).scalars().all()
+        _validate_uuid_values(
+            [(row.id, row.uuid) for row in projects],
+            "projects",
+            allow_missing=True,
+        )
+        _validate_uuid_values(
+            [(row.id, row.uuid) for row in templates],
+            "cbs_templates",
+            allow_missing=True,
+        )
+        _validate_builtin_uuid_identities(
+            [(row.id, row.uuid, bool(row.is_builtin)) for row in templates]
+        )
+
+    def _backfill_uuid_identities(self) -> None:
+        """Fill missing current-row UUIDs and commit before index creation.
+
+        Projects and user templates receive random UUIDv4 values. A built-in
+        SIA BKP row receives its permanent cross-installation constant.
+        Existing nonempty values were validated by preflight and are untouched.
+        """
+        projects = self._session.execute(select(ProjectRow)).scalars()
+        for row in projects:
+            if not row.uuid:
+                row.uuid = generate_uuid4()
+        templates = self._session.execute(select(CbsTemplateRow)).scalars()
+        for row in templates:
+            if not row.uuid:
+                row.uuid = (
+                    BUILTIN_SIA_BKP_UUID if row.is_builtin else generate_uuid4()
+                )
+        self._session.commit()
+
+    def _create_uuid_indexes(self) -> None:
+        """Create missing identity indexes after the backfill has committed.
+
+        ``checkfirst=True`` makes this safe on fresh databases and allows a
+        restart to retry only indexes missing after an interrupted migration.
+        """
+        for index in UUID_INDEXES:
+            index.create(self._engine, checkfirst=True)
+
     def _sync_builtin_template(self) -> None:
         """Synchronize the built-in template with the bundled BKP seed.
 
-        Creates the built-in SIA BKP template when missing, inserts seed
-        entries whose code is not yet present, refreshes the official title
+        Creates the built-in SIA BKP template when missing with its permanent
+        UUID, rejects a conflicting identity, inserts seed entries whose code
+        is not yet present, refreshes the official title
         and parent link of seed entries, and keeps user-added entries.
         Parent links are set in a second pass once all rows have ids.
         Writes happen only when something actually changed, so opening an
@@ -535,10 +678,19 @@ class Storage:
         ).scalar_one_or_none()
         changed = False
         if row is None:
-            row = CbsTemplateRow(name=DEFAULT_TEMPLATE_NAME, is_builtin=True)
+            row = CbsTemplateRow(
+                name=DEFAULT_TEMPLATE_NAME,
+                is_builtin=True,
+                uuid=BUILTIN_SIA_BKP_UUID,
+            )
             self._session.add(row)
             self._session.flush()
             changed = True
+        elif row.uuid != BUILTIN_SIA_BKP_UUID:
+            raise ValueError(
+                "built-in SIA BKP template UUID conflict: "
+                f"expected {BUILTIN_SIA_BKP_UUID}, found {row.uuid!r}"
+            )
         existing = {entry.code: entry for entry in row.entries}
         for code, title, _parent_code in BKP_SEED_ENTRIES:
             entry = existing.get(code)
@@ -2074,6 +2226,7 @@ class Storage:
             folder_id=row.folder_id,
             position=row.position,
             currency_code=row.currency_code,
+            uuid=row.uuid,
         )
 
     def _to_folder(self, row: FolderRow) -> Folder:
@@ -2104,15 +2257,42 @@ class Storage:
             }
         return state
 
+    def _preflight_restore_uuid_identities(self, state: DatabaseState) -> None:
+        """Validate every snapshot identity before restore writes any row.
+
+        Unlike startup migration, restores do not accept missing UUIDs: they
+        must reuse recorded identities rather than generate replacements.
+        """
+        projects = state["projects"]
+        templates = state["cbs_templates"]
+        _validate_uuid_values(
+            [(row_id, values.get("uuid")) for row_id, values in projects.items()],
+            "projects",
+            allow_missing=False,
+        )
+        _validate_uuid_values(
+            [(row_id, values.get("uuid")) for row_id, values in templates.items()],
+            "cbs_templates",
+            allow_missing=False,
+        )
+        _validate_builtin_uuid_identities(
+            [
+                (row_id, values.get("uuid"), bool(values.get("is_builtin")))
+                for row_id, values in templates.items()
+            ]
+        )
+
     def restore(self, state: DatabaseState) -> None:
         """Restore a snapshot taken by ``snapshot()``, rewriting only differences.
 
         Deletes run child-first, inserts parent-first with their original ids,
         then column updates; everything goes through the ORM so
         sqlalchemy-history versions exactly the changed rows. Rows present in
-        both states keep their ids and untouched columns.
+        both states keep their ids and untouched columns. Snapshot UUIDs are
+        validated before any delete, insert, or update.
         """
         self._require_open()
+        self._preflight_restore_uuid_identities(state)
         current = self.snapshot()
         for row_cls in DELETE_ORDER:
             name = row_cls.__table__.name
@@ -2145,6 +2325,7 @@ class Storage:
             name=row.name,
             is_builtin=bool(row.is_builtin),
             entries=entries,
+            uuid=row.uuid,
         )
 
     def _to_entry(self, row: CbsEntryRow) -> CbsEntry:

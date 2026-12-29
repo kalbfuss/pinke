@@ -2,6 +2,7 @@
 import sqlalchemy as sa
 import pytest
 
+from pinke.cbs import BUILTIN_SIA_BKP_UUID
 from pinke.storage import Base, Storage
 
 HISTORY_TABLES = [
@@ -234,3 +235,79 @@ def test_unit_changes_are_versioned(storage, tmp_path):
     storage.delete_unit("l")
     rows = history_rows(storage.path, "units_version", f"WHERE id = {unit.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
+
+
+def test_uuid_history_columns_are_nullable_without_unique_indexes(storage):
+    """History inherits nullable UUID storage but no current-row uniqueness."""
+    inspector = sa.inspect(storage._engine)
+    for table in ("projects_version", "cbs_templates_version"):
+        columns = {column["name"]: column for column in inspector.get_columns(table)}
+        assert columns["uuid"]["nullable"] is True
+        assert all(not index["unique"] for index in inspector.get_indexes(table))
+
+
+def test_uuid_history_rows_carry_identity_through_edits_and_deletes(storage):
+    """Every new project and template history row carries the current UUID."""
+    project = storage.create_project("Project")
+    template = storage.create_template("Template")
+    storage.update_project(project.id, "Renamed", project.cbs_template_id)
+    storage.rename_template(template.id, "Renamed template")
+    storage.delete_project(project.id)
+    storage.delete_template(template.id)
+
+    for table, row_id, expected_uuid in (
+        ("projects_version", project.id, project.uuid),
+        ("cbs_templates_version", template.id, template.uuid),
+    ):
+        rows = history_rows(storage.path, table, f"WHERE id = {row_id}")
+        assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
+        assert {row.uuid for row in rows} == {expected_uuid}
+
+    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+    builtin_rows = history_rows(
+        storage.path, "cbs_templates_version", f"WHERE id = {builtin.id}"
+    )
+    assert builtin_rows
+    assert {row.uuid for row in builtin_rows} == {BUILTIN_SIA_BKP_UUID}
+
+
+def test_uuid_migration_leaves_legacy_history_null_and_versions_new_changes(tmp_path):
+    """Old history stays NULL while new changes receive the current UUID."""
+    db_path = tmp_path / "legacy-history-uuid.db"
+    storage = Storage(db_path)
+    project = storage.create_project("Project")
+    template = storage.create_template("Template")
+    storage.close()
+    engine = sa.create_engine(f"sqlite:///{db_path}")
+    with engine.begin() as conn:
+        conn.execute(sa.text("ALTER TABLE projects_version DROP COLUMN uuid"))
+        conn.execute(sa.text("ALTER TABLE cbs_templates_version DROP COLUMN uuid"))
+    engine.dispose()
+
+    reopened = Storage(db_path)
+    try:
+        inspector = sa.inspect(reopened._engine)
+        for table in ("projects_version", "cbs_templates_version"):
+            columns = {
+                column["name"]: column for column in inspector.get_columns(table)
+            }
+            assert columns["uuid"]["nullable"] is True
+        assert all(
+            row.uuid is None
+            for row in history_rows(db_path, "projects_version")
+        )
+        assert all(
+            row.uuid is None
+            for row in history_rows(db_path, "cbs_templates_version")
+        )
+
+        reopened.update_project(project.id, "Renamed", project.cbs_template_id)
+        reopened.rename_template(template.id, "Renamed template")
+        project_rows = history_rows(db_path, "projects_version")
+        template_rows = history_rows(
+            db_path, "cbs_templates_version", f"WHERE id = {template.id}"
+        )
+        assert project_rows[-1].uuid == project.uuid
+        assert template_rows[-1].uuid == template.uuid
+    finally:
+        reopened.close()
