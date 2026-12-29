@@ -63,10 +63,11 @@ The system SHALL render the application in a modern, friendly, native desktop st
 The system SHALL show a native menu bar (QMenuBar) at the top of the main
 window with the menus File, CBS, and Help. Each menu opens as a dropdown
 list of actions: File offers New project, Preferences…, and Quit; CBS
-offers CBS templates; Help offers About. New project opens the project
-detail panel below the overview table in new-project mode; Preferences…
-opens the Preferences dialog; CBS templates opens or focuses the CBS
-overview tab.
+offers CBS templates; Help offers About, License…, and Project on GitHub.
+New project opens the project detail panel below the overview table in
+new-project mode; Preferences… opens the Preferences dialog; CBS templates
+opens or focuses the CBS overview tab; License… shows the license notice;
+Project on GitHub opens the project page in the system browser.
 
 #### Scenario: Opening a menu
 - **WHEN** the user activates a menu in the menu bar (e.g. CBS)
@@ -80,7 +81,13 @@ overview tab.
 - **WHEN** the user picks Quit in the File menu
 - **THEN** the application closes
 - **WHEN** the user picks About in the Help menu
-- **THEN** a dialog with application information is shown
+- **THEN** a dialog is shown with the application name, version, description, and the author line "Author: Bernd Kalbfuss (Langweiler) <kalbfuss@gmx.net>"
+
+#### Scenario: License and project page in the Help menu
+- **WHEN** the user picks License… in the Help menu
+- **THEN** a dialog names the license (GNU General Public License v3.0 only, GPL-3.0-only) and points to the full license text
+- **WHEN** the user picks Project on GitHub in the Help menu
+- **THEN** https://github.com/kalbfuss/pinke is opened in the system web browser
 
 ### Requirement: Toolbar with the screen's primary actions
 The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, Add template, and CBS editor Add actions SHALL use the same large white page icon with a plus badge. On the project overview, the CBS templates action SHALL use a hierarchical-list icon.

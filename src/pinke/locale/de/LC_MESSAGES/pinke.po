@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 15:24+0000\n"
+"POT-Creation-Date: 2026-12-29 17:36+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -18,162 +18,187 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: src/pinke/app.py:205 src/pinke/app.py:415
+#: src/pinke/app.py:221 src/pinke/app.py:438
 msgid "Actions"
 msgstr "Aktionen"
 
-#: src/pinke/app.py:209 src/pinke/app.py:411 src/pinke/overview.py:165
+#: src/pinke/app.py:225 src/pinke/app.py:434 src/pinke/overview.py:165
 msgid "Projects"
 msgstr "Projekte"
 
-#: src/pinke/app.py:392 src/pinke/dialogs.py:647
+#: src/pinke/app.py:413 src/pinke/dialogs.py:647
 msgid "Language"
 msgstr "Sprache"
 
-#: src/pinke/app.py:396
+#: src/pinke/app.py:417
 msgid "File"
 msgstr "Datei"
 
-#: src/pinke/app.py:397
+#: src/pinke/app.py:418
 msgid "New project"
 msgstr "Neues Projekt"
 
-#: src/pinke/app.py:398 src/pinke/portability_controller.py:123 src/pinke/portability_controller.py:128
+#: src/pinke/app.py:419 src/pinke/portability_controller.py:123 src/pinke/portability_controller.py:128
 msgid "Export project…"
 msgstr "Projekt exportieren…"
 
-#: src/pinke/app.py:399 src/pinke/portability_controller.py:171
+#: src/pinke/app.py:420 src/pinke/portability_controller.py:171
 msgid "Import project…"
 msgstr "Projekt importieren…"
 
-#: src/pinke/app.py:400
+#: src/pinke/app.py:421
 msgid "Preferences…"
 msgstr "Einstellungen…"
 
-#: src/pinke/app.py:401
+#: src/pinke/app.py:422
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/pinke/app.py:402 src/pinke/panels.py:400 src/pinke/panels.py:405
+#: src/pinke/app.py:423 src/pinke/panels.py:400 src/pinke/panels.py:405
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: src/pinke/app.py:403
+#: src/pinke/app.py:424
 msgid "CBS"
 msgstr "CBS"
 
-#: src/pinke/app.py:404 src/pinke/app.py:414 src/pinke/app.py:489 src/pinke/app.py:654
+#: src/pinke/app.py:425 src/pinke/app.py:437 src/pinke/app.py:530 src/pinke/app.py:695
 #: src/pinke/cbs_screens.py:161
 msgid "CBS templates"
 msgstr "CBS-Vorlagen"
 
-#: src/pinke/app.py:405 src/pinke/portability_controller.py:157
+#: src/pinke/app.py:426 src/pinke/portability_controller.py:157
 msgid "Export CBS template…"
 msgstr "CBS-Vorlage exportieren…"
 
-#: src/pinke/app.py:406 src/pinke/portability_controller.py:176
+#: src/pinke/app.py:427 src/pinke/portability_controller.py:176
 msgid "Import CBS template…"
 msgstr "CBS-Vorlage importieren…"
 
-#: src/pinke/app.py:407
+#: src/pinke/app.py:428
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/pinke/app.py:408
+#: src/pinke/app.py:429
 msgid "About"
 msgstr "Über"
 
-#: src/pinke/app.py:416 src/pinke/app.py:417
+#: src/pinke/app.py:430
+msgid "License…"
+msgstr "Lizenz…"
+
+#: src/pinke/app.py:431
+msgid "Project on GitHub"
+msgstr "Projekt auf GitHub"
+
+#: src/pinke/app.py:439 src/pinke/app.py:440
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: src/pinke/app.py:418 src/pinke/app.py:419
+#: src/pinke/app.py:441 src/pinke/app.py:442
 msgid "Redo"
 msgstr "Wiederholen"
 
-#: src/pinke/app.py:455
+#: src/pinke/app.py:478
 msgid "About pinke"
 msgstr "Über pinke"
 
-#: src/pinke/app.py:456
+#: src/pinke/app.py:480
 msgid "Project cost estimation software"
 msgstr "Software zur Projektkostenschätzung"
 
-#: src/pinke/app.py:644
+#: src/pinke/app.py:481
+msgid "Author"
+msgstr "Autor"
+
+#: src/pinke/app.py:488
+msgid "License"
+msgstr "Lizenz"
+
+#: src/pinke/app.py:490
+#, python-brace-format
+msgid ""
+"pinke is licensed under the GNU General Public License v3.0 only (GPL-3.0-only).\n"
+"Full license text: {url}"
+msgstr ""
+"pinke ist nur unter der GNU General Public License v3.0 (GPL-3.0-only) lizenziert.\n"
+"Vollständiger Lizenztext: {url}"
+
+#: src/pinke/app.py:685
 msgid "Add project"
 msgstr "Projekt hinzufügen"
 
-#: src/pinke/app.py:645 src/pinke/app.py:668
+#: src/pinke/app.py:686 src/pinke/app.py:709
 msgid "New folder"
 msgstr "Neuer Ordner"
 
-#: src/pinke/app.py:646 src/pinke/app.py:659 src/pinke/app.py:669 src/pinke/app.py:685
+#: src/pinke/app.py:687 src/pinke/app.py:700 src/pinke/app.py:710 src/pinke/app.py:726
 #: src/pinke/panels.py:401 src/pinke/panels.py:406 src/pinke/panels.py:409 src/pinke/panels.py:710
 #: src/pinke/panels.py:815 src/pinke/panels.py:905 src/pinke/panels.py:1547
 msgid "Delete"
 msgstr "Löschen"
 
-#: src/pinke/app.py:647 src/pinke/app.py:670 src/pinke/app.py:686
+#: src/pinke/app.py:688 src/pinke/app.py:711 src/pinke/app.py:727
 msgid "Copy"
 msgstr "Kopieren"
 
-#: src/pinke/app.py:648 src/pinke/app.py:671 src/pinke/app.py:687
+#: src/pinke/app.py:689 src/pinke/app.py:712 src/pinke/app.py:728
 msgid "Cut"
 msgstr "Ausschneiden"
 
-#: src/pinke/app.py:649 src/pinke/app.py:672 src/pinke/app.py:688
+#: src/pinke/app.py:690 src/pinke/app.py:713 src/pinke/app.py:729
 msgid "Paste"
 msgstr "Einfügen"
 
-#: src/pinke/app.py:650 src/pinke/app.py:673 src/pinke/app.py:689
+#: src/pinke/app.py:691 src/pinke/app.py:714 src/pinke/app.py:730
 msgid "Duplicate"
 msgstr "Duplizieren"
 
-#: src/pinke/app.py:651 src/pinke/app.py:660 src/pinke/app.py:674 src/pinke/app.py:690
+#: src/pinke/app.py:692 src/pinke/app.py:701 src/pinke/app.py:715 src/pinke/app.py:731
 msgid "Expand all"
 msgstr "Alle aufklappen"
 
-#: src/pinke/app.py:652 src/pinke/app.py:661 src/pinke/app.py:675 src/pinke/app.py:691
+#: src/pinke/app.py:693 src/pinke/app.py:702 src/pinke/app.py:716 src/pinke/app.py:732
 msgid "Collapse all"
 msgstr "Alle zuklappen"
 
-#: src/pinke/app.py:653 src/pinke/app.py:662 src/pinke/app.py:676 src/pinke/app.py:692
+#: src/pinke/app.py:694 src/pinke/app.py:703 src/pinke/app.py:717 src/pinke/app.py:733
 msgid "Expand to level…"
 msgstr "Bis Ebene aufklappen…"
 
-#: src/pinke/app.py:658
+#: src/pinke/app.py:699
 msgid "Add item"
 msgstr "Position hinzufügen"
 
-#: src/pinke/app.py:663 src/pinke/dialogs.py:794
+#: src/pinke/app.py:704 src/pinke/dialogs.py:794
 msgid "Exchange rates"
 msgstr "Wechselkurse"
 
-#: src/pinke/app.py:667
+#: src/pinke/app.py:708
 msgid "Add template"
 msgstr "Vorlage hinzufügen"
 
-#: src/pinke/app.py:680 src/pinke/panels.py:399 src/pinke/panels.py:404
+#: src/pinke/app.py:721 src/pinke/panels.py:399 src/pinke/panels.py:404
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: src/pinke/app.py:681
+#: src/pinke/app.py:722
 msgid "Up"
 msgstr "Nach oben"
 
-#: src/pinke/app.py:682
+#: src/pinke/app.py:723
 msgid "Down"
 msgstr "Nach unten"
 
-#: src/pinke/app.py:683
+#: src/pinke/app.py:724
 msgid "In"
 msgstr "Einrücken"
 
-#: src/pinke/app.py:684
+#: src/pinke/app.py:725
 msgid "Out"
 msgstr "Ausrücken"
 
-#: src/pinke/app.py:714
+#: src/pinke/app.py:755
 #, python-brace-format
 msgid "Level {level}"
 msgstr "Ebene {level}"
