@@ -5,7 +5,8 @@ in ``pinke.validation``, controller in ``pinke.storage``, and the view modules
 (``pinke.overview``, ``pinke.project_detail``, ``pinke.cbs_screens``,
 ``pinke.panels``, ``pinke.ui_tables``, ``pinke.ui_trees``, ``pinke.ui_columns``,
 ``pinke.ui_helpers``) hold the Qt views. The main window has
-a native menu bar (File/CBS/Help), one icon toolbar rebuilt for the active
+a native menu bar (File/Edit/Actions/CBS/Help — the Actions menu mirrors the
+active tab's toolbar actions), one icon toolbar rebuilt for the active
 tab, and a tab widget as the central workspace: a permanent project overview
 tab plus one closable tab per open project or CBS template. Toolbar actions
 act on the selected row. The modal dialogs (currencies, columns, preferences)
@@ -16,6 +17,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import NamedTuple
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (
@@ -116,13 +118,41 @@ class LevelMenuAction:
         self.widget = widget
 
 
+class ActionSpec(NamedTuple):
+    """One toolbar/menu action spec: stable key, label, icon, handler, shortcuts.
+
+    ``icon`` is either a QStyle standard icon enum or a ready QIcon.
+    ``handler`` is either a callable run on trigger or a ``LevelMenuAction``,
+    whose level-picker menu is attached to the action instead.
+    ``shortcuts`` are QKeySequences (Windows-typical keys where they exist).
+    """
+
+    key: str
+    label: str
+    icon: object
+    handler: object
+    shortcuts: tuple = ()
+
+
+# Edit-menu entries after Undo/Redo: (action key, label msgid)
+EDIT_MENU_KEYS = (
+    ("cut", "Cut"),
+    ("copy", "Copy"),
+    ("paste", "Paste"),
+    ("duplicate", "Duplicate"),
+    ("delete", "Delete"),
+)
+
+
 class MainWindow(QMainWindow):
     """Main window: native menu bar, icon toolbar, and the tabbed workspace.
 
     The central widget is a ``QTabWidget``: a permanent project overview tab
     plus one closable tab per open project or CBS template. The toolbar is
     rebuilt with the active tab's icon actions on every tab change, followed
-    by the universal Undo/Redo actions. The status bar's right edge holds a
+    by the universal Undo/Redo actions; the same actions also appear in the
+    Actions menu, and the Edit menu holds the usual entries with the
+    Windows-typical shortcuts. The status bar's right edge holds a
     language indicator menu for quick language switching. The window size
     and maximized state are saved on close (QSettings) and restored on
     construction. Every data change made through ``self.storage`` (the
@@ -248,27 +278,50 @@ class MainWindow(QMainWindow):
             self.close_template_tab(template_id)
 
     def _build_menus(self) -> None:
-        """Native menu bar: File (New project, Preferences, Quit), CBS, Help.
+        """Native menu bar: File, Edit, Actions, CBS, Help.
 
-        The menus and actions are created without texts; ``retranslate`` sets
-        all visible texts from the active language.
+        File holds New project, Preferences, Quit; Edit and Actions are
+        filled by ``_build_toolbar`` (the active tab's actions); CBS and Help
+        are static. The menus and actions are created without texts;
+        ``retranslate`` sets all visible texts from the active language.
+        Shortcuts are language-independent and set here once.
         """
         menu_bar = self.menuBar()
         self.menu_file = menu_bar.addMenu("")
         self.action_new_project = self.menu_file.addAction("")
         self.action_new_project.triggered.connect(self._new_project)
+        self.action_new_project.setShortcuts(
+            _deduplicated_shortcuts(QKeySequence.New, QKeySequence("Ctrl+N"))
+        )
         self.action_preferences = self.menu_file.addAction("")
         self.action_preferences.triggered.connect(self._open_preferences)
+        self.action_preferences.setShortcuts(
+            _deduplicated_shortcuts(QKeySequence.Preferences, QKeySequence("Ctrl+,"))
+        )
         self.action_quit = self.menu_file.addAction("")
         self.action_quit.triggered.connect(self.close)
+        self.action_quit.setShortcuts(
+            _deduplicated_shortcuts(QKeySequence.Quit, QKeySequence("Ctrl+Q"))
+        )
+        self.menu_edit = menu_bar.addMenu("")
+        self.menu_actions = menu_bar.addMenu("")
         self.menu_cbs = menu_bar.addMenu("")
         self.action_cbs_templates = self.menu_cbs.addAction("")
         self.action_cbs_templates.triggered.connect(self.open_cbs_overview)
         self.menu_help = menu_bar.addMenu("")
         self.action_about = self.menu_help.addAction("")
         self.action_about.triggered.connect(self._about)
+        self.action_about.setShortcuts(
+            _deduplicated_shortcuts(QKeySequence.HelpContents, QKeySequence("F1"))
+        )
         # internal keys are the English source names, independent of the UI language
-        self.menus = {"File": self.menu_file, "CBS": self.menu_cbs, "Help": self.menu_help}
+        self.menus = {
+            "File": self.menu_file,
+            "Edit": self.menu_edit,
+            "Actions": self.menu_actions,
+            "CBS": self.menu_cbs,
+            "Help": self.menu_help,
+        }
 
     def _build_status_bar(self) -> None:
         """Status bar with a language indicator menu pinned to its right edge.
@@ -322,6 +375,8 @@ class MainWindow(QMainWindow):
         self.action_new_project.setText(tr("New project"))
         self.action_preferences.setText(tr("Preferences…"))
         self.action_quit.setText(tr("Quit"))
+        self.menu_edit.setTitle(tr("Edit"))
+        self.menu_actions.setTitle(tr("Actions"))
         self.menu_cbs.setTitle(tr("CBS"))
         self.action_cbs_templates.setText(tr("CBS templates"))
         self.menu_help.setTitle(tr("Help"))
@@ -481,120 +536,112 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
 
     def _build_toolbar(self) -> None:
-        """Rebuild the toolbar with the active view's icon actions.
+        """Rebuild the toolbar and the Actions/Edit menus with the active tab's actions.
 
-        The Undo/Redo actions follow on every tab after a separator, so they
-        are available universally, independent of the active view.
+        The same QAction objects are added to the toolbar and to the menus,
+        so each action has one consistent text, icon, and shortcut set (no
+        ambiguous shortcuts). The Undo/Redo actions follow on every tab after
+        a separator — in the toolbar and in both menus. The Edit menu lists
+        the usual entries: Undo/Redo, then the active tab's Cut/Copy/Paste/
+        Duplicate/Delete actions when it provides them, else disabled entries.
         """
         self.toolbar.clear()
-        for label, icon, handler in self._toolbar_actions(self.tabs.currentWidget()):
-            if isinstance(icon, QIcon):
-                action = self.toolbar.addAction(icon, label)
+        self.menu_actions.clear()
+        by_key: dict[str, QAction] = {}
+        for spec in self._toolbar_actions(self.tabs.currentWidget()):
+            action = QAction(self)
+            if isinstance(spec.icon, QIcon):
+                action.setIcon(spec.icon)
             else:
-                action = self.toolbar.addAction(self.style().standardIcon(icon), label)
-            action.setToolTip(label)
-            if isinstance(handler, LevelMenuAction):
-                action.setMenu(self._level_menu(handler.widget))
+                action.setIcon(self.style().standardIcon(spec.icon))
+            action.setText(spec.label)
+            action.setToolTip(spec.label)
+            if spec.shortcuts:
+                action.setShortcuts(_deduplicated_shortcuts(*spec.shortcuts))
+            if isinstance(spec.handler, LevelMenuAction):
+                action.setMenu(self._level_menu(spec.handler.widget))
+            else:
+                action.triggered.connect(lambda _checked=False, cb=spec.handler: cb())
+            self.toolbar.addAction(action)
+            self.menu_actions.addAction(action)
+            by_key[spec.key] = action
+            if isinstance(spec.handler, LevelMenuAction):
                 button = self.toolbar.widgetForAction(action)
                 if isinstance(button, QToolButton):
                     # a click anywhere on the button opens the menu below it
                     button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        for target in (self.toolbar, self.menu_actions):
+            target.addSeparator()
+        for action in (self.action_undo, self.action_redo):
+            self.toolbar.addAction(action)
+            self.menu_actions.addAction(action)
+        self.menu_edit.clear()
+        self.menu_edit.addAction(self.action_undo)
+        self.menu_edit.addAction(self.action_redo)
+        self.menu_edit.addSeparator()
+        for key, msgid in EDIT_MENU_KEYS:
+            action = by_key.get(key)
+            if action is None:
+                action = self.menu_edit.addAction(tr(msgid))
+                action.setEnabled(False)
             else:
-                action.triggered.connect(lambda _checked=False, cb=handler: cb())
-        self.toolbar.addSeparator()
-        self.toolbar.addAction(self.action_undo)
-        self.toolbar.addAction(self.action_redo)
+                self.menu_edit.addAction(action)
 
-    def _toolbar_actions(self, widget: QWidget | None) -> list[tuple]:
-        """The active view's primary actions as (label, icon, handler).
+    def _toolbar_actions(self, widget: QWidget | None) -> list[ActionSpec]:
+        """The active view's primary actions as ActionSpec entries.
 
         ``icon`` is either a QStyle standard icon enum or a ready QIcon
         (the drawn/glyph icons for Copy, Cut, Paste, Duplicate, and the
         expand/collapse actions). ``handler`` is either a callable run on
-        trigger or a ``LevelMenuAction``, whose button opens a level-picker
-        menu instead of running a callback.
+        trigger or a ``LevelMenuAction``, whose level-picker menu is attached
+        to the action instead of running a callback. ``shortcuts`` holds the
+        Windows-typical keys where a convention exists.
         """
         if widget is self.overview:
             return [
-                (tr("Add project"), make_page_with_plus_icon(), self.overview.add_project),
-                (tr("New folder"), QStyle.SP_FileDialogNewFolder, self.overview.add_folder),
-                (tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected),
-                (tr("Copy"), make_pages_icon(), self.overview.copy_selected),
-                (tr("Cut"), make_glyph_icon(CUT_GLYPH), self.overview.cut_selected),
-                (tr("Paste"), make_clipboard_icon(), self.overview.paste_clipboard),
-                (
-                    tr("Duplicate"),
-                    make_pages_icon(with_plus=True),
-                    self.overview.duplicate_selected,
-                ),
-                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), self.overview.expand_all),
-                (
-                    tr("Collapse all"),
-                    make_glyph_icon(COLLAPSE_GLYPH),
-                    self.overview.collapse_all,
-                ),
-                (
-                    tr("Expand to level…"),
-                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
-                    LevelMenuAction(self.overview),
-                ),
-                (tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
+                ActionSpec("add_project", tr("Add project"), make_page_with_plus_icon(), self.overview.add_project),
+                ActionSpec("new_folder", tr("New folder"), QStyle.SP_FileDialogNewFolder, self.overview.add_folder),
+                ActionSpec("delete", tr("Delete"), QStyle.SP_TrashIcon, self.overview.delete_selected, (QKeySequence.Delete,)),
+                ActionSpec("copy", tr("Copy"), make_pages_icon(), self.overview.copy_selected, (QKeySequence.Copy,)),
+                ActionSpec("cut", tr("Cut"), make_glyph_icon(CUT_GLYPH), self.overview.cut_selected, (QKeySequence.Cut,)),
+                ActionSpec("paste", tr("Paste"), make_clipboard_icon(), self.overview.paste_clipboard, (QKeySequence.Paste,)),
+                ActionSpec("duplicate", tr("Duplicate"), make_pages_icon(with_plus=True), self.overview.duplicate_selected, (QKeySequence("Ctrl+D"),)),
+                ActionSpec("expand_all", tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), self.overview.expand_all),
+                ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), self.overview.collapse_all),
+                ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(self.overview)),
+                ActionSpec("cbs_templates", tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
             ]
         if isinstance(widget, ProjectDetailScreen):
             return [
-                (tr("Add item"), make_page_with_plus_icon(), widget.add_item),
-                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item),
-                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
-                (
-                    tr("Collapse all"),
-                    make_glyph_icon(COLLAPSE_GLYPH),
-                    widget.collapse_all,
-                ),
-                (
-                    tr("Expand to level…"),
-                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
-                    LevelMenuAction(widget),
-                ),
-                (
-                    tr("Exchange rates"),
-                    make_glyph_icon(CURRENCY_GLYPH),
-                    lambda w=widget: self.open_rates_dialog(w),
-                ),
+                ActionSpec("add_item", tr("Add item"), make_page_with_plus_icon(), widget.add_item),
+                ActionSpec("delete", tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected_item, (QKeySequence.Delete,)),
+                ActionSpec("expand_all", tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
+                ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), widget.collapse_all),
+                ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(widget)),
+                ActionSpec("exchange_rates", tr("Exchange rates"), make_glyph_icon(CURRENCY_GLYPH), lambda w=widget: self.open_rates_dialog(w)),
             ]
         if widget is self.cbs_overview:
             return [
-                (tr("New"), QStyle.SP_FileDialogNewFolder, widget.new_template),
-                (tr("Rename"), QStyle.SP_DialogApplyButton, widget.rename_selected),
-                (tr("Open"), QStyle.SP_DialogOpenButton, widget.open_selected),
-                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
+                ActionSpec("new", tr("New"), QStyle.SP_FileDialogNewFolder, widget.new_template, (QKeySequence("Ctrl+Shift+N"),)),
+                ActionSpec("rename", tr("Rename"), QStyle.SP_DialogApplyButton, widget.rename_selected, (QKeySequence("F2"),)),
+                ActionSpec("open", tr("Open"), QStyle.SP_DialogOpenButton, widget.open_selected, (QKeySequence.Open,)),
+                ActionSpec("delete", tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected, (QKeySequence.Delete,)),
             ]
         if isinstance(widget, CbsEntriesScreen):
             return [
-                (tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
-                (tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1)),
-                (tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1)),
-                (tr("In"), QStyle.SP_ArrowForward, widget.indent_selected),
-                (tr("Out"), QStyle.SP_ArrowBack, widget.outdent_selected),
-                (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
-                (tr("Copy"), make_pages_icon(), widget.copy_selected),
-                (tr("Cut"), make_glyph_icon(CUT_GLYPH), widget.cut_selected),
-                (tr("Paste"), make_clipboard_icon(), widget.paste_clipboard),
-                (
-                    tr("Duplicate"),
-                    make_pages_icon(with_plus=True),
-                    widget.duplicate_selected,
-                ),
-                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
-                (
-                    tr("Collapse all"),
-                    make_glyph_icon(COLLAPSE_GLYPH),
-                    widget.collapse_all,
-                ),
-                (
-                    tr("Expand to level…"),
-                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
-                    LevelMenuAction(widget),
-                ),
+                ActionSpec("add", tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
+                ActionSpec("up", tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1), (QKeySequence("Alt+Up"),)),
+                ActionSpec("down", tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1), (QKeySequence("Alt+Down"),)),
+                ActionSpec("in", tr("In"), QStyle.SP_ArrowForward, widget.indent_selected, (QKeySequence("Alt+Right"),)),
+                ActionSpec("out", tr("Out"), QStyle.SP_ArrowBack, widget.outdent_selected, (QKeySequence("Alt+Left"),)),
+                ActionSpec("delete", tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected, (QKeySequence.Delete,)),
+                ActionSpec("copy", tr("Copy"), make_pages_icon(), widget.copy_selected, (QKeySequence.Copy,)),
+                ActionSpec("cut", tr("Cut"), make_glyph_icon(CUT_GLYPH), widget.cut_selected, (QKeySequence.Cut,)),
+                ActionSpec("paste", tr("Paste"), make_clipboard_icon(), widget.paste_clipboard, (QKeySequence.Paste,)),
+                ActionSpec("duplicate", tr("Duplicate"), make_pages_icon(with_plus=True), widget.duplicate_selected, (QKeySequence("Ctrl+D"),)),
+                ActionSpec("expand_all", tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
+                ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), widget.collapse_all),
+                ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(widget)),
             ]
         return []
 

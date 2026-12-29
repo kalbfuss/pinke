@@ -1,7 +1,7 @@
 """Tests for the main window: menus, toolbar, tabs, language, status bar, undo/redo, window geometry."""
 import os
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 import pinke.app as app_module
 from pinke.app import (
     DB_FILENAME,
@@ -73,6 +73,98 @@ def test_menu_new_project_opens_detail_panel(window):
     panel.save_button.click()
     assert [p.name for p in window.storage.list_projects()] == ["Demo"]
     assert len(tree_items(window.overview.tree)) == 1
+
+
+def test_actions_menu_mirrors_active_tabs_toolbar(window):
+    """The Actions menu lists the active tab's toolbar actions plus Undo/Redo."""
+    assert [a.text() for a in window.menu_actions.actions()] == action_texts(window)
+    titles = [a.text() for a in window.menu_actions.actions()]
+    assert "Add project" in titles and "Undo" in titles and "Redo" in titles
+
+    # on a CBS editor tab the menu shows the editor's actions
+    template = window.storage.create_template("T")
+    window.open_template(template)
+    titles = [a.text() for a in window.menu_actions.actions()]
+    assert titles == action_texts(window)
+    assert "Duplicate" in titles and "Expand to level…" in titles
+
+
+def test_edit_menu_usual_entries_and_per_tab_state(window):
+    """Edit menu: Undo/Redo always; clipboard entries are the active tab's
+    shared actions when it has them, disabled placeholders otherwise."""
+    # the overview has all clipboard actions: the Edit entries are the same QActions
+    edit = {a.text(): a for a in window.menu_edit.actions() if a.text()}
+    assert "Undo" in edit and "Redo" in edit
+    for label in ("Cut", "Copy", "Paste", "Duplicate", "Delete"):
+        assert label in edit and edit[label].isEnabled()
+        assert edit[label] in window.toolbar.actions()  # shared with the toolbar
+
+    # a project detail tab has only Delete: the others are disabled placeholders
+    project = make_project(window, "Demo")
+    open_project_tab(window, project)
+    edit = {a.text(): a for a in window.menu_edit.actions() if a.text()}
+    assert edit["Delete"].isEnabled() and edit["Delete"] in window.toolbar.actions()
+    for label in ("Cut", "Copy", "Paste", "Duplicate"):
+        assert not edit[label].isEnabled()
+
+
+def test_windows_typical_shortcuts(window):
+    """File/Help and the tab actions carry the Windows-typical shortcuts."""
+    def keys(action):
+        return {s.toString() for s in action.shortcuts()}
+
+    assert "Ctrl+N" in keys(window.action_new_project)
+    assert "Ctrl+Q" in keys(window.action_quit)
+    assert "Ctrl+," in keys(window.action_preferences)
+    assert "F1" in keys(window.action_about)
+    assert "Ctrl+Z" in keys(window.action_undo)
+    assert "Ctrl+Y" in keys(window.action_redo)
+
+    # overview tab actions
+    by_text = {a.text(): a for a in window.toolbar.actions()}
+    assert "Ctrl+C" in keys(by_text["Copy"])
+    assert "Ctrl+X" in keys(by_text["Cut"])
+    assert "Ctrl+V" in keys(by_text["Paste"])
+    assert "Ctrl+D" in keys(by_text["Duplicate"])
+    assert "Del" in keys(by_text["Delete"])
+
+    # CBS overview tab: rename/open/new
+    window.open_cbs_overview()
+    by_text = {a.text(): a for a in window.menu_actions.actions()}
+    assert "F2" in keys(by_text["Rename"])
+    assert "Ctrl+O" in keys(by_text["Open"])
+    assert "Ctrl+Shift+N" in keys(by_text["New"])
+
+    # CBS editor tab: arrow-key reorder actions
+    template = window.storage.create_template("T")
+    window.open_template(template)
+    by_text = {a.text(): a for a in window.menu_actions.actions()}
+    assert "Alt+Up" in keys(by_text["Up"])
+    assert "Alt+Down" in keys(by_text["Down"])
+    assert "Alt+Right" in keys(by_text["In"])
+    assert "Alt+Left" in keys(by_text["Out"])
+    assert "Ctrl+D" in keys(by_text["Duplicate"])
+    assert "Del" in keys(by_text["Delete"])
+
+
+def test_menu_entry_is_same_action_as_toolbar(window):
+    """A menu entry is the same QAction as the toolbar button, so triggering
+    the menu runs the same handler."""
+    template = window.storage.create_template("T")
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    window.storage.add_entry(template.id, "A", "Alpha")
+    screen.refresh()
+    item = tree_items(screen.entries_tree)[0]
+    screen.entries_tree.setCurrentItem(item)
+
+    edit_copy = next(a for a in window.menu_edit.actions() if a.text() == "Copy")
+    toolbar_copy = next(a for a in window.toolbar.actions() if a.text() == "Copy")
+    menu_copy = next(a for a in window.menu_actions.actions() if a.text() == "Copy")
+    assert edit_copy is toolbar_copy is menu_copy
+    edit_copy.trigger()
+    entry_id = item.data(0, Qt.ItemDataRole.UserRole)
+    assert screen._clipboard == (entry_id, "copy")
 
 
 def test_two_projects_open_in_separate_tabs(window):
@@ -227,7 +319,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Gesamt",
     ]
     menus = {a.menu().title() for a in win.menuBar().actions()}
-    assert menus == {"Datei", "CBS", "Hilfe"}
+    assert menus == {"Datei", "Bearbeiten", "Aktionen", "CBS", "Hilfe"}
     assert menu_action(win, "File", "Neues Projekt") is not None
     assert menu_action(win, "File", "Einstellungen…") is not None
     assert menu_action(win, "File", "Beenden") is not None
