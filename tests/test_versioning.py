@@ -6,7 +6,7 @@ import pytest
 
 from pinke.cbs import BUILTIN_SIA_BKP_UUID
 from pinke.storage import Base, Storage
-from ui_helpers import fresh_storage
+from ui_helpers import seeded_storage
 
 HISTORY_TABLES = [
     "transaction",
@@ -174,7 +174,7 @@ def test_reopen_creates_no_spurious_versions(storage, tmp_path):
 def test_entry_type_migration_backfills_seed_and_preserves_legacy_custom_rows(tmp_path):
     """Old current/history rows gain nullable types without losing CBS data."""
     db_path = tmp_path / "legacy-entry-types.db"
-    storage = fresh_storage(db_path)
+    storage = seeded_storage(tmp_path, "legacy-entry-types.db")
     template = storage.create_template("Legacy")
     parent = storage.add_entry(
         template.id, "P", "Parent", entry_type="direct"
@@ -358,7 +358,7 @@ def test_uuid_history_rows_carry_identity_through_edits_and_deletes(storage):
 def test_uuid_migration_leaves_legacy_history_null_and_versions_new_changes(tmp_path):
     """Old history stays NULL while new changes receive the current UUID."""
     db_path = tmp_path / "legacy-history-uuid.db"
-    storage = fresh_storage(db_path)
+    storage = seeded_storage(tmp_path, "legacy-history-uuid.db")
     project = storage.create_project("Project")
     template = storage.create_template("Template")
     storage.close()

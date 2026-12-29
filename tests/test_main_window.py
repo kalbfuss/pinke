@@ -307,6 +307,7 @@ def test_close_closes_storage(window, qapp):
         storage.list_projects()
 
 
+@pytest.mark.slow
 def test_window_size_is_restored(tmp_path, qapp, qtbot):
     settings = make_settings(tmp_path)
     win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=settings)
@@ -320,6 +321,7 @@ def test_window_size_is_restored(tmp_path, qapp, qtbot):
     assert win2.height() == height
 
 
+@pytest.mark.slow
 def test_maximized_state_is_restored(tmp_path, qapp, qtbot):
     settings = make_settings(tmp_path)
     win = MainWindow(str(seeded_db_copy(tmp_path, "a.db")), settings=settings)

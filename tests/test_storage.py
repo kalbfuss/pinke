@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from pinke.cbs import BUILTIN_SIA_BKP_UUID
 from pinke.storage import CbsEntryRow, CbsTemplateRow, ProjectRow, Storage
 from pinke.validation import ValidationError
-from ui_helpers import fresh_storage, seeded_db_copy
+from ui_helpers import fresh_storage, seeded_storage, seeded_db_copy
 
 
 def _spy_entry_row_gets(storage, monkeypatch):
@@ -464,7 +464,7 @@ def test_delete_line_item(storage):
 
 def test_persistence_across_reopen(tmp_path):
     db = tmp_path / "data.db"
-    s1 = fresh_storage(db)
+    s1 = seeded_storage(tmp_path, "data.db")
     p = s1.create_project("Demo")
     s1.add_line_item(p.id, "a", 2, 50.0, "011")
     s1.close()
@@ -480,7 +480,7 @@ def test_persistence_across_reopen(tmp_path):
 
 def test_uuid_identities_survive_rename_and_reopen(tmp_path):
     db = tmp_path / "uuid.db"
-    s1 = fresh_storage(db)
+    s1 = seeded_storage(tmp_path, "uuid.db")
     try:
         project = s1.create_project("Project")
         template = s1.create_template("Template")
@@ -567,7 +567,7 @@ def test_uuid_builtin_singleton_index_rejects_second_builtin(storage):
 def test_uuid_builtin_identity_survives_restart(tmp_path):
     """The built-in template installed from the examples keeps its fixed UUID."""
     db = tmp_path / "builtin-uuid.db"
-    s1 = fresh_storage(db)
+    s1 = seeded_storage(tmp_path, "builtin-uuid.db")
     try:
         builtin = [t for t in s1.list_templates() if t.is_builtin][0]
         assert builtin.uuid == BUILTIN_SIA_BKP_UUID
@@ -591,7 +591,7 @@ def test_uuid_builtin_identity_survives_restart(tmp_path):
 )
 def test_uuid_conflict_rejects_invalid_project_identity(tmp_path, value):
     db = tmp_path / "invalid-uuid.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "invalid-uuid.db")
     project = storage.create_project("Project")
     storage.close()
     _execute_sql(db, "UPDATE projects SET uuid = ? WHERE id = ?", (value, project.id))
@@ -605,7 +605,7 @@ def test_uuid_conflict_rejects_invalid_project_identity(tmp_path, value):
 
 def test_uuid_conflict_rejects_duplicate_project_identities_before_backfill(tmp_path):
     db = tmp_path / "duplicate-project-uuid.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "duplicate-project-uuid.db")
     first = storage.create_project("First")
     second = storage.create_project("Second")
     missing = storage.create_project("Missing")
@@ -646,7 +646,7 @@ def test_uuid_conflict_rejects_duplicate_template_identities(tmp_path):
 
 def test_uuid_conflict_rejects_multiple_builtin_rows(tmp_path):
     db = tmp_path / "multiple-builtins.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "multiple-builtins.db")
     storage.close()
     other_uuid = "123e4567-e89b-42d3-a456-426614174000"
     _execute_sql(db, "DROP INDEX uq_cbs_templates_builtin_singleton")
@@ -668,7 +668,7 @@ def test_uuid_conflict_rejects_multiple_builtin_rows(tmp_path):
 
 def test_uuid_conflict_rejects_builtin_uuid_mismatch_on_startup(tmp_path):
     db = tmp_path / "builtin-mismatch.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "builtin-mismatch.db")
     storage.close()
     other_uuid = "123e4567-e89b-42d3-a456-426614174000"
     _execute_sql(
@@ -684,7 +684,7 @@ def test_uuid_conflict_rejects_builtin_uuid_mismatch_on_startup(tmp_path):
 
 def test_uuid_conflict_rejects_reserved_builtin_uuid_on_user_template(tmp_path):
     db = tmp_path / "reserved-builtin-uuid.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "reserved-builtin-uuid.db")
     storage.close()
     _execute_sql(db, "UPDATE cbs_templates SET is_builtin = 0 WHERE is_builtin = 1")
 
@@ -762,7 +762,7 @@ def test_uuid_migration_retries_indexes_without_regenerating_identities(
     from sqlalchemy import Index
 
     db = tmp_path / "retry-uuid.db"
-    storage = fresh_storage(db)
+    storage = seeded_storage(tmp_path, "retry-uuid.db")
     project = storage.create_project("Project")
     template = storage.create_template("Template")
     builtin = [t for t in storage.list_templates() if t.is_builtin][0]
@@ -1818,7 +1818,7 @@ def test_item_positions_backfill_on_startup(tmp_path):
     import sqlite3
 
     db = tmp_path / "backfill.db"
-    s = fresh_storage(db)
+    s = seeded_storage(tmp_path, "backfill.db")
     try:
         s.create_folder("B")
         s.create_folder("A")
@@ -2041,7 +2041,7 @@ def test_project_currency_is_backfilled_on_startup(tmp_path):
     import sqlite3
 
     db = tmp_path / "backfill_currency.db"
-    s = fresh_storage(db)
+    s = seeded_storage(tmp_path, "backfill_currency.db")
     try:
         project = s.create_project("Demo")
     finally:
@@ -2433,7 +2433,7 @@ def test_migration_from_pre_unit_of_measure_database(tmp_path):
     import sqlite3
 
     db = tmp_path / "old_units.db"
-    s = fresh_storage(db)
+    s = seeded_storage(tmp_path, "old_units.db")
     try:
         p = s.create_project("Demo")
         s.add_line_item(p.id, "work", 8, 120.0, "011", unit_code="h")
@@ -2521,7 +2521,7 @@ def test_migration_from_pre_use_unit_database(tmp_path):
     import sqlite3
 
     db = tmp_path / "old_use_unit.db"
-    s = fresh_storage(db)
+    s = seeded_storage(tmp_path, "old_use_unit.db")
     try:
         p = s.create_project("Demo")
         item = s.add_line_item(p.id, "a", 2, 50.0, "011", use_unit=False)
