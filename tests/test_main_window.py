@@ -65,6 +65,20 @@ def test_menu_cbs_templates_opens_tab(window):
     assert window.tabs.count() == 2
 
 
+def test_cbs_templates_toolbar_icon_and_navigation(window):
+    """The overview uses the drawn hierarchy icon and keeps CBS navigation."""
+    from pinke.ui_helpers import make_hierarchical_list_icon
+
+    action = next(action for action in window.toolbar.actions() if action.text() == "CBS templates")
+    expected = make_hierarchical_list_icon().pixmap(32, 32).toImage()
+    assert action.icon().pixmap(32, 32).toImage() == expected
+    assert action.toolTip() == "CBS templates"
+
+    action.trigger()
+
+    assert window.tabs.currentWidget() is window.cbs_overview
+
+
 def test_menu_new_project_opens_detail_panel(window):
     menu_action(window, "File", "New project").trigger()
     panel = window.overview.panel
