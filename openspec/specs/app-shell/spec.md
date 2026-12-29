@@ -83,7 +83,7 @@ overview tab.
 - **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project and Add item actions SHALL use the same large white page icon with a plus badge.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, and Add template actions SHALL use the same large white page icon with a plus badge.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project overview tab is active
@@ -95,7 +95,7 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 
 #### Scenario: Toolbar on the CBS overview tab
 - **WHEN** the CBS overview tab is active
-- **THEN** the toolbar shows icon actions with tooltips for New, Rename, Open, and Delete (acting on the selected template row), each exactly once
+- **THEN** the toolbar mirrors the project overview: icon actions with tooltips for Add template, New folder, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, and Expand to level…, each exactly once, acting on the selected template or folder node
 
 #### Scenario: Toolbar on the CBS editor
 - **WHEN** the entry view of a template is displayed in its tab

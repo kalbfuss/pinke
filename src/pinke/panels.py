@@ -42,10 +42,12 @@ from pinke.ui_helpers import (
     DEFAULT_DESCRIPTION_HEIGHT,
     DEFAULT_FOLDER_DESCRIPTION_HEIGHT,
     DEFAULT_ITEM_NOTES_HEIGHT,
+    DEFAULT_TEMPLATE_DESCRIPTION_HEIGHT,
     DESCRIPTION_HEIGHT_SETTING_KEY,
     DescriptionField,
     FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY,
     ITEM_NOTES_HEIGHT_SETTING_KEY,
+    TEMPLATE_DESCRIPTION_HEIGHT_SETTING_KEY,
     TOP_LEVEL_LABEL,
 )
 
@@ -691,6 +693,92 @@ class FolderEditorPanel(EditorPanelBase):
         self.parent_id = folder.parent_id
         self.name_input.setText(folder.name)
         self.description_edit.setPlainText(folder.description)
+        self.delete_button.setVisible(True)
+        self.set_error("")
+
+    def field_values(self) -> dict[str, object]:
+        """The current field values, matching the storage method signatures."""
+        return {
+            "name": self.name_input.text(),
+            "description": self.description_edit.toPlainText(),
+        }
+
+
+class CbsTemplateEditorPanel(EditorPanelBase):
+    """Editable detail panel for one CBS template: name and description.
+
+    Analogous to ``FolderEditorPanel``: pure presentation and user input; the
+    owning ``CbsManagerScreen`` reads the fields and calls the storage. Two
+    modes: creating a template (``show_new``) and editing an existing one
+    (``show_template``). All texts go through ``tr()`` and follow the active
+    language.
+    """
+
+    def __init__(
+        self, storage: Storage, settings: QSettings, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.storage = storage
+        self.settings = settings
+        self.template_id: int | None = None
+        """The edited template's id in edit mode, None in create mode."""
+        self.folder_id: int | None = None
+        """The target folder in create mode; the template's folder in edit mode."""
+
+        self.name_label = QLabel()
+        self.name_label.setWordWrap(True)  # longer translations wrap, not clip
+        self.name_input = QLineEdit()
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
+        form.addRow(self.name_label, self.name_input)
+
+        self.description = DescriptionField(
+            settings,
+            TEMPLATE_DESCRIPTION_HEIGHT_SETTING_KEY,
+            DEFAULT_TEMPLATE_DESCRIPTION_HEIGHT,
+            self,
+        )
+        # aliases kept for call sites and tests
+        self.description_label = self.description.label
+        self.description_edit = self.description.edit
+        self.splitter = self.description.splitter
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
+        layout.addWidget(self.description, 1)
+        layout.addWidget(self.error_label)
+        self.add_action_buttons(layout)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.name_label.setText(tr("Name"))
+        self.description_label.setText(tr("Description"))
+        self.name_input.setPlaceholderText(tr("Template name"))
+        self.save_button.setText(tr("Save"))
+        self.delete_button.setText(tr("Delete"))
+        self.close_button.setToolTip(tr("Close"))
+
+    def show_new(self, folder_id: int | None = None) -> None:
+        """Switch to create mode: empty fields, no Delete button."""
+        self.creating = True
+        self.template_id = None
+        self.folder_id = folder_id
+        self.name_input.clear()
+        self.description_edit.clear()
+        self.delete_button.setVisible(False)
+        self.set_error("")
+
+    def show_template(self, template) -> None:
+        """Switch to edit mode and fill the fields with the template's data."""
+        self.creating = False
+        self.template_id = template.id
+        self.folder_id = template.folder_id
+        self.name_input.setText(template.name)
+        self.description_edit.setPlainText(template.description)
         self.delete_button.setVisible(True)
         self.set_error("")
 

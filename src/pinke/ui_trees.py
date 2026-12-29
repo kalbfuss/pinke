@@ -536,11 +536,12 @@ class CollapseTracker:
 
 
 class TreeSort(SortController):
-    """Clickable column sorting for the overview tree.
+    """Clickable column sorting for an overview tree.
 
-    Orders one sibling group in ``ordered``: folders before projects, each
-    group by the active column (folders always by name — their other cells
-    are empty; the default is name ascending).
+    Orders one sibling group in ``ordered``: folders before the other
+    entries (projects or CBS templates), each group by the active column
+    (folders always by name — their other cells are empty; the default is
+    name ascending).
     """
 
     def __init__(self, tree: QTreeWidget, on_change: Callable[[], None]) -> None:
@@ -552,8 +553,8 @@ class TreeSort(SortController):
         """Order one sibling group of ``(kind, name, cells, obj)`` entries.
 
         Without an active header sort the manual order (``position``)
-        applies; with one, folders sort by name and projects by the column
-        value. Folders always sort before projects.
+        applies; with one, folders sort by name and the other entries by the
+        column value. Folders always sort before the other entries.
         """
         def key(entry: tuple) -> tuple:
             kind, name, cells, obj = entry
@@ -574,12 +575,12 @@ class TreeSort(SortController):
             key=key,
             reverse=self.descending,
         )
-        projects = sorted(
-            (entry for entry in entries if entry[0] == "project"),
+        others = sorted(
+            (entry for entry in entries if entry[0] != "folder"),
             key=key,
             reverse=self.descending,
         )
-        return folders + projects
+        return folders + others
 
     def apply_indicator(self) -> None:
         """Update the header's sort indicator from the current sort state."""

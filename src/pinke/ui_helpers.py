@@ -187,6 +187,12 @@ FOLDER_DESCRIPTION_HEIGHT_SETTING_KEY = "folderPanel/descriptionHeight"
 DEFAULT_FOLDER_DESCRIPTION_HEIGHT = 240
 """Folder description field height when the user never adjusted it."""
 
+TEMPLATE_DESCRIPTION_HEIGHT_SETTING_KEY = "cbsTemplatePanel/descriptionHeight"
+"""QSettings key of the persisted CBS-template description field height."""
+
+DEFAULT_TEMPLATE_DESCRIPTION_HEIGHT = 240
+"""CBS-template description field height when the user never adjusted it."""
+
 ITEM_NOTES_HEIGHT_SETTING_KEY = "itemPanel/notesHeight"
 """QSettings key of the persisted line-item notes field height."""
 
