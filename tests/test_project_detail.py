@@ -14,6 +14,7 @@ from pinke.app import MainWindow
 from pinke.ui_columns import ColumnWidths
 from pinke.ui_tables import make_table
 from ui_helpers import (
+    confirm_dialog,
     project_total_text,
     trigger_action,
     tree_items,
@@ -26,6 +27,7 @@ from ui_helpers import (
     seeded_db_copy,
     restart_window,
     drag_handle,
+    settle,
 )
 
 
@@ -158,13 +160,11 @@ def test_item_notes_height_persists_across_restarts(tmp_path, qtbot, qapp):
     project = make_project(win)
     detail = open_project_tab(win, project)
     win.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     detail.add_item()
     panel = detail.panel
     panel.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     before = panel.notes.height()
     drag_handle(qapp, panel.notes.handle, 60)  # same effect as a user drag
     saved = int(str(settings.value("itemPanel/notesHeight")))
@@ -174,8 +174,7 @@ def test_item_notes_height_persists_across_restarts(tmp_path, qtbot, qapp):
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     detail2.add_item()
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     # the push-mode field applies the saved height at construction already
     assert abs(detail2.panel.notes.height() - saved) <= 4
 
@@ -245,16 +244,9 @@ def test_expand_to_level_reexpands_collapsed_project_root(window):
     assert [row.text(0) for row in tree_items(tree)] == ["Project"]
 
 
-def _confirm_deletion(monkeypatch, answer):
-    """Patch the delete-confirmation dialog to answer Yes or Cancel."""
-    monkeypatch.setattr(
-        QMessageBox, "question", staticmethod(lambda *a, **k: answer)
-    )
-
-
 def test_detail_delete_acts_on_selected_row(window, monkeypatch):
     """Selecting a line-item row and pressing the toolbar Delete removes it after confirmation."""
-    _confirm_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -276,7 +268,7 @@ def test_detail_delete_acts_on_selected_row(window, monkeypatch):
 
 def test_detail_delete_cancel_keeps_item_selection_and_panel(window, monkeypatch):
     """Cancelling the confirmation keeps the line item, the selection, and the open panel."""
-    _confirm_deletion(monkeypatch, QMessageBox.Cancel)
+    confirm_dialog(monkeypatch, QMessageBox.Cancel)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -328,7 +320,7 @@ def test_detail_selecting_row_opens_edit_panel(window):
 
 def test_detail_panel_delete_removes_item(window, monkeypatch):
     """Delete in the panel removes the line item after confirmation and hides the panel."""
-    _confirm_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     detail = open_project_tab(window, project)
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
@@ -362,7 +354,7 @@ def test_detail_panel_allows_empty_description(window):
 
 def test_detail_tree_numbers_duplicate_codes(window, monkeypatch):
     """Items sharing a code are numbered; selection/edit/delete follow rows."""
-    _confirm_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     phase, sub = make_phase_sub(window, project)
     detail = open_project_tab(window, project)
@@ -711,12 +703,6 @@ def _visible_columns(header):
     )
 
 
-def _settle(qapp, rounds=3):
-    """Process events so the debounced column-layout passes run."""
-    for _ in range(rounds):
-        qapp.processEvents()
-
-
 def test_items_tree_columns_fit_content_in_a_wide_window(window, qapp):
     """In a wide window the items tree does not stretch its last column to
     fill the width: every visible column is exactly as wide as its content
@@ -726,7 +712,7 @@ def test_items_tree_columns_fit_content_in_a_wide_window(window, qapp):
     detail = open_project_tab(window, project)
     window.show()
     window.resize(1600, 900)
-    _settle(qapp)
+    settle(qapp)
     header = items_header(detail)
     widths = detail.column_widths
     assert header.sectionResizeMode(0) == QHeaderView.Interactive
@@ -746,7 +732,7 @@ def test_items_tree_column_grows_with_long_content(window, qapp):
     window.storage.add_line_item(project.id, "short", 1, 10.0, "011")
     detail = open_project_tab(window, project)
     window.show()
-    _settle(qapp)
+    settle(qapp)
     header = items_header(detail)
     widths = detail.column_widths
     description = 1  # the "Description" column
@@ -755,7 +741,7 @@ def test_items_tree_column_grows_with_long_content(window, qapp):
     long_text = "A very long line item description that needs much more room"
     window.storage.add_line_item(project.id, long_text, 1, 20.0, "011")
     detail.refresh()
-    _settle(qapp)
+    settle(qapp)
     after = header.sectionSize(description)
     assert after == widths._minimum(description)
     assert after > before
@@ -770,20 +756,20 @@ def test_items_tree_drag_resizes_clamps_and_persists(window, qapp):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail = open_project_tab(window, project)
     window.show()
-    _settle(qapp)
+    settle(qapp)
     header = items_header(detail)
     widths = detail.column_widths
     visible = _visible_columns(header)
     for column in (visible[1], visible[-1]):  # a middle and the last column
         minimum = widths._minimum(column)
         header.resizeSection(column, minimum + 200)  # simulate a user drag
-        _settle(qapp)
+        settle(qapp)
         assert header.sectionSize(column) == minimum + 200  # applied, no snap-back
         header.resizeSection(column, 1)  # drag far below the content minimum
-        _settle(qapp)
+        settle(qapp)
         assert header.sectionSize(column) == minimum  # clamped at the minimum
         header.resizeSection(column, minimum + 200)
-        _settle(qapp)
+        settle(qapp)
     saved = str(window.settings.value("columns/project-items"))
     assert "description:" in saved  # registry columns persisted by key
 
@@ -797,17 +783,16 @@ def test_items_tree_dragged_width_survives_restart(tmp_path, qtbot, qapp):
     win.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail = open_project_tab(win, project)
     win.show()
-    _settle(qapp)
+    settle(qapp)
     header = items_header(detail)
     description = 1
     header.resizeSection(description, 333)  # user drag
-    _settle(qapp)
+    settle(qapp)
     assert header.sectionSize(description) == 333
     win2 = restart_window(win, qtbot)
     detail2 = open_project_tab(win2, win2.storage.list_projects()[0])
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     assert items_header(detail2).sectionSize(description) == 333
 
 
@@ -830,7 +815,7 @@ def test_items_tree_restores_persisted_widths_but_never_below_content(
     )
     detail = open_project_tab(win, project)
     win.show()
-    _settle(qapp)
+    settle(qapp)
     header = items_header(detail)
     widths = detail.column_widths
     assert header.sectionSize(0) == 400  # saved width restored
@@ -867,7 +852,7 @@ def test_column_minimum_width_gives_content_spacing(window, qapp):
     window.storage.add_line_item(project.id, "a", 2, 50.0, "011")
     detail = open_project_tab(window, project)
     window.show()
-    _settle(qapp)
+    settle(qapp)
     tree = detail.items_tree
     header = items_header(detail)
     widths = detail.column_widths
@@ -1252,8 +1237,7 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     win.storage.set_allocations(item.id, [(phase.id, sub.id, 2.0)])
     detail = open_project_tab(win, project)
     win.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     # the tree renders although group columns exist beyond the registry
     assert [row.text(0) for row in tree_items(detail.items_tree)] == [
         "Project",
@@ -1280,8 +1264,7 @@ def test_group_columns_work_with_persisted_column_widths(tmp_path, qtbot, qapp):
     panel._select_code("011")
     fill_complete_row(panel, phase, sub, "3")
     panel.save_button.click()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     assert panel.error_label.text() == ""
     codes = [row.text(0) for row in tree_items(detail.items_tree)]
     assert "011.01" in codes and "011.02" in codes

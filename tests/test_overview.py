@@ -4,6 +4,7 @@ from PySide6.QtCore import QMimeData, QPointF, QSettings, Qt
 from PySide6.QtGui import QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QMessageBox,
     QTreeWidget,
 )
 import pinke.app as app_module
@@ -13,6 +14,7 @@ from pinke.i18n import format_timestamp
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,
+    confirm_dialog,
     trigger_action,
     tree_items,
     tree_row,
@@ -30,6 +32,7 @@ from ui_helpers import (
     overview_header,
     seeded_db_copy,
     restart_window,
+    settle,
 )
 
 def test_overview_lists_projects_as_tree(window):
@@ -293,8 +296,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     make_project(win)
     select_tree_row(win.overview.tree, 0)
     win.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     panel = win.overview.panel
     before = panel.description.height()
     drag_handle(qapp, panel.description.handle, 60)  # same effect as a user drag
@@ -304,8 +306,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     # the push-mode field applies the saved height at construction already
     assert abs(win2.overview.panel.description.height() - saved) <= 4
 
@@ -318,8 +319,7 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     make_project(win)
     select_tree_row(win.overview.tree, 0)
     win.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     screen = win.overview
     total = screen.splitter.width() - screen.splitter.handleWidth()
     screen.splitter.setSizes([total - 420, 420])  # same effect as a user drag
@@ -329,8 +329,7 @@ def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     win2 = restart_window(win, qtbot)
     select_tree_row(win2.overview.tree, 0)
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     assert abs(win2.overview.panel.width() - saved) <= 8
 
 
@@ -405,8 +404,7 @@ def test_folder_panel_creates_folder(window, qapp):
     panel.name_input.setText("Phase 1")
     panel.description_edit.setPlainText("Erste Phase")
     panel.save_button.click()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     folders = window.storage.list_folders()
     assert [(f.name, f.description, f.parent_id) for f in folders] == [
         ("Phase 1", "Erste Phase", None)
@@ -431,15 +429,13 @@ def test_folder_panel_rejects_empty_name(window):
 def test_nested_folders_and_projects_form_a_hierarchy(window, qapp):
     """Folders contain projects and further folders in the tree."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     root = make_folder(window, "A")
     child = make_folder(window, "B", parent_id=root.id)
     project = window.storage.create_project("P", folder_id=child.id)
     overview.refresh()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     items = tree_items(overview.tree)
     assert [item.text(0) for item in items] == ["A", "B", "P"]
     assert items[0].data(0, Qt.UserRole) == ("folder", root.id)
@@ -451,13 +447,11 @@ def test_nested_folders_and_projects_form_a_hierarchy(window, qapp):
 def test_clicking_folder_row_shows_folder_panel(window, qapp):
     """Clicking a folder row shows the folder panel with its data."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     folder = make_folder(window, "A", "Description")
     select_tree_row(overview.tree, 0)
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     panel = overview.folder_panel
     assert not panel.isHidden()
     assert overview.panel.isHidden()
@@ -471,8 +465,7 @@ def test_clicking_folder_row_shows_folder_panel(window, qapp):
 def test_project_created_in_selected_folder(window, qapp):
     """Add project with a folder selected creates the project inside it."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     folder = make_folder(window, "A")
     select_tree_row(overview.tree, 0)
@@ -480,8 +473,7 @@ def test_project_created_in_selected_folder(window, qapp):
     assert overview.panel.folder_id == folder.id
     overview.panel.name_input.setText("P")
     overview.panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     project = window.storage.list_projects()[0]
     assert project.folder_id == folder.id
     rows = [tree_row(overview.tree, r)[0] for r in range(len(tree_items(overview.tree)))]
@@ -491,8 +483,7 @@ def test_project_created_in_selected_folder(window, qapp):
 def test_copy_paste_project_into_folder(window, qapp):
     """Copy + Paste deep-copies the project into the selected folder."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     source = make_folder(window, "Source")
     target = make_folder(window, "Target")
@@ -503,8 +494,7 @@ def test_copy_paste_project_into_folder(window, qapp):
     overview.copy_selected()
     select_entry(window, "folder", target.id)
     overview.paste_clipboard()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     projects = window.storage.list_projects()
     assert len(projects) == 2
     clone = [p for p in projects if p.id != project.id][0]
@@ -517,8 +507,7 @@ def test_copy_paste_project_into_folder(window, qapp):
 def test_cut_paste_moves_project_and_clears_clipboard(window, qapp):
     """Cut + Paste moves the project and clears the clipboard."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     source = make_folder(window, "Source")
     target = make_folder(window, "Target")
@@ -528,8 +517,7 @@ def test_cut_paste_moves_project_and_clears_clipboard(window, qapp):
     overview.cut_selected()
     select_entry(window, "folder", target.id)
     overview.paste_clipboard()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert [p.id for p in window.storage.list_projects()] == [project.id]
     assert window.storage.get_project(project.id).folder_id == target.id
     assert overview._clipboard is None
@@ -538,8 +526,7 @@ def test_cut_paste_moves_project_and_clears_clipboard(window, qapp):
 def test_duplicate_project_copies_into_same_folder(window, qapp):
     """Duplicate copies the project with its line items into the same folder."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     folder = make_folder(window, "A")
     project = window.storage.create_project("P", folder_id=folder.id)
@@ -547,8 +534,7 @@ def test_duplicate_project_copies_into_same_folder(window, qapp):
     overview.refresh()
     select_entry(window, "project", project.id)
     overview.duplicate_selected()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     projects = window.storage.list_projects()
     assert len(projects) == 2
     assert all(p.folder_id == folder.id for p in projects)
@@ -559,16 +545,14 @@ def test_duplicate_project_copies_into_same_folder(window, qapp):
 def test_duplicate_folder_copies_subtree(window, qapp):
     """Duplicate copies a folder with its subfolders into the same parent."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     root = make_folder(window, "A")
     make_folder(window, "B", parent_id=root.id)
     overview.refresh()
     select_entry(window, "folder", root.id)
     overview.duplicate_selected()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     folders = window.storage.list_folders()
     assert len(folders) == 4
     copies = [f for f in folders if f.name == "A" and f.id != root.id]
@@ -580,8 +564,7 @@ def test_duplicate_folder_copies_subtree(window, qapp):
 def test_paste_folder_into_own_descendant_is_rejected(window, qapp):
     """Moving a folder into its own descendant is rejected with an error."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     root = make_folder(window, "A")
     child = make_folder(window, "B", parent_id=root.id)
@@ -603,16 +586,14 @@ def test_delete_folder_confirm_moves_projects(window, monkeypatch, qapp):
         staticmethod(lambda *a, **k: app_module.QMessageBox.Yes),
     )
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     root = make_folder(window, "A")
     project = window.storage.create_project("P", folder_id=root.id)
     overview.refresh()
     select_entry(window, "folder", root.id)
     overview.delete_selected()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert window.storage.list_folders() == []
     assert window.storage.get_project(project.id).folder_id is None
 
@@ -637,22 +618,18 @@ def test_delete_folder_cancel_keeps_everything(window, monkeypatch):
 def test_folder_operations_are_undoable(window, qapp):
     """Creating a folder via the panel is recorded and undoable."""
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     overview = window.overview
     overview.add_folder()
     overview.folder_panel.name_input.setText("Phase 1")
     overview.folder_panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert window.action_undo.isEnabled()
     window.action_undo.trigger()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert window.storage.list_folders() == []
     window.action_redo.trigger()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert [f.name for f in window.storage.list_folders()] == ["Phase 1"]
 
 
@@ -664,8 +641,7 @@ def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qap
     folder = make_folder(win, "Folder")
     select_entry(win, "folder", folder.id)
     win.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     panel = win.overview.folder_panel
     total = panel.splitter.height() - panel.splitter.handleWidth()
     panel.splitter.setSizes([200, total - 200])  # same effect as a user drag
@@ -675,8 +651,7 @@ def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qap
     win2 = restart_window(win, qtbot)
     select_entry(win2, "folder", folder.id)  # opening the panel triggers the restore
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     pane = win2.overview.folder_panel.splitter.widget(0)
     assert abs(pane.height() - saved) <= 4
 
@@ -818,8 +793,7 @@ def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
     assert visible_names(win) == ["C", "A", "B"]
     win2 = restart_window(win, qtbot)
     win2.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     assert visible_names(win2) == ["C", "A", "B"]
 
 
@@ -838,8 +812,7 @@ def test_drop_event_never_reports_a_move_action(window, qapp):
     folder = make_folder(window, "F")
     project = make_project(window, "P")
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     tree = window.overview.tree
     assert tree.defaultDropAction() == Qt.DropAction.CopyAction
 
@@ -869,8 +842,7 @@ def test_drag_move_event_forces_copy_action(window, qapp):
     folder = make_folder(window, "F")
     project = make_project(window, "P")
     window.show()
-    for _ in range(3):
-        qapp.processEvents()
+    settle(qapp)
     tree = window.overview.tree
     tree._dragged = ("project", project.id)
     actions = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
@@ -1010,8 +982,7 @@ def test_project_panel_create_uses_the_picked_folder(window, qapp):
     pick_folder(panel, target.id)
     panel.name_input.setText("P")
     panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     project = window.storage.list_projects()[0]
     assert project.folder_id == target.id
 
@@ -1026,8 +997,7 @@ def test_project_panel_create_at_top_level_when_picked(window, qapp):
     pick_folder(panel, None)
     panel.name_input.setText("P")
     panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     assert window.storage.list_projects()[0].folder_id is None
 
 
@@ -1043,8 +1013,7 @@ def test_project_panel_save_moves_the_project_and_is_undoable(window, qapp):
     panel = window.overview.panel
     pick_folder(panel, target.id)
     panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
 
     moved = window.storage.get_project(project.id)
     assert moved.folder_id == target.id
@@ -1052,8 +1021,7 @@ def test_project_panel_save_moves_the_project_and_is_undoable(window, qapp):
     assert window.storage.get_project(other.id).position == 0
 
     window.action_undo.trigger()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
     restored = window.storage.get_project(project.id)
     assert restored.folder_id == source.id
     assert restored.position == 0
@@ -1070,8 +1038,7 @@ def test_project_panel_save_without_folder_change_keeps_the_position(window, qap
     panel = window.overview.panel
     panel.name_input.setText("P2")
     panel.save_button.click()
-    for _ in range(2):
-        qapp.processEvents()
+    settle(qapp, rounds=2)
 
     assert window.storage.get_project(first.id).folder_id == folder.id
     assert window.storage.get_project(first.id).position == 0
@@ -1191,14 +1158,6 @@ def test_column_width_persists_across_restart_by_key(tmp_path, qtbot, qapp):
     qapp.processEvents()
     header2 = win2.overview.tree.header()
     assert header2.sectionSize(2) == 333  # width restored with the column
-
-
-def _confirm_subproject_deletion(monkeypatch, answer):
-    """Patch the delete confirmation to always answer `answer`."""
-    monkeypatch.setattr(
-        "PySide6.QtWidgets.QMessageBox.question",
-        staticmethod(lambda *a, **k: answer),
-    )
 
 
 def test_overview_add_subproject_via_dialog(window, monkeypatch):
@@ -1395,9 +1354,8 @@ def test_overview_edit_phase_via_button_and_double_click(window, monkeypatch):
 
 def test_overview_delete_phase_button(window, monkeypatch):
     """The phases Delete button removes the selected phase after confirmation; renumbers."""
-    from PySide6.QtWidgets import QMessageBox
 
-    _confirm_subproject_deletion(monkeypatch, QMessageBox.Yes)  # same confirm patch
+    confirm_dialog(monkeypatch, QMessageBox.Yes)  # same confirm patch
     project = make_project(window)
     a = window.storage.create_phase(project.id, "Phase A")
     window.storage.create_phase(project.id, "Phase B")
@@ -1410,7 +1368,7 @@ def test_overview_delete_phase_button(window, monkeypatch):
     assert a.id not in [p.id for p in phases]
     assert [(r.text(0), r.text(1)) for r in tree_items(panel.phases_tree)] == [("01", "Phase B")]
     # cancelling the confirmation keeps the phase
-    _confirm_subproject_deletion(monkeypatch, QMessageBox.Cancel)
+    confirm_dialog(monkeypatch, QMessageBox.Cancel)
     panel.phases_tree.setCurrentItem(tree_items(panel.phases_tree)[0])
     panel.delete_phase_button.click()
     assert len(window.storage.list_phases(project.id)) == 1
@@ -1451,9 +1409,8 @@ def test_overview_phase_drag_reorder_renumbers_and_saved_first_on_save(window):
 
 def test_overview_delete_subproject_button(window, monkeypatch):
     """The Delete button removes the selected subproject after confirmation; list renumbers."""
-    from PySide6.QtWidgets import QMessageBox
 
-    _confirm_subproject_deletion(monkeypatch, QMessageBox.Yes)
+    confirm_dialog(monkeypatch, QMessageBox.Yes)
     project = make_project(window)
     a = window.storage.create_subproject(project.id, "Part A")
     window.storage.create_subproject(project.id, "Part B")
@@ -1477,7 +1434,7 @@ def test_overview_delete_subproject_button(window, monkeypatch):
     assert a.id not in [s.id for s in subs]
 
     # cancelling the confirmation keeps the subproject
-    _confirm_subproject_deletion(monkeypatch, QMessageBox.Cancel)
+    confirm_dialog(monkeypatch, QMessageBox.Cancel)
     panel.subprojects_tree.setCurrentItem(tree_items(panel.subprojects_tree)[0])
     panel.delete_subproject_button.click()
     assert len(window.storage.list_subprojects(project.id)) == 1

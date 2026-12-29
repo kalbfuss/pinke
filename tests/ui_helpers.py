@@ -1,11 +1,13 @@
 """Shared helpers for the UI tests, imported by the test modules as ``ui_helpers``."""
 import shutil
+import sqlite3
 import tempfile
+import uuid
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from pinke.app import MainWindow
 from pinke.i18n import LANGUAGE_SETTING_KEY
 from pinke.storage import Storage
@@ -77,6 +79,17 @@ def fresh_storage(path):
     storage = Storage(path)
     install_examples(storage, _template_only_examples_dir())
     return storage
+
+
+def seeded_storage(tmp_path, name="app.db"):
+    """Open a ``Storage`` on a copy of the once-initialized seeded database.
+
+    Faster than ``fresh_storage`` because it copies a pre-initialized database
+    file instead of re-running the examples import. The initial state is
+    identical: schema, currencies, the template "Examples" folder, and the
+    built-in SIA BKP template.
+    """
+    return Storage(seeded_db_copy(tmp_path, name))
 
 
 def restart_window(win, qtbot):
@@ -310,5 +323,95 @@ def overview_header(window):
 def items_header(detail):
     """The line-item tree's header view."""
     return detail.items_tree.header()
+
+
+def settle(qapp, rounds=3):
+    """Process events so debounced layout passes run."""
+    for _ in range(rounds):
+        qapp.processEvents()
+
+
+def confirm_dialog(monkeypatch, answer, recorder=None):
+    """Patch ``QMessageBox.question`` to always answer ``answer``.
+
+    When ``recorder`` is a list, each shown (title, text) is appended.
+    """
+
+    def fake_question(parent, title, text, *args, **kwargs):
+        if recorder is not None:
+            recorder.append((title, text))
+        return answer
+
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(fake_question)
+    )
+
+
+class FakeLocale:
+    """A QLocale stand-in with a fixed name."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def name(self):
+        return self._name
+
+
+class FakeQLocale:
+    """A QLocale stand-in whose system locale is configurable."""
+
+    locale_name = "en_US"
+
+    @staticmethod
+    def system():
+        return FakeLocale(FakeQLocale.locale_name)
+
+
+def execute_sql(db, statement, parameters=()):
+    """Execute and commit one statement on a closed test database."""
+    conn = sqlite3.connect(db)
+    try:
+        conn.execute(statement, parameters)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def fetch_sql_rows(db, statement, parameters=()):
+    """Fetch all matching rows from a test database and close the connection."""
+    conn = sqlite3.connect(db)
+    try:
+        return conn.execute(statement, parameters).fetchall()
+    finally:
+        conn.close()
+
+
+def fetch_sql_row(db, statement, parameters=()):
+    """Fetch one row from a test database and close the connection."""
+    rows = fetch_sql_rows(db, statement, parameters)
+    return rows[0] if rows else None
+
+
+def assert_canonical_uuid4(value: str) -> None:
+    """Assert that a value is a canonical RFC 4122 UUID version 4 string."""
+    parsed = uuid.UUID(value)
+    assert parsed.version == 4
+    assert parsed.variant == uuid.RFC_4122
+    assert str(parsed) == value
+
+
+def migrated_storage(tmp_path, name, schema_sql):
+    """Create a legacy DB from ``schema_sql`` and return an open Storage on it.
+
+    The caller is responsible for closing the returned storage.
+    """
+    db = Path(tmp_path) / name
+    conn = sqlite3.connect(db)
+    try:
+        conn.executescript(schema_sql)
+        conn.commit()
+    finally:
+        conn.close()
+    return Storage(db)
 
 

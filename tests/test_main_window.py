@@ -27,6 +27,7 @@ from pinke.project_detail import ProjectDetailScreen
 from pinke.storage import Storage
 from pinke.undo import UNDO_STEPS_SETTING_KEY
 from ui_helpers import (
+    FakeQLocale,
     project_total_text,
     menu_action,
     action_texts,
@@ -475,21 +476,7 @@ def test_saved_german_preference_yields_german_ui_on_construction(tmp_path, qapp
 @pytest.mark.slow
 def test_system_preference_follows_system_locale(tmp_path, qapp, qtbot, monkeypatch):
     """The "system" preference resolves via the (stubbed) system locale."""
-
-    class FakeLocale:
-        def __init__(self, name):
-            self._name = name
-
-        def name(self):
-            return self._name
-
-    class FakeQLocale:
-        locale_name = "de_CH"
-
-        @staticmethod
-        def system():
-            return FakeLocale(FakeQLocale.locale_name)
-
+    FakeQLocale.locale_name = "de_CH"
     monkeypatch.setattr(app_module, "QLocale", FakeQLocale)
     win = make_window(tmp_path, qtbot, preference="system")
     assert win.overview.title_label.text() == "Projekte"
@@ -497,6 +484,7 @@ def test_system_preference_follows_system_locale(tmp_path, qapp, qtbot, monkeypa
     FakeQLocale.locale_name = "fr_FR"  # no French catalog: English fallback
     win2 = make_window(tmp_path, qtbot, preference="system")
     assert win2.overview.title_label.text() == "Projects"
+    FakeQLocale.locale_name = "en_US"  # reset for other tests
 
 
 def test_status_bar_indicator_with_saved_german_preference(tmp_path, qapp, qtbot):
@@ -527,21 +515,13 @@ def test_status_bar_menu_switches_language_and_persists(window):
 
 def test_status_bar_menu_system_choice_resolves_locale(window, monkeypatch):
     """Picking "System language" saves "system" and resolves the stubbed locale."""
-
-    class FakeLocale:
-        def name(self):
-            return "de_CH"
-
-    class FakeQLocale:
-        @staticmethod
-        def system():
-            return FakeLocale()
-
+    FakeQLocale.locale_name = "de_CH"
     monkeypatch.setattr(app_module, "QLocale", FakeQLocale)
     language_menu_action(window, "system").trigger()
     assert window.settings.value(LANGUAGE_SETTING_KEY) == "system"
     assert window.language_button.text() == "DE"
     assert window.overview.title_label.text() == "Projekte"
+    FakeQLocale.locale_name = "en_US"  # reset for other tests
 
 
 def test_language_menu_marks_exactly_one_choice(window, qtbot):
@@ -1190,6 +1170,7 @@ def test_message_box_text_wraps_and_stays_visible(window):
     box.close()
 
 
+@pytest.mark.slow
 def test_first_start_imports_examples_on_empty_database(tmp_path, qtbot):
     """A MainWindow on a brand-new empty database imports the bundled examples.
 
