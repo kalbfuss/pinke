@@ -2221,18 +2221,25 @@ class Storage:
         return name
 
     def delete_template(self, template_id: int) -> None:
+        """Delete a user template with its entries.
+
+        The built-in template SHALL NOT be deleted. A template that any
+        project still references SHALL NOT be deleted either — deleting raises
+        ValidationError instead of silently repointing the projects.
+        """
         self._require_open()
         row = self._session.get(CbsTemplateRow, template_id)
         if row is None:
             return
         if row.is_builtin:
             raise ValidationError(tr("built-in CBS template cannot be deleted"))
-        builtin_id = self._builtin_template_id()
-        projects = self._session.execute(
-            select(ProjectRow).where(ProjectRow.cbs_template_id == template_id)
-        ).scalars()
-        for project in projects:
-            project.cbs_template_id = builtin_id
+        used_by_projects = self._session.execute(
+            select(func.count(ProjectRow.id)).where(ProjectRow.cbs_template_id == template_id)
+        ).scalar_one()
+        if used_by_projects:
+            raise ValidationError(
+                tr("CBS template is used by projects and cannot be deleted")
+            )
         self._session.delete(row)
         self._session.commit()
 

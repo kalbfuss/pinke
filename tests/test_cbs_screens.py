@@ -129,6 +129,31 @@ def test_cbs_overview_double_click_opens_editor_tab(window):
     assert window.tabs.count() == before
 
 
+def test_cbs_delete_template_referenced_by_project_is_rejected(window, monkeypatch):
+    """Deleting a template that a project uses shows an error; nothing is deleted."""
+    from PySide6.QtWidgets import QMessageBox
+
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    template = window.storage.create_template("Used")
+    project = window.storage.create_project("Demo", cbs_template_id=template.id)
+    cbs.refresh()
+
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    _cbs_select(cbs, "template", template.id)
+    cbs.delete_selected()
+    assert "used by projects" in cbs.error_label.text()
+    assert window.storage.get_template(template.id) is not None
+    assert window.storage.get_project(project.id).cbs_template_id == template.id
+
+    # an unreferenced template deletes fine
+    free = window.storage.create_template("Free")
+    cbs.refresh()
+    _cbs_select(cbs, "template", free.id)
+    cbs.delete_selected()
+    assert window.storage.get_template(free.id) is None
+
+
 def test_cbs_template_panel_shows_locale_formatted_timestamps(window):
     """The template detail panel shows read-only Created/Last modified."""
     window.open_cbs_overview()

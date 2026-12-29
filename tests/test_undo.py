@@ -138,23 +138,32 @@ class TestUndoableStorage:
         assert [p.id for p in wrapped.list_projects()] == [project.id]
         assert [i.id for i in wrapped.line_items_for_project(project.id)] == [item.id]
 
-    def test_undo_of_template_deletion_restores_entries_and_projects(self, facade):
-        """Deleting a template reassigns projects; undo reverses all of it."""
+    def test_undo_of_template_deletion_restores_entries(self, facade):
+        """Deleting an unreferenced template removes it; undo restores it fully."""
         wrapped, stack = facade
-        builtin = [t for t in wrapped.list_templates() if t.is_builtin][0]
         template = wrapped.create_template("Plan")
         template_uuid = template.uuid
         wrapped.add_entry(template.id, "1", "Entry")
-        project = wrapped.create_project("Demo", cbs_template_id=template.id)
         wrapped.delete_template(template.id)
-        assert wrapped.get_project(project.id).cbs_template_id == builtin.id
+        assert wrapped.get_template(template.id) is None
 
         wrapped.restore(stack.undo(wrapped.snapshot()))
         restored = wrapped.get_template(template.id)
         assert restored is not None
         assert restored.uuid == template_uuid
         assert [e.code for e in restored.entries] == ["1"]
+
+    def test_template_referenced_by_a_project_cannot_be_deleted(self, facade):
+        """The delete is rejected (no undo step recorded); nothing changes."""
+        wrapped, stack = facade
+        template = wrapped.create_template("Plan")
+        project = wrapped.create_project("Demo", cbs_template_id=template.id)
+        steps_before = len(stack._past)
+        with pytest.raises(ValidationError):
+            wrapped.delete_template(template.id)
+        assert wrapped.get_template(template.id) is not None
         assert wrapped.get_project(project.id).cbs_template_id == template.id
+        assert len(stack._past) == steps_before  # the rejected delete recorded no step
 
     def test_restores_are_versioned(self, facade, storage):
         """Undo restores go through the ORM, so sqlalchemy-history sees them."""

@@ -1245,12 +1245,19 @@ def test_builtin_template_cannot_be_deleted(storage):
     assert storage.get_template(builtin.id) is not None
 
 
-def test_delete_template_repoints_projects_to_builtin(storage):
-    builtin = storage.list_templates()[0]
+def test_delete_template_rejects_templates_referenced_by_projects(storage):
+    """A template that any project uses SHALL NOT be deleted; the project is unchanged."""
     t = storage.create_template("Other")
     p = storage.create_project("Demo", cbs_template_id=t.id)
-    storage.delete_template(t.id)
-    assert storage.get_project(p.id).cbs_template_id == builtin.id
+    with pytest.raises(ValidationError):
+        storage.delete_template(t.id)
+    assert storage.get_template(t.id) is not None
+    assert storage.get_project(p.id).cbs_template_id == t.id  # unchanged, not repointed
+
+    # an unreferenced template deletes fine
+    free = storage.create_template("Free")
+    storage.delete_template(free.id)
+    assert storage.get_template(free.id) is None
 
 
 def test_entry_crud_and_unique_code_per_template(storage):
