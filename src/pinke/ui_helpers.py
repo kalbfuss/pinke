@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QLabel,
     QLineEdit,
@@ -51,6 +52,47 @@ def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
     font.setPixelSize(round(size * 0.85))
     painter.setFont(font)
     painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def make_hierarchical_list_icon(size: int = 32) -> QIcon:
+    """Icon of a root list row with two indented, connected child rows.
+
+    The graphic is painted with the active palette instead of loaded from
+    a desktop theme, so it remains available and contrast-aware on every
+    supported desktop platform.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    palette = QApplication.palette()
+    painter.setPen(QPen(palette.color(QPalette.ColorRole.Text), max(1, size // 16)))
+    painter.setBrush(palette.color(QPalette.ColorRole.Base))
+    margin = max(2, size // 8)
+    bullet = max(2, size // 8)
+    row_step = max(bullet + 2, size // 3)
+    child_x = margin + size // 4
+    rows = (
+        (margin, margin),
+        (child_x, margin + row_step),
+        (child_x, margin + 2 * row_step),
+    )
+    root_x, root_y = rows[0]
+    root_center_x = root_x + bullet // 2
+    last_y = rows[-1][1] + bullet // 2
+    painter.drawLine(root_center_x, root_y + bullet, root_center_x, last_y)
+    for x, y in rows[1:]:
+        center_y = y + bullet // 2
+        painter.drawLine(root_center_x, center_y, x, center_y)
+    for x, y in rows:
+        center_y = y + bullet // 2
+        painter.drawRect(x, y, bullet, bullet)
+        line_start = x + bullet + max(2, size // 8)
+        line_end = size - margin
+        if line_start < line_end:
+            painter.drawLine(line_start, center_y, line_end, center_y)
     painter.end()
     return QIcon(pixmap)
 
