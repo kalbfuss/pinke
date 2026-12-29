@@ -120,6 +120,21 @@ def _select_code(screen, code):
     return item
 
 
+def _confirm_entry_deletion(monkeypatch, answer, recorder=None):
+    """Patch the delete confirmation to always answer ``answer``.
+
+    When ``recorder`` is a list, each (title, text) shown is appended.
+    """
+    from PySide6.QtWidgets import QMessageBox  # noqa: F401  (answer comes from the caller)
+
+    def fake_question(parent, title, text, *args, **kwargs):
+        if recorder is not None:
+            recorder.append((title, text))
+        return answer
+
+    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.question", staticmethod(fake_question))
+
+
 def test_cbs_entries_screen_add_and_reject_duplicate(window):
     """Add opens the detail panel in create mode; Save creates the entry; a
     duplicate code is rejected inside the panel."""
@@ -177,8 +192,10 @@ def test_cbs_entries_tree_structure_and_parent_picker(window):
     assert "2X" in child_codes
 
 
-def test_cbs_entries_screen_selection_editor(window):
+def test_cbs_entries_screen_selection_editor(window, monkeypatch):
     """Clicking a node opens the detail panel; the toolbar acts on the selection."""
+    from PySide6.QtWidgets import QMessageBox
+
     template = window.storage.create_template("Editor")
     window.open_template(template)
     screen = window._template_tabs[template.id]
@@ -224,7 +241,8 @@ def test_cbs_entries_screen_selection_editor(window):
     assert entries["B"].parent_id is None
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A", "B"]
 
-    # Delete removes the selection and closes the detail panel
+    # Delete asks for confirmation, then removes the selection and closes the panel
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
     trigger_action(window, "Delete")
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A"]
     assert screen._selected_id is None
@@ -233,6 +251,40 @@ def test_cbs_entries_screen_selection_editor(window):
     # actions without a selection show an error
     trigger_action(window, "Up")
     assert "select" in screen.error_label.text()
+
+
+def test_cbs_entries_delete_asks_confirmation(window, monkeypatch):
+    """Deleting an entry asks for confirmation; Cancel keeps the entry, Yes
+    deletes it (children become top-level) and closes the panel."""
+    from PySide6.QtWidgets import QMessageBox
+
+    template = window.storage.create_template("Del")
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    storage = window.storage
+    root = storage.add_entry(template.id, "A", "Alpha")
+    storage.add_entry(template.id, "A1", "Child", parent_id=root.id)
+    screen.refresh()
+    _select_code(screen, "A")
+    assert not screen.panel_container.isHidden()
+
+    # Cancel keeps the entry and the panel; the dialog mentions the children
+    shown = []
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Cancel, recorder=shown)
+    screen.delete_selected()
+    assert [e.code for e in storage.entries_for_template(template.id)] == ["A", "A1"]
+    assert screen._selected_id == root.id
+    assert not screen.panel_container.isHidden()
+    assert shown and "top-level" in shown[0][1] and "A — Alpha" in shown[0][1]
+
+    # Yes deletes the entry; its child is promoted to top level
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    screen.delete_selected()
+    entries = {e.code: e for e in storage.entries_for_template(template.id)}
+    assert "A" not in entries
+    assert entries["A1"].parent_id is None
+    assert screen._selected_id is None
+    assert screen.panel_container.isHidden()
 
 
 def test_cbs_entries_tree_expand_collapse_and_level(window):

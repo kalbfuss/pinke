@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: pinke 0.1.0\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 09:49+0000\n"
+"POT-Creation-Date: 2026-12-29 12:49+0000\n"
 "PO-Revision-Date: 2026-12-26 20:20+0000\n"
 "Last-Translator: pinke contributors\n"
 "Language: de\n"
@@ -51,7 +51,7 @@ msgid "CBS"
 msgstr "CBS"
 
 #: src/pinke/app.py:326 src/pinke/app.py:334 src/pinke/app.py:387
-#: src/pinke/app.py:541 src/pinke/cbs_screens.py:147
+#: src/pinke/app.py:541 src/pinke/cbs_screens.py:148
 msgid "CBS templates"
 msgstr "CBS-Vorlagen"
 
@@ -167,38 +167,52 @@ msgstr "Ausrücken"
 msgid "Level {level}"
 msgstr "Ebene {level}"
 
-#: src/pinke/cbs_screens.py:149
+#: src/pinke/cbs_screens.py:150
 msgid "Template name"
 msgstr "Vorlagenname"
 
-#: src/pinke/cbs_screens.py:157
+#: src/pinke/cbs_screens.py:158
 #, python-brace-format
 msgid "{name} (built-in)"
 msgstr "{name} (integriert)"
 
-#: src/pinke/cbs_screens.py:160
+#: src/pinke/cbs_screens.py:161
 msgid "built-in"
 msgstr "integriert"
 
-#: src/pinke/cbs_screens.py:160
+#: src/pinke/cbs_screens.py:161
 msgid "user"
 msgstr "Benutzer"
 
-#: src/pinke/cbs_screens.py:208 src/pinke/cbs_screens.py:226
-#: src/pinke/cbs_screens.py:243
+#: src/pinke/cbs_screens.py:209 src/pinke/cbs_screens.py:227
+#: src/pinke/cbs_screens.py:244
 msgid "select a template first"
 msgstr "Zuerst eine Vorlage auswählen"
 
-#: src/pinke/cbs_screens.py:434
+#: src/pinke/cbs_screens.py:435
 msgid "select an entry first"
 msgstr "Zuerst einen Eintrag auswählen"
 
-#: src/pinke/cbs_screens.py:469 src/pinke/cbs_screens.py:562
-#: src/pinke/storage.py:1894
+#: src/pinke/cbs_screens.py:470 src/pinke/cbs_screens.py:581
+#: src/pinke/storage.py:1902
 msgid "entry does not exist"
 msgstr "Der Eintrag existiert nicht"
 
-#: src/pinke/cbs_screens.py:549 src/pinke/overview.py:727
+#: src/pinke/cbs_screens.py:535
+#, python-brace-format
+msgid "Delete the entry \"{label}\"? Its child entries become top-level entries."
+msgstr "Eintrag „{label}“ wirklich löschen? Seine Untereinträge werden zu obersten Einträgen."
+
+#: src/pinke/cbs_screens.py:539
+#, python-brace-format
+msgid "Delete the entry \"{label}\"?"
+msgstr "Eintrag „{label}“ wirklich löschen?"
+
+#: src/pinke/cbs_screens.py:540
+msgid "Delete entry"
+msgstr "Eintrag löschen"
+
+#: src/pinke/cbs_screens.py:568 src/pinke/overview.py:727
 msgid "clipboard is empty"
 msgstr "Die Zwischenablage ist leer"
 
@@ -298,7 +312,7 @@ msgstr "Einheit hinzufügen"
 msgid "Label"
 msgstr "Bezeichnung"
 
-#: src/pinke/dialogs.py:473 src/pinke/storage.py:1177
+#: src/pinke/dialogs.py:473 src/pinke/storage.py:1185
 msgid "unit of measure does not exist"
 msgstr "Mengeneinheit existiert nicht"
 
@@ -532,16 +546,16 @@ msgid "Delete the phase \"{label}\"?"
 msgstr "Phase „{label}\" wirklich löschen?"
 
 #: src/pinke/overview.py:597 src/pinke/overview.py:748
-#: src/pinke/overview.py:775 src/pinke/storage.py:1272
-#: src/pinke/storage.py:1421 src/pinke/storage.py:1467
-#: src/pinke/storage.py:1527 src/pinke/storage.py:1558
-#: src/pinke/storage.py:1613 src/pinke/storage.py:1736
-#: src/pinke/storage.py:1755
+#: src/pinke/overview.py:775 src/pinke/storage.py:1280
+#: src/pinke/storage.py:1429 src/pinke/storage.py:1475
+#: src/pinke/storage.py:1535 src/pinke/storage.py:1566
+#: src/pinke/storage.py:1621 src/pinke/storage.py:1744
+#: src/pinke/storage.py:1763
 msgid "project does not exist"
 msgstr "Das Projekt existiert nicht"
 
 #: src/pinke/overview.py:622 src/pinke/overview.py:746
-#: src/pinke/overview.py:769 src/pinke/storage.py:1071
+#: src/pinke/overview.py:769 src/pinke/storage.py:1079
 msgid "folder does not exist"
 msgstr "Der Ordner existiert nicht"
 
@@ -668,7 +682,7 @@ msgstr "Notizen"
 msgid "CBS code is not a lowest-level entry"
 msgstr "Der CBS-Code ist kein Eintrag der untersten Ebene"
 
-#: src/pinke/project_detail.py:743 src/pinke/storage.py:1418
+#: src/pinke/project_detail.py:743 src/pinke/storage.py:1426
 msgid "line item does not exist"
 msgstr "Position existiert nicht"
 
@@ -685,77 +699,77 @@ msgstr "Zeileneintrag „{label}“ wirklich löschen?"
 msgid "select a line item first"
 msgstr "Zuerst eine Position auswählen"
 
-#: src/pinke/storage.py:697
+#: src/pinke/storage.py:705
 msgid "built-in CBS template is missing"
 msgstr "Die integrierte CBS-Vorlage fehlt"
 
-#: src/pinke/storage.py:1069
+#: src/pinke/storage.py:1077
 msgid "folder cannot be its own parent"
 msgstr "Ein Ordner kann nicht sein eigener übergeordneter Ordner sein"
 
-#: src/pinke/storage.py:1073
+#: src/pinke/storage.py:1081
 msgid "folder parent reference would create a cycle"
 msgstr "Die Ordner-Elternreferenz würde einen Zyklus erzeugen"
 
-#: src/pinke/storage.py:1082
+#: src/pinke/storage.py:1090
 msgid "currency does not exist"
 msgstr "Die Währung existiert nicht"
 
-#: src/pinke/storage.py:1119
+#: src/pinke/storage.py:1127
 #, python-brace-format
 msgid "currency code {code!r} already exists"
 msgstr "Der Währungscode {code!r} existiert bereits"
 
-#: src/pinke/storage.py:1167
+#: src/pinke/storage.py:1175
 msgid "currency is still in use and cannot be deleted"
 msgstr "Währung wird noch verwendet und kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:1206
+#: src/pinke/storage.py:1214
 #, python-brace-format
 msgid "unit code {code!r} already exists"
 msgstr "Der Einheitencode {code!r} existiert bereits"
 
-#: src/pinke/storage.py:1242
+#: src/pinke/storage.py:1250
 msgid "unit of measure is still in use and cannot be deleted"
 msgstr "Die Mengeneinheit wird noch verwendet und kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:1427
+#: src/pinke/storage.py:1435
 msgid "phase does not belong to the project"
 msgstr "Phase gehört nicht zum Projekt"
 
-#: src/pinke/storage.py:1429
+#: src/pinke/storage.py:1437
 msgid "subproject does not belong to the project"
 msgstr "Unterprojekt gehört nicht zum Projekt"
 
-#: src/pinke/storage.py:1535
+#: src/pinke/storage.py:1543
 msgid "invalid subproject order"
 msgstr "Ungültige Unterprojekt-Reihenfolge"
 
-#: src/pinke/storage.py:1621
+#: src/pinke/storage.py:1629
 msgid "invalid phase order"
 msgstr "Ungültige Phasenreihenfolge"
 
-#: src/pinke/storage.py:1758
+#: src/pinke/storage.py:1766
 msgid "currency is the project's primary currency"
 msgstr "Währung ist die Standardwährung des Projekts"
 
-#: src/pinke/storage.py:1760
+#: src/pinke/storage.py:1768
 msgid "currency is not used by line items of this project"
 msgstr "Währung wird von keiner Position dieses Projekts verwendet"
 
-#: src/pinke/storage.py:1815
+#: src/pinke/storage.py:1823
 msgid "built-in CBS template cannot be deleted"
 msgstr "Die integrierte CBS-Vorlage kann nicht gelöscht werden"
 
-#: src/pinke/storage.py:1831
+#: src/pinke/storage.py:1839
 msgid "template does not exist"
 msgstr "Die Vorlage existiert nicht"
 
-#: src/pinke/storage.py:2174
+#: src/pinke/storage.py:2186
 msgid "project has no CBS template"
 msgstr "Das Projekt hat keine CBS-Vorlage"
 
-#: src/pinke/storage.py:2177
+#: src/pinke/storage.py:2189
 msgid "project's CBS template does not exist"
 msgstr "Die CBS-Vorlage des Projekts existiert nicht"
 

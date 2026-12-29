@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.cbs import localized_entry_title
+from pinke.cbs import entry_label, localized_entry_title
 from pinke.i18n import tr, trf
 from pinke.panels import CbsEntryEditorPanel
 from pinke.uistyle import apply_title_role, make_error_label
@@ -24,6 +24,7 @@ from pinke.ui_helpers import (
     PANEL_MINIMUM_WIDTH,
     SPLITTER_HANDLE_WIDTH,
     PanelWidthController,
+    confirm_yes_no,
     make_line_edit,
 )
 from pinke.ui_tables import TableSort, make_table, retranslate_table, set_table_rows
@@ -508,9 +509,11 @@ class CbsEntriesScreen(QWidget):
         self.refresh()
 
     def delete_selected(self) -> None:
-        """Delete the selected entry and close the detail panel."""
+        """Delete the selected entry after confirmation; close the detail panel."""
         entry = self._require_selection()
         if entry is None:
+            return
+        if not self._confirm_delete(entry):
             return
         self.storage.delete_entry(entry.id)
         if self._clipboard is not None and self._clipboard[0] == entry.id:
@@ -519,6 +522,22 @@ class CbsEntriesScreen(QWidget):
         self.error_label.setText("")
         self._close_panel()
         self.refresh()
+
+    def _confirm_delete(self, entry) -> bool:
+        """Ask whether the entry really should be deleted.
+
+        When the entry has children, the dialog says that they become
+        top-level entries.
+        """
+        label = entry_label(entry)
+        if any(e.parent_id == entry.id for e in self._entries()):
+            text = trf(
+                'Delete the entry "{label}"? Its child entries become top-level entries.',
+                label=label,
+            )
+        else:
+            text = trf('Delete the entry "{label}"?', label=label)
+        return confirm_yes_no(self, tr("Delete entry"), text)
 
     # -- clipboard ----------------------------------------------------------
 

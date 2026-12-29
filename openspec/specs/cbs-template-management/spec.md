@@ -70,7 +70,7 @@ The system SHALL allow adding an entry to a template with a code that is unique 
 - **THEN** the entry is not added and an error message is shown
 
 ### Requirement: Edit and remove entries
-The system SHALL allow editing an entry's code, description, and parent selection-based: selecting an entry row opens a detail panel right of the entry tree showing the entry's code, description, and parent picker, and a Save button in the panel applies the panel to the selected entry (subject to the same code-uniqueness and parent rules); a Delete button removes the selected entry. Removing an entry SHALL NOT change existing line items, which keep their stored code.
+The system SHALL allow editing an entry's code, description, and parent selection-based: selecting an entry row opens a detail panel right of the entry tree showing the entry's code, description, and parent picker, and a Save button in the panel applies the panel to the selected entry (subject to the same code-uniqueness and parent rules); a Delete button removes the selected entry. Deleting an entry SHALL ask for confirmation first (Yes/Cancel dialog); only on Yes the entry is removed — when it has children, the dialog SHALL say that they become top-level entries. Removing an entry SHALL NOT change existing line items, which keep their stored code.
 
 #### Scenario: Editing an entry
 - **WHEN** the user changes an entry's description in the detail panel and activates Save
@@ -81,8 +81,12 @@ The system SHALL allow editing an entry's code, description, and parent selectio
 - **THEN** the entry is updated with the new values and shown in the tree
 
 #### Scenario: Removing an entry
-- **WHEN** the user selects an entry and activates Delete
+- **WHEN** the user selects an entry, activates Delete, and confirms the confirmation dialog with Yes
 - **THEN** the entry is removed from the template; line items that referenced its code keep their code
+
+#### Scenario: Cancelling the deletion keeps the entry
+- **WHEN** the user selects an entry, activates Delete, and cancels the confirmation dialog
+- **THEN** nothing is deleted, the entry stays selected, and the detail panel stays open
 
 ### Requirement: Insert an entry at any hierarchy position
 The system SHALL allow inserting a new entry via a single Add action that opens the detail panel right of the tree in create mode, using its parent picker: top level or under a chosen parent entry, where it appears at the end of its sibling group; the user can then reorder it with the move up/down actions.
