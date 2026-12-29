@@ -1,4 +1,6 @@
 """Tests for sqlalchemy-history versioning of all data entities."""
+from collections import Counter
+
 import sqlalchemy as sa
 import pytest
 
@@ -119,8 +121,8 @@ def test_delete_project_versions_its_line_items(storage, tmp_path):
 def test_template_and_entry_changes_are_versioned(storage, tmp_path):
     """Template and CBS entry inserts, updates, and deletes are versioned."""
     template = storage.create_template("Mine")
-    entry = storage.add_entry(template.id, "A", "Alpha")
-    storage.update_entry(entry.id, "A", "Alpha v2")
+    entry = storage.add_entry(template.id, "A", "Alpha", entry_type="direct")
+    storage.update_entry(entry.id, "A", "Alpha v2", entry_type="indirect")
     storage.delete_entry(entry.id)
 
     rows = history_rows(storage.path, "cbs_templates_version")
@@ -134,6 +136,7 @@ def test_template_and_entry_changes_are_versioned(storage, tmp_path):
     rows = history_rows(storage.path, "cbs_entries_version", f"WHERE id = {entry.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
     assert rows[1].description == "Alpha v2"
+    assert [row.entry_type for row in rows] == ["direct", "indirect", "indirect"]
 
 
 def test_delete_entry_reparenting_is_versioned(storage, tmp_path):
@@ -163,6 +166,78 @@ def test_reopen_creates_no_spurious_versions(storage, tmp_path):
         after = {table: count_rows(storage.path, table) for table in HISTORY_TABLES}
     finally:
         reopened.close()
+    assert after == before
+
+
+@pytest.mark.slow
+def test_entry_type_migration_backfills_seed_and_preserves_legacy_custom_rows(tmp_path):
+    """Old current/history rows gain nullable types without losing CBS data."""
+    db_path = tmp_path / "legacy-entry-types.db"
+    storage = Storage(db_path)
+    template = storage.create_template("Legacy")
+    parent = storage.add_entry(
+        template.id, "P", "Parent", entry_type="direct"
+    )
+    child = storage.add_entry(
+        template.id,
+        "C",
+        "Child",
+        parent_id=parent.id,
+        entry_type="indirect",
+    )
+    parent_position = parent.position
+    child_position = child.position
+    storage.close()
+
+    engine = sa.create_engine(f"sqlite:///{db_path}")
+    with engine.begin() as conn:
+        conn.execute(sa.text("ALTER TABLE cbs_entries DROP COLUMN entry_type"))
+        conn.execute(
+            sa.text("ALTER TABLE cbs_entries_version DROP COLUMN entry_type")
+        )
+    engine.dispose()
+
+    reopened = Storage(db_path)
+    try:
+        inspector = sa.inspect(reopened._engine)
+        for table in ("cbs_entries", "cbs_entries_version"):
+            columns = {
+                column["name"]: column
+                for column in inspector.get_columns(table)
+            }
+            assert columns["entry_type"]["nullable"] is True
+
+        entries = {
+            entry.id: entry
+            for entry in reopened.entries_for_template(template.id)
+        }
+        assert entries[parent.id].entry_type is None
+        assert entries[child.id].entry_type is None
+        assert entries[parent.id].description == "Parent"
+        assert entries[parent.id].position == parent_position
+        assert entries[child.id].description == "Child"
+        assert entries[child.id].parent_id == parent.id
+        assert entries[child.id].position == child_position
+
+        builtin = next(t for t in reopened.list_templates() if t.is_builtin)
+        seed_entries = reopened.entries_for_template(builtin.id)
+        assert Counter(entry.entry_type for entry in seed_entries) == Counter(
+            {"direct": 625, "indirect": 286, "reserves": 6}
+        )
+        legacy_history = history_rows(
+            db_path, "cbs_entries_version", f"WHERE id = {parent.id}"
+        )
+        assert legacy_history
+        assert all(row.entry_type is None for row in legacy_history)
+    finally:
+        reopened.close()
+
+    before = {table: count_rows(db_path, table) for table in HISTORY_TABLES}
+    restarted = Storage(db_path)
+    try:
+        after = {table: count_rows(db_path, table) for table in HISTORY_TABLES}
+    finally:
+        restarted.close()
     assert after == before
 
 

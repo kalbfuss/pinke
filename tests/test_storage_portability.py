@@ -14,8 +14,10 @@ from pinke.storage import Storage
 def _project_aggregate(storage):
     """Create a complete project and unrelated rows in an isolated database."""
     template = storage.create_template("Export template")
-    parent = storage.add_entry(template.id, "A", "Parent")
-    child = storage.add_entry(template.id, "A.1", "Child", parent_id=parent.id)
+    parent = storage.add_entry(template.id, "A", "Parent", entry_type="direct")
+    child = storage.add_entry(
+        template.id, "A.1", "Child", parent_id=parent.id, entry_type="indirect"
+    )
     folder = storage.create_folder("Target folder")
     storage.create_currency("GBP", "£", PREFIX)
     storage.create_currency("XXX", "X", PREFIX)
@@ -101,6 +103,7 @@ def test_export_project_aggregate_contains_only_owned_data(storage):
     assert {entry.key for entry in package.template.entries} == {parent.id, child.id}
     exported_child = next(entry for entry in package.template.entries if entry.key == child.id)
     assert exported_child.parent_key == parent.id
+    assert exported_child.entry_type == "indirect"
     payload = b"".join(package_documents(package).values())
     assert b"Unrelated project" not in payload
     assert b"Unrelated item" not in payload
@@ -135,6 +138,7 @@ def test_export_template_contains_complete_hierarchy_only(storage):
     assert len(package.template.entries) == 2
     exported_child = next(entry for entry in package.template.entries if entry.key == child.id)
     assert exported_child.parent_key == parent.id
+    assert exported_child.entry_type == "indirect"
     assert exported_child.position == child.position
     assert list(package_documents(package)) == ["manifest.json", "cbs-template.json"]
 
@@ -285,8 +289,10 @@ def test_import_inspection_rejects_wrong_package_kind_without_writes(storage):
 def _template_import_package(storage):
     """Create a small source template with a parent and child entry."""
     template = storage.create_template("Portable template")
-    parent = storage.add_entry(template.id, "P", "Parent")
-    child = storage.add_entry(template.id, "C", "Child", parent_id=parent.id)
+    parent = storage.add_entry(template.id, "P", "Parent", entry_type="direct")
+    child = storage.add_entry(
+        template.id, "C", "Child", parent_id=parent.id, entry_type="reserves"
+    )
     return storage.build_template_export(template.id), parent, child
 
 
@@ -312,6 +318,8 @@ def test_import_template_create_preserves_uuid_and_remaps_parent_ids(storage, tm
         assert child.id != source_child.id
         assert child.parent_id == parent.id
         assert child.position == source_child.position
+        assert parent.entry_type == "direct"
+        assert child.entry_type == "reserves"
     finally:
         target.close()
 
@@ -339,6 +347,55 @@ def test_import_template_update_replaces_entries_and_preserves_identity(storage,
         parent = next(entry for entry in updated.entries if entry.code == "P")
         child = next(entry for entry in updated.entries if entry.code == "C")
         assert child.parent_id == parent.id
+        assert parent.entry_type == "direct"
+        assert child.entry_type == "reserves"
+    finally:
+        target.close()
+
+
+def test_import_template_round_trip_preserves_every_type_and_unassigned(
+    storage, tmp_path
+):
+    """All stable keys and null survive export, import, and a second export."""
+    template = storage.create_template("All types")
+    expected = {
+        "A": "direct",
+        "B": "indirect",
+        "C": "reserves",
+        "D": None,
+    }
+    for code, entry_type in expected.items():
+        storage.add_entry(template.id, code, entry_type=entry_type)
+    package = storage.build_template_export(template.id)
+    target = Storage(tmp_path / "target.db")
+    try:
+        target.apply_portability_import(package, expected_kind="template")
+
+        imported = target.get_template_by_uuid(package.template.uuid)
+        assert {entry.code: entry.entry_type for entry in imported.entries} == expected
+        reexported = target.build_template_export(imported.id)
+        assert {
+            entry.code: entry.entry_type for entry in reexported.template.entries
+        } == expected
+    finally:
+        target.close()
+
+
+def test_import_template_rejects_invalid_type_without_writes(storage, tmp_path):
+    """Even a directly supplied neutral package cannot bypass type validation."""
+    package, _parent, _child = _template_import_package(storage)
+    package = copy.deepcopy(package)
+    package.template.entries[0].entry_type = "invalid"
+    target = Storage(tmp_path / "target.db")
+    try:
+        before = target.snapshot()
+
+        with pytest.raises(PortabilityError) as caught:
+            target.apply_portability_import(package, expected_kind="template")
+
+        assert caught.value.message_key == "invalid_schema"
+        assert caught.value.fields["field"] == "cbsEntry.type"
+        assert target.snapshot() == before
     finally:
         target.close()
 
@@ -420,6 +477,9 @@ def test_import_project_create_applies_complete_aggregate_in_target_folder(
         assert imported.position == 1
         local_template = target.get_template_by_uuid(template.uuid)
         assert imported.cbs_template_id == local_template.id
+        assert {
+            entry.code: entry.entry_type for entry in local_template.entries
+        } == {"A": "direct", "A.1": "indirect"}
         assert target.get_currency("GBP").symbol == "£"
         assert target.get_unit("day").label == "Work days"
         assert target.get_currency("XXX") is None
@@ -595,12 +655,36 @@ def test_import_builtin_identical_content_is_atomic_noop(storage, tmp_path):
         target.close()
 
 
+def test_import_builtin_older_archive_without_types_is_atomic_noop(storage, tmp_path):
+    """Missing portable types leave the locally mapped protected seed unchanged."""
+    package, _template = _builtin_export(storage)
+    package = copy.deepcopy(package)
+    for entry in package.template.entries:
+        entry.entry_type = None
+    target = Storage(tmp_path / "target.db")
+    try:
+        before = target.snapshot()
+
+        inspection = target.apply_portability_import(package, expected_kind="template")
+
+        assert inspection.action == "noop"
+        assert target.snapshot() == before
+    finally:
+        target.close()
+
+
 def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
     """Valid user additions are inserted once while every seed row stays unchanged."""
     _package, builtin = _builtin_export(storage)
-    parent = storage.add_entry(builtin.id, "X100", "Custom parent")
+    parent = storage.add_entry(
+        builtin.id, "X100", "Custom parent", entry_type="direct"
+    )
     child = storage.add_entry(
-        builtin.id, "X100.1", "Custom child", parent_id=parent.id
+        builtin.id,
+        "X100.1",
+        "Custom child",
+        parent_id=parent.id,
+        entry_type="reserves",
     )
     package = storage.build_template_export(builtin.id)
     target = Storage(tmp_path / "target.db")
@@ -618,6 +702,8 @@ def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
         local_parent = next(entry for entry in imported.entries if entry.code == "X100")
         local_child = next(entry for entry in imported.entries if entry.code == "X100.1")
         assert local_child.parent_id == local_parent.id
+        assert local_parent.entry_type == "direct"
+        assert local_child.entry_type == "reserves"
         assert any(entry.code == "PAD" for entry in imported.entries)
         assert local_parent.id != parent.id
         assert local_child.id != child.id
@@ -631,7 +717,7 @@ def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
         target.close()
 
 
-@pytest.mark.parametrize("mutation", ["title", "parent", "missing", "flag"])
+@pytest.mark.parametrize("mutation", ["title", "parent", "type", "missing", "flag"])
 def test_import_builtin_rejects_seed_and_identity_conflicts(
     storage, tmp_path, mutation
 ):
@@ -647,6 +733,9 @@ def test_import_builtin_rejects_seed_and_identity_conflicts(
     elif mutation == "parent":
         entry = next(entry for entry in package.template.entries if entry.code == seed_code)
         entry.parent_key = None
+    elif mutation == "type":
+        entry = next(entry for entry in package.template.entries if entry.code == seed_code)
+        entry.entry_type = "direct" if entry.entry_type != "direct" else "indirect"
     elif mutation == "missing":
         package.template.entries = [
             entry for entry in package.template.entries if entry.code != seed_code
@@ -675,6 +764,34 @@ def test_import_builtin_rejects_ambiguous_user_entry_conflict(storage, tmp_path)
     try:
         local_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         target.add_entry(local_builtin.id, "X100", "Local description")
+        before = target.snapshot()
+
+        with pytest.raises(PortabilityError) as caught:
+            target.apply_portability_import(package, expected_kind="template")
+
+        assert caught.value.message_key == "builtin_conflict"
+        assert caught.value.fields["code"] == "X100"
+        assert target.snapshot() == before
+    finally:
+        target.close()
+
+
+def test_import_builtin_rejects_user_entry_type_conflict(storage, tmp_path):
+    """The same user entry code with a different type aborts without writes."""
+    _package, builtin = _builtin_export(storage)
+    storage.add_entry(
+        builtin.id, "X100", "Same description", entry_type="direct"
+    )
+    package = storage.build_template_export(builtin.id)
+    target = Storage(tmp_path / "target.db")
+    try:
+        local_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
+        target.add_entry(
+            local_builtin.id,
+            "X100",
+            "Same description",
+            entry_type="indirect",
+        )
         before = target.snapshot()
 
         with pytest.raises(PortabilityError) as caught:

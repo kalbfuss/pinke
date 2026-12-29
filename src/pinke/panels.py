@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from pinke.cbs import (
+    CBS_ENTRY_TYPES,
     INDENT,
     CbsEntry,
     CbsTemplate,
@@ -850,13 +851,14 @@ class CbsTemplateEditorPanel(EditorPanelBase):
 
 
 class CbsEntryEditorPanel(EditorPanelBase):
-    """Editable detail panel for one CBS entry: code, description, parent picker.
+    """Editable detail panel for one CBS entry and its optional cost type.
 
     Analogous to ``ProjectEditorPanel``/``LineItemEditorPanel``: pure
     presentation and user input; the owning ``CbsEntriesScreen`` reads the
     fields and calls the storage. Two modes: creating an entry
     (``show_new``) and editing an existing entry (``show_entry``). The
-    parent combo lists "top level" plus all entries of the template.
+    parent combo lists "top level" plus all entries of the template; the
+    type combo stores stable keys independently of its localized labels.
     All texts go through ``tr()`` and follow the active language.
     """
 
@@ -878,12 +880,17 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.parent_label = QLabel()
         self.parent_label.setWordWrap(True)
         self.parent_combo = QComboBox()
+        self.type_label = QLabel()
+        self.type_label.setWordWrap(True)
+        self.type_combo = QComboBox()
+        self.type_label.setBuddy(self.type_combo)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.code_label, self.code_input)
         form.addRow(self.desc_label, self.desc_input)
         form.addRow(self.parent_label, self.parent_combo)
+        form.addRow(self.type_label, self.type_combo)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -895,12 +902,24 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.retranslate()
 
     def retranslate(self) -> None:
-        """Re-apply the active language to all texts of the panel."""
+        """Re-apply the active language while preserving the selected type key."""
+        current_type = self.selected_entry_type()
         self.code_label.setText(tr("Code"))
         self.desc_label.setText(tr("Description"))
         self.parent_label.setText(tr("Parent"))
+        self.type_label.setText(tr("Type"))
         self.code_input.setPlaceholderText(tr("CBS code"))
         self.desc_input.setPlaceholderText(tr("Description"))
+        self.type_combo.clear()
+        self.type_combo.addItem("", userData=None)
+        labels = {
+            "direct": tr("Direct"),
+            "indirect": tr("Indirect"),
+            "reserves": tr("Reserves"),
+        }
+        for entry_type in CBS_ENTRY_TYPES:
+            self.type_combo.addItem(labels[entry_type], userData=entry_type)
+        self._select_entry_type(current_type)
         self.save_button.setText(tr("Save"))
         self.delete_button.setText(tr("Delete"))
         self.close_button.setToolTip(tr("Close"))
@@ -926,6 +945,20 @@ class CbsEntryEditorPanel(EditorPanelBase):
         data = self.parent_combo.currentData()
         return int(data) if data is not None else None
 
+    def selected_entry_type(self) -> str | None:
+        """Return the picked stable type key, or None for the blank choice."""
+        data = self.type_combo.currentData()
+        return data if isinstance(data, str) else None
+
+    def _select_entry_type(self, entry_type: str | None) -> None:
+        """Select the combo row for a stable key, defaulting to unassigned."""
+        index = 0
+        for i in range(self.type_combo.count()):
+            if self.type_combo.itemData(i) == entry_type:
+                index = i
+                break
+        self.type_combo.setCurrentIndex(index)
+
     def _select_parent(self, parent_id: int | None) -> None:
         """Select the combo row whose entry id is ``parent_id`` (top level for None)."""
         for i in range(self.parent_combo.count()):
@@ -943,6 +976,7 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.desc_input.clear()
         self.set_parent_choices(template, entries)
         self._select_parent(parent_id)
+        self._select_entry_type(None)
         self.delete_button.setVisible(False)
         self.set_error("")
 
@@ -961,6 +995,7 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.desc_input.setText(localized_entry_title(template, entry))
         self.set_parent_choices(template, entries)
         self._select_parent(entry.parent_id)
+        self._select_entry_type(entry.entry_type)
         self.delete_button.setVisible(True)
         self.set_error("")
 

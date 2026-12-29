@@ -390,7 +390,19 @@ def test_cbs_template_expand_collapse_and_level(window, qapp):
 
 
 
-def _add_entry_via_panel(screen, code, description, parent_label=None):
+def _set_entry_type(panel, entry_type):
+    """Choose a type by its stable key rather than its localized label."""
+    index = next(
+        i
+        for i in range(panel.type_combo.count())
+        if panel.type_combo.itemData(i) == entry_type
+    )
+    panel.type_combo.setCurrentIndex(index)
+
+
+def _add_entry_via_panel(
+    screen, code, description, parent_label=None, entry_type=None
+):
     """Create an entry through the detail panel (Add, fill form, Save)."""
     screen.add_entry()
     assert screen.panel.creating
@@ -402,6 +414,7 @@ def _add_entry_via_panel(screen, code, description, parent_label=None):
         screen.panel.parent_combo.setCurrentIndex(values.index(parent_label))
     screen.panel.code_input.setText(code)
     screen.panel.desc_input.setText(description)
+    _set_entry_type(screen.panel, entry_type)
     screen.panel.save_button.click()
 
 
@@ -445,6 +458,79 @@ def test_cbs_entries_screen_add_and_reject_duplicate(window):
     screen.panel.code_input.setText("X1")
     screen.panel.save_button.click()
     assert "already exists" in screen.panel.error_label.text()
+
+
+def test_cbs_entry_type_create_edit_clear_and_reparent(window):
+    """The editor saves every type without inheriting one from a parent."""
+    template = window.storage.create_template("Typed")
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+
+    screen.add_entry()
+    assert screen.panel.selected_entry_type() is None
+
+    _add_entry_via_panel(screen, "A", "Alpha", entry_type="direct")
+    _add_entry_via_panel(screen, "B", "Beta", parent_label="A — Alpha")
+    entries = {e.code: e for e in window.storage.entries_for_template(template.id)}
+    assert entries["A"].entry_type == "direct"
+    assert entries["B"].parent_id == entries["A"].id
+    assert entries["B"].entry_type is None
+
+    _select_code(screen, "B")
+    for entry_type in ("direct", "indirect", "reserves", None):
+        _set_entry_type(screen.panel, entry_type)
+        screen.panel.save_button.click()
+        entries = {
+            e.code: e for e in window.storage.entries_for_template(template.id)
+        }
+        assert entries["B"].entry_type == entry_type
+        assert screen.panel.selected_entry_type() == entry_type
+
+    _set_entry_type(screen.panel, "indirect")
+    screen.panel.parent_combo.setCurrentIndex(0)
+    screen.panel.save_button.click()
+    entries = {e.code: e for e in window.storage.entries_for_template(template.id)}
+    assert entries["B"].parent_id is None
+    assert entries["B"].entry_type == "indirect"
+
+
+def test_cbs_entry_type_retranslation_preserves_key_and_keyboard_save(window, qtbot):
+    """Language changes keep the stable key and the combo remains keyboard usable."""
+    from pinke.i18n import ENGLISH, GERMAN, set_language
+
+    template = window.storage.create_template("Typed")
+    entry = window.storage.add_entry(
+        template.id, "A", "Alpha", entry_type="indirect"
+    )
+    window.show()
+    window.activateWindow()
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    _select_code(screen, "A")
+    panel = screen.panel
+
+    assert panel.selected_entry_type() == "indirect"
+    assert panel.type_label.buddy() is panel.type_combo
+
+    set_language(GERMAN)
+    window.apply_language()
+    assert panel.selected_entry_type() == "indirect"
+    assert panel.type_label.text() == "Typ"
+    assert panel.type_combo.currentText() == "Indirekt"
+
+    panel.type_combo.setFocus()
+    qtbot.waitUntil(panel.type_combo.hasFocus, timeout=1000)
+    qtbot.keyClick(panel.type_combo, Qt.Key_Down)
+    assert panel.selected_entry_type() == "reserves"
+    panel.save_button.click()
+    persisted = window.storage.entries_for_template(template.id)[0]
+    assert persisted.id == entry.id
+    assert persisted.entry_type == "reserves"
+
+    set_language(ENGLISH)
+    window.apply_language()
+    assert panel.selected_entry_type() == "reserves"
+    assert panel.type_combo.currentText() == "Reserves"
 
 
 def test_cbs_entries_tree_structure_and_parent_picker(window):

@@ -138,6 +138,42 @@ class TestUndoableStorage:
         assert [p.id for p in wrapped.list_projects()] == [project.id]
         assert [i.id for i in wrapped.line_items_for_project(project.id)] == [item.id]
 
+    def test_entry_type_changes_are_undoable_and_redoable(self, facade):
+        """Undo/redo restores assigned, changed, and cleared entry types."""
+        wrapped, stack = facade
+        template = wrapped.create_template("Plan")
+        entry = wrapped.add_entry(template.id, "A", "Alpha", entry_type="direct")
+
+        def current_type():
+            """Return the persisted type of the test entry."""
+            return wrapped.entries_for_template(template.id)[0].entry_type
+
+        wrapped.update_entry(
+            entry.id,
+            entry.code,
+            entry.description,
+            entry.parent_id,
+            entry_type="reserves",
+        )
+        assert current_type() == "reserves"
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        assert current_type() == "direct"
+        wrapped.restore(stack.redo(wrapped.snapshot()))
+        assert current_type() == "reserves"
+
+        wrapped.update_entry(
+            entry.id,
+            entry.code,
+            entry.description,
+            entry.parent_id,
+            entry_type=None,
+        )
+        assert current_type() is None
+        wrapped.restore(stack.undo(wrapped.snapshot()))
+        assert current_type() == "reserves"
+        wrapped.restore(stack.redo(wrapped.snapshot()))
+        assert current_type() is None
+
     def test_undo_of_template_deletion_restores_entries(self, facade):
         """Deleting an unreferenced template removes it; undo restores it fully."""
         wrapped, stack = facade

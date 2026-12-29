@@ -928,3 +928,99 @@ BKP_SEED_ENTRIES: list[tuple[str, str, str | None]] = [
     ('998.2', 'Bauökonom', '998'),
     ('999', 'Übriges', '99'),
 ]
+
+BKP_CHAPTER_ENTRY_TYPES = {
+    "0": "indirect",
+    "1": "direct",
+    "2": "direct",
+    "3": "direct",
+    "4": "direct",
+    "5": "indirect",
+    "9": "direct",
+}
+"""Owner/project-cost classification for top-level BKP chapters."""
+
+BKP_GROUP_ENTRY_TYPES = {
+    "00": "indirect",
+    "01": "indirect",
+    "02": "indirect",
+    "03": "indirect",
+    "04": "indirect",
+    "05": "direct",
+    "06": "direct",
+    "09": "indirect",
+    "10": "indirect",
+    "11": "direct",
+    "12": "indirect",
+    "13": "indirect",
+    "14": "direct",
+    "15": "direct",
+    "16": "direct",
+    "17": "direct",
+    "19": "indirect",
+    "20": "direct",
+    "21": "direct",
+    "22": "direct",
+    "23": "direct",
+    "24": "direct",
+    "25": "direct",
+    "26": "direct",
+    "27": "direct",
+    "28": "direct",
+    "29": "indirect",
+    "30": "direct",
+    "31": "direct",
+    "32": "direct",
+    "33": "direct",
+    "34": "direct",
+    "35": "direct",
+    "36": "direct",
+    "37": "direct",
+    "38": "direct",
+    "39": "indirect",
+    "40": "direct",
+    "41": "direct",
+    "42": "direct",
+    "44": "direct",
+    "45": "direct",
+    "46": "direct",
+    "47": "direct",
+    "48": "direct",
+    "49": "indirect",
+    "50": "indirect",
+    "51": "indirect",
+    "52": "indirect",
+    "53": "indirect",
+    "54": "indirect",
+    "55": "indirect",
+    "56": "indirect",
+    "57": "indirect",
+    "58": "reserves",
+    "59": "indirect",
+    "90": "direct",
+    "91": "direct",
+    "92": "direct",
+    "93": "direct",
+    "94": "direct",
+    "96": "direct",
+    "97": "direct",
+    "98": "direct",
+    "99": "indirect",
+}
+"""Owner/project-cost classification for existing second-level BKP groups.
+
+Physical construction is direct, supporting and administrative project costs
+are indirect, and group 58 is reserves. This is an application-specific
+classification, not an official SIA BKP type axis.
+"""
+
+
+def bkp_entry_type(code: str) -> str:
+    """Return the mapped type of a seed code, raising KeyError if it is unknown.
+
+    Top-level chapters use ``BKP_CHAPTER_ENTRY_TYPES``. Every descendant uses
+    its second-level group, so all children receive an explicit seed type.
+    """
+    if len(code) == 1:
+        return BKP_CHAPTER_ENTRY_TYPES[code]
+    return BKP_GROUP_ENTRY_TYPES[code[:2]]

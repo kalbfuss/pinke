@@ -931,6 +931,7 @@ class CbsEntriesScreen(QWidget):
                     self.panel.code_input.text(),
                     self.panel.edited_description(),
                     self.panel.selected_parent_id(),
+                    self.panel.selected_entry_type(),
                 )
             else:
                 entry = self.storage.update_entry(
@@ -938,6 +939,7 @@ class CbsEntriesScreen(QWidget):
                     self.panel.code_input.text(),
                     self.panel.edited_description(),
                     self.panel.selected_parent_id(),
+                    self.panel.selected_entry_type(),
                 )
         except ValidationError as exc:
             self.panel.set_error(str(exc))
