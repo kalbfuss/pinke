@@ -13,6 +13,10 @@ from pinke.i18n import bkp_tr
 from pinke.models import LineItem, converted_total, generate_uuid4
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
+BUILTIN_TEMPLATE_DESCRIPTION = (
+    "Cost breakdown structure (BKP) of the Swiss Society of Engineers and Architects"
+)
+"""Description seeded for the built-in template; shown as stored (like its name)."""
 BUILTIN_SIA_BKP_UUID = "437799a5-4f6b-4692-8bac-90b16c5961e5"
 """Permanent cross-installation identity of the built-in SIA BKP template."""
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
@@ -45,6 +49,11 @@ class CbsTemplate:
     id: int | None = None
     uuid: str | None = None
     """Permanent identity: fixed for the built-in template, random for users."""
+    description: str = ""
+    folder_id: int | None = None
+    """The template folder containing this template (None = top level)."""
+    position: int | None = None
+    """Manual order within the folder's template group."""
 
     def __post_init__(self) -> None:
         """Assign the fixed built-in UUID or a random user-template UUID."""

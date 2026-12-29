@@ -17,42 +17,68 @@ The system SHALL allow creating a CBS template with a non-empty name that is uni
 - **WHEN** the user attempts to create a template with an empty name or a name that already exists
 - **THEN** no template is created and an error message is shown
 
-### Requirement: List all CBS templates
-The system SHALL show every stored CBS template in the CBS management view as a table widget (QTableWidget) with a header row and the columns Template and Kind (built-in or user), including the built-in SIA BKP template, and SHALL allow selecting a template by clicking its row (the selected row is highlighted).
+### Requirement: List all CBS templates in a folder tree
+The system SHALL show every stored CBS template in the CBS management view as a tree widget (QTreeWidget) with a header row and the columns Template and Description; templates can be organized in folders (folder nodes with subfolders and templates nested, expandable/collapsible, like the project overview), and the tree's column widths SHALL adapt to the content plus a spacing allowance. Clicking a template or folder node SHALL select it (highlighted) and open its detail panel right of the tree; double-clicking a template SHALL open its entry editor in its own tab.
 
-#### Scenario: Viewing the template list
+#### Scenario: Viewing the template tree
 - **WHEN** the CBS management view is displayed
-- **THEN** every stored template is listed by name in the table
+- **THEN** every stored template is listed by name in the tree under the columns Template and Description, grouped into folders when folders exist
 
-#### Scenario: Selecting a template
-- **WHEN** the user clicks a template's row in the template table
-- **THEN** that template is selected (highlighted) and the toolbar buttons apply to it
+#### Scenario: Selecting a template node
+- **WHEN** the user clicks a template node in the tree
+- **THEN** the node is selected (highlighted), its detail panel opens right of the tree showing name and description, and the toolbar actions apply to it
 
-#### Scenario: Template table has a header row
+#### Scenario: Description column
 - **WHEN** the CBS management view is displayed
-- **THEN** the template table shows a header row with the columns Template and Kind above the rows
+- **THEN** the tree shows the columns Template and Description (no "Kind" column); the built-in template shows its seeded description
 
-### Requirement: Rename a CBS template
-The system SHALL allow renaming a template via the name input in the template overview and a single Rename button that applies to the selected template, subject to the same non-empty, unique name rule as creation.
+### Requirement: Organize templates in folders like projects
+The system SHALL let the user organize CBS templates in folders exactly like projects in the project overview: folders can be nested, templates and folders can be moved by drag'n'drop (within the tree and into folders), the toolbar offers New folder plus Copy/Cut/Paste/Duplicate and Expand all/Collapse all/Expand to level…, and deleting a folder moves its contained templates to the parent folder. Template folders SHALL be a separate hierarchy from project folders (a folder belongs to either projects or templates).
 
-#### Scenario: Renaming a template
-- **WHEN** the user selects a template, enters a valid new name in the overview's name input, and activates Rename
-- **THEN** the template is renamed and the new name is shown in the template list
+#### Scenario: Creating a folder and moving a template into it
+- **WHEN** the user creates a folder via New folder and drags a template onto it (or pastes it there)
+- **THEN** the template appears nested under that folder in the CBS overview tree
+
+#### Scenario: Deleting a folder keeps the templates
+- **WHEN** the user deletes a template folder after confirmation
+- **THEN** the folder and its subfolders are removed and the contained templates move to the parent folder (top level when none)
+
+### Requirement: Edit a template in the detail panel
+The system SHALL allow editing a template's name and description in the detail panel right of the tree: clicking a template node opens the panel with the template's name and description, and Save applies them (subject to the same non-empty, unique name rule as creation). The panel SHALL offer a Delete button that removes a user template after confirmation; the built-in template SHALL NOT be deletable.
+
+#### Scenario: Renaming a template via the detail panel
+- **WHEN** the user selects a template, changes the name in the detail panel, and activates Save
+- **THEN** the template is renamed and the new name is shown in the tree
 
 #### Scenario: Rename without a selection
-- **WHEN** the user activates Rename without a selected template
-- **THEN** nothing is renamed and an error message is shown
+- **WHEN** the user activates the Delete or rename actions without a selected node
+- **THEN** nothing is changed and an error message is shown
 
 ### Requirement: Delete a CBS template
-The system SHALL delete a user-created template via a single Delete button that applies to the selected template, and SHALL NOT allow deleting the built-in SIA BKP template. Deleting a template SHALL NOT delete or change projects or line items; existing line items keep their stored CBS code as plain text.
+The system SHALL delete a user-created template via a single Delete action (toolbar or detail panel) that applies to the selected template, asking for confirmation first (Yes/Cancel dialog), and SHALL NOT allow deleting the built-in SIA BKP template. Deleting a template SHALL NOT delete or change projects or line items; existing line items keep their stored CBS code as plain text.
 
 #### Scenario: Deleting a user-created template
-- **WHEN** the user selects a user-created template and activates Delete
+- **WHEN** the user selects a user-created template, activates Delete, and confirms the confirmation dialog with Yes
 - **THEN** the template and its entries are removed; projects and line items remain unchanged
+
+#### Scenario: Cancelling the deletion keeps the template
+- **WHEN** the user selects a template, activates Delete, and cancels the confirmation dialog
+- **THEN** nothing is deleted and the template stays
 
 #### Scenario: Built-in template cannot be deleted
 - **WHEN** the user selects the built-in SIA BKP template and activates Delete
 - **THEN** the template is not deleted and an error message is shown
+
+### Requirement: Clipboard operations on templates and folders
+The system SHALL offer Copy, Cut, Paste, and Duplicate for the selected template or folder in the CBS overview, like in the project overview: a copy deep-copies the element into the target folder (a template copy includes all its entries and gets a unique name "<name> (copy)"/"(copy n)"; a folder copy includes its subfolders and contained templates), a cut moves it and clears the clipboard, Paste inserts into the selected folder (or top level), and Duplicate copies into the same parent. Moving a folder into its own descendant SHALL be rejected with an error message.
+
+#### Scenario: Duplicating a template
+- **WHEN** the user selects a template and activates Duplicate
+- **THEN** a deep copy with all entries and a unique name appears in the same folder and is selected
+
+#### Scenario: Cut and paste moves a template into a folder
+- **WHEN** the user cuts a template, selects a folder, and activates Paste
+- **THEN** the template moves into that folder and the clipboard is cleared
 
 ### Requirement: Add an entry with a code and an optional description
 The system SHALL allow adding an entry to a template with a code that is unique within that template and an optional description.
@@ -104,7 +130,7 @@ The system SHALL allow inserting a new entry via a single Add action that opens 
 - **THEN** the entry appears at the chosen position among the top-level entries
 
 ### Requirement: Each action button appears only once and applies to the selection
-The system SHALL show every action exactly once per CBS view — New, Rename, Open, Delete in the template overview tab and Add, Up, Down, In, Out, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level… in a CBS editor tab — as icon actions with tooltips in the toolbar of the active tab, each applying to the currently selected entry; no per-row action buttons SHALL be shown. The details of the selected entry SHALL be displayed in the detail panel right of the entry tree. The former Back actions are removed because tab switching replaces them.
+The system SHALL show every action exactly once per CBS view — Add template, New folder, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level… in the template overview tab and Add, Up, Down, In, Out, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level… in a CBS editor tab — as icon actions with tooltips in the toolbar of the active tab, each applying to the currently selected node; no per-row action buttons SHALL be shown. The details of the selected node SHALL be displayed in the detail panel right of the tree. The former Back actions are removed because tab switching replaces them.
 
 #### Scenario: Entry view buttons
 - **WHEN** the entry view of a template is displayed in its tab
@@ -112,7 +138,7 @@ The system SHALL show every action exactly once per CBS view — New, Rename, Op
 
 #### Scenario: Template overview buttons
 - **WHEN** the template overview tab is displayed
-- **THEN** the actions New, Rename, Open, Delete each appear exactly once as toolbar icons and act on the selected template row, and the name input for new/rename is part of this overview
+- **THEN** the actions Add template, New folder, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level… each appear exactly once as toolbar icons and act on the selected node, and the detail panel right of the tree is part of this overview
 
 #### Scenario: Details of the selected entry below the list
 - **WHEN** the user selects an entry row in the entry view
@@ -175,10 +201,10 @@ The system SHALL synchronize the built-in SIA BKP template with the bundled seed
 - **THEN** the missing BKP entries are added with their parent links, the seed entries show the official titles, and user-added entries of the built-in template remain
 
 ### Requirement: Open a CBS template by double-click
-The system SHALL open the entry editor of a CBS template in its own tab when the user double-clicks the template's row in the template table, focusing the existing tab if that template is already open.
+The system SHALL open the entry editor of a CBS template in its own tab when the user double-clicks the template's node in the CBS overview tree, focusing the existing tab if that template is already open.
 
-#### Scenario: Double-clicking a template row
-- **WHEN** the user double-clicks a template row in the CBS overview table
+#### Scenario: Double-clicking a template node
+- **WHEN** the user double-clicks a template node in the CBS overview tree
 - **THEN** the template's entry editor is shown in its own tab (or the existing tab is focused)
 
 ### Requirement: Assign an immutable UUIDv4 to each user CBS template

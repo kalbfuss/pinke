@@ -1554,6 +1554,152 @@ def test_delete_subfolder_moves_projects_to_the_surviving_parent(storage):
     assert storage.get_project(project.id).folder_id == root.id
 
 
+# -- template folders and template fields ---------------------------------
+
+
+def test_template_folder_kinds_are_separate_hierarchies(storage):
+    """Project and template folders share the table but stay separate trees."""
+    pf = storage.create_folder("Proj folder")  # kind "project" by default
+    tf = storage.create_folder("Tmpl folder", kind="template")
+    assert pf.kind == "project" and tf.kind == "template"
+    assert [f.name for f in storage.list_folders("project")] == ["Proj folder"]
+    assert [f.name for f in storage.list_folders("template")] == ["Tmpl folder"]
+    # a folder's parent must belong to the same kind
+    with pytest.raises(ValidationError):
+        storage.create_folder("X", parent_id=tf.id)  # project folder under a template folder
+    with pytest.raises(ValidationError):
+        storage.create_folder("Y", parent_id=pf.id, kind="template")
+    with pytest.raises(ValidationError):
+        storage.create_folder("Z", kind="bogus")
+    # projects and templates cannot be placed in the other kind's folder
+    with pytest.raises(ValidationError):
+        storage.create_project("P", folder_id=tf.id)
+    with pytest.raises(ValidationError):
+        storage.create_template("T", folder_id=pf.id)
+
+
+def test_template_description_and_update(storage):
+    """Templates carry a description; update_template and rename keep it coherent."""
+    t = storage.create_template("T", description="  Some description  ")
+    assert t.description == "Some description"  # stripped
+    assert t.folder_id is None
+    updated = storage.update_template(t.id, "T2", "New desc")
+    assert (updated.name, updated.description) == ("T2", "New desc")
+    renamed = storage.rename_template(t.id, "T3")  # keeps the description
+    assert (renamed.name, renamed.description) == ("T3", "New desc")
+    assert storage.update_template(9999, "X") is None
+    assert storage.rename_template(9999, "X") is None
+
+
+def test_template_folder_assignment_and_move(storage):
+    """Templates are created in a template folder and can be moved between them."""
+    folder = storage.create_folder("F", kind="template")
+    other = storage.create_folder("G", kind="template")
+    t = storage.create_template("T", folder_id=folder.id)
+    assert t.folder_id == folder.id
+    assert [x.name for x in storage.list_templates() if x.folder_id == folder.id] == ["T"]
+    moved = storage.move_template(t.id, other.id, index=0)
+    assert moved.folder_id == other.id and moved.position == 0
+    back = storage.move_template(t.id, None)
+    assert back.folder_id is None
+    assert storage.move_template(9999, None) is None
+    with pytest.raises(ValidationError):
+        storage.move_template(t.id, 9999)
+
+
+def test_copy_template_deep_copies_entries_with_unique_name(storage):
+    """A template copy includes all entries (parents remapped) and a unique name."""
+    folder = storage.create_folder("F", kind="template")
+    t = storage.create_template("T", description="d", folder_id=folder.id)
+    parent = storage.add_entry(t.id, "A", "Alpha")
+    storage.add_entry(t.id, "A.1", "Child", parent_id=parent.id)
+
+    clone = storage.copy_template(t.id, None)
+    assert clone.id != t.id and clone.folder_id is None
+    assert clone.name == "T (copy)" and clone.description == "d"
+    cloned = {e.code: e for e in storage.entries_for_template(clone.id)}
+    assert set(cloned) == {"A", "A.1"}
+    assert cloned["A.1"].parent_id == cloned["A"].id  # parents remapped to the copy
+    assert cloned["A"].parent_id is None
+
+    second = storage.copy_template(t.id, folder.id)
+    assert second.name == "T (copy 2)" and second.folder_id == folder.id
+    assert storage.copy_template(9999, None) is None
+
+
+def test_delete_folder_moves_templates_to_the_parent(storage):
+    """Deleting a template folder keeps its templates (moved to the parent)."""
+    root = storage.create_folder("A", kind="template")
+    child = storage.create_folder("B", parent_id=root.id, kind="template")
+    t = storage.create_template("T", folder_id=child.id)
+    storage.delete_folder(child.id)
+    assert [f.name for f in storage.list_folders("template")] == ["A"]
+    assert storage.get_template(t.id).folder_id == root.id
+    storage.delete_folder(root.id)  # top-level deletion moves templates to None
+    assert storage.list_folders("template") == []
+    assert storage.get_template(t.id).folder_id is None
+
+
+def test_copy_template_folder_copies_templates_with_entries(storage):
+    """Copying a template folder deep-copies subfolders and their templates."""
+    root = storage.create_folder("A", kind="template")
+    child = storage.create_folder("B", parent_id=root.id, kind="template")
+    t = storage.create_template("T", folder_id=child.id)
+    storage.add_entry(t.id, "A", "Alpha")
+    target = storage.create_folder("Target", kind="template")
+
+    clone = storage.copy_folder(root.id, target.id)
+    cloned_child = [f for f in storage.list_folders("template") if f.parent_id == clone.id]
+    assert [f.name for f in cloned_child] == ["B"]
+    cloned_t = [x for x in storage.list_templates() if x.folder_id == cloned_child[0].id]
+    assert len(cloned_t) == 1 and cloned_t[0].name == "T (copy)"
+    assert [e.code for e in storage.entries_for_template(cloned_t[0].id)] == ["A"]
+    # the original subtree is unchanged
+    assert storage.get_template(t.id).folder_id == child.id
+
+
+def test_builtin_template_has_description_and_top_level(storage):
+    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+    assert builtin.description  # the seed description is non-empty
+    assert builtin.folder_id is None
+    assert builtin.position is not None
+
+
+def test_migration_adds_template_folder_columns(tmp_path):
+    """An old database gains folders.kind and the cbs_templates columns."""
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',"
+        " parent_id INTEGER REFERENCES folders (id), position INTEGER);"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0);"
+        "INSERT INTO folders (name, description) VALUES ('Old folder', 'd');"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        folder = s.list_folders("project")[0]
+        assert folder.kind == "project"  # existing folders become project folders
+        assert s.list_folders("template") == []
+        builtin = s.list_templates()[0]
+        assert builtin.description  # backfilled with the built-in seed description
+        assert builtin.folder_id is None
+        assert builtin.position is not None  # dense positions backfilled on startup
+        # template folders work right away on the migrated database
+        tf = s.create_folder("TF", kind="template")
+        t = s.create_template("T", "desc", folder_id=tf.id)
+        assert t.folder_id == tf.id
+    finally:
+        s.close()
+
+
 def test_snapshot_includes_folders(storage):
     folder = storage.create_folder("F")
     project = storage.create_project("P", folder_id=folder.id)

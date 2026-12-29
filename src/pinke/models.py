@@ -75,10 +75,11 @@ class Phase:
 
 @dataclass
 class Folder:
-    """A folder grouping projects and further folders in the overview tree.
+    """A folder grouping projects or CBS templates in an overview tree.
 
     ``parent_id`` references the parent folder (None = top level);
-    ``description`` is the optional short description.
+    ``description`` is the optional short description; ``kind`` is "project"
+    or "template" and scopes the hierarchy (the two never mix).
     """
 
     name: str
@@ -87,6 +88,8 @@ class Folder:
     parent_id: int | None = None
     position: int | None = None
     """Manual order within the parent folder's folder group."""
+    kind: str = "project"
+    """The folder's owner: "project" or "template"."""
 
 
 @dataclass

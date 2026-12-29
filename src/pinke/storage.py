@@ -30,6 +30,7 @@ from sqlalchemy_history import make_versioned
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import (
     BUILTIN_SIA_BKP_UUID,
+    BUILTIN_TEMPLATE_DESCRIPTION,
     DEFAULT_TEMPLATE_NAME,
     CbsEntry,
     CbsTemplate,
@@ -164,10 +165,12 @@ class ProjectRow(Base):
 
 
 class FolderRow(Base):
-    """ORM row for the folders table: a group in the overview tree.
+    """ORM row for the folders table: a group in an overview tree.
 
     ``parent_id`` references another folder (the parent in the hierarchy);
-    NULL marks a top-level folder.
+    NULL marks a top-level folder. ``kind`` scopes the hierarchy:
+    "project" folders group projects in the project overview, "template"
+    folders group CBS templates in the CBS overview — the two never mix.
     """
 
     __versioned__ = {}
@@ -177,6 +180,7 @@ class FolderRow(Base):
     description = Column(String, nullable=False, server_default="", default="")
     parent_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     position = Column(Integer, nullable=True)
+    kind = Column(String, nullable=False, server_default="project", default="project")
 
 
 class CurrencyRow(Base):
@@ -341,6 +345,9 @@ class CbsTemplateRow(Base):
     name = Column(String, nullable=False, unique=True)
     is_builtin = Column(Boolean, nullable=False, default=False)
     uuid = Column(String(36), nullable=True, default=generate_uuid4)
+    description = Column(String, nullable=False, server_default="", default="")
+    folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
+    position = Column(Integer, nullable=True)
     entries = relationship(
         "CbsEntryRow", cascade="all, delete-orphan", back_populates="template"
     )
@@ -682,9 +689,13 @@ class Storage:
                 name=DEFAULT_TEMPLATE_NAME,
                 is_builtin=True,
                 uuid=BUILTIN_SIA_BKP_UUID,
+                description=BUILTIN_TEMPLATE_DESCRIPTION,
             )
             self._session.add(row)
             self._session.flush()
+            changed = True
+        elif not row.description:
+            row.description = BUILTIN_TEMPLATE_DESCRIPTION
             changed = True
         elif row.uuid != BUILTIN_SIA_BKP_UUID:
             raise ValueError(
@@ -789,7 +800,11 @@ class Storage:
         groups, so the user's manual order is preserved.
         """
         changed = False
-        for row_cls, parent_attr in ((FolderRow, "parent_id"), (ProjectRow, "folder_id")):
+        for row_cls, parent_attr in (
+            (FolderRow, "parent_id"),
+            (ProjectRow, "folder_id"),
+            (CbsTemplateRow, "folder_id"),
+        ):
             parent_column = getattr(row_cls, parent_attr)
             groups: dict[int | None, list] = {}
             for row in self._session.execute(select(row_cls)).scalars():
@@ -805,38 +820,45 @@ class Storage:
         if changed:
             self._session.commit()
 
-    def _manual_siblings(self, row_cls, parent_column, parent_id, exclude_id=None) -> list:
-        """The rows of a group in manual order (position, name, id)."""
-        rows = self._session.execute(
-            select(row_cls).where(parent_column == parent_id)
-        ).scalars()
+    def _manual_siblings(self, row_cls, parent_column, parent_id, exclude_id=None, kind=None) -> list:
+        """The rows of a group in manual order (position, name, id).
+
+        ``kind`` scopes folder groups: only folders of the same kind share
+        a parent group (project and template folders never mix).
+        """
+        query = select(row_cls).where(parent_column == parent_id)
+        if kind is not None:
+            query = query.where(row_cls.kind == kind)
+        rows = self._session.execute(query).scalars()
         siblings = [row for row in rows if row.id != exclude_id]
         return sorted(siblings, key=manual_order_key)
 
-    def _renumber_group(self, row_cls, parent_column, parent_id) -> None:
+    def _renumber_group(self, row_cls, parent_column, parent_id, kind=None) -> None:
         """Assign dense positions 0..n-1 in manual order within a group."""
         for position, row in enumerate(
-            self._manual_siblings(row_cls, parent_column, parent_id)
+            self._manual_siblings(row_cls, parent_column, parent_id, kind=kind)
         ):
             row.position = position
 
-    def _append_position(self, row_cls, parent_column, parent_id) -> int:
+    def _append_position(self, row_cls, parent_column, parent_id, kind=None) -> int:
         """The position that appends a new row at the end of a group."""
-        return len(self._manual_siblings(row_cls, parent_column, parent_id))
+        return len(self._manual_siblings(row_cls, parent_column, parent_id, kind=kind))
 
     def _place_in_group(self, row, parent_attr: str, parent_id, index) -> None:
         """Move ``row`` into a group at a manual-order index, renumbering densely.
 
         ``parent_attr`` is the row attribute holding the parent id
-        ("folder_id" for projects, "parent_id" for folders); ``index`` None
-        appends at the end. The row's previous group is renumbered too when
-        the row changes groups.
+        ("folder_id" for projects and templates, "parent_id" for folders);
+        ``index`` None appends at the end. The row's previous group is
+        renumbered too when the row changes groups. Folder groups are
+        scoped by the folder's ``kind``.
         """
         row_cls = type(row)
         parent_column = getattr(row_cls, parent_attr)
+        kind = getattr(row, "kind", None)
         old_parent_id = getattr(row, parent_attr)
         siblings = self._manual_siblings(
-            row_cls, parent_column, parent_id, exclude_id=row.id
+            row_cls, parent_column, parent_id, exclude_id=row.id, kind=kind
         )
         if index is None:
             index = len(siblings)
@@ -847,7 +869,7 @@ class Storage:
             sibling.position = position
         if old_parent_id != parent_id:
             self._session.flush()
-            self._renumber_group(row_cls, parent_column, old_parent_id)
+            self._renumber_group(row_cls, parent_column, old_parent_id, kind=kind)
 
     def _builtin_template_id(self) -> int:
         row = self._session.execute(
@@ -896,7 +918,7 @@ class Storage:
         name = require_non_empty(name, "project name")
         if cbs_template_id is None:
             cbs_template_id = self._builtin_template_id()
-        folder_id = self._require_folder_parent(folder_id)
+        folder_id = self._require_folder_parent(folder_id, kind="project")
         if currency_code is None:
             currency_code = self.default_currency_code()
         else:
@@ -1021,17 +1043,28 @@ class Storage:
     # -- folders ---------------------------------------------------------
 
     def create_folder(
-        self, name: str, description: str = "", parent_id: int | None = None
+        self,
+        name: str,
+        description: str = "",
+        parent_id: int | None = None,
+        kind: str = "project",
     ) -> Folder:
-        """Create a folder inside the parent folder (None = top level)."""
+        """Create a folder inside the parent folder (None = top level).
+
+        ``kind`` is "project" or "template" and scopes the hierarchy: the
+        parent folder must belong to the same kind.
+        """
         self._require_open()
+        if kind not in ("project", "template"):
+            raise ValidationError(tr("unknown folder kind"))
         name = require_non_empty(name, "folder name")
-        parent_id = self._require_folder_parent(parent_id)
+        parent_id = self._require_folder_parent(parent_id, kind=kind)
         row = FolderRow(
             name=name,
             description=(description or "").strip(),
             parent_id=parent_id,
-            position=self._append_position(FolderRow, FolderRow.parent_id, parent_id),
+            position=self._append_position(FolderRow, FolderRow.parent_id, parent_id, kind=kind),
+            kind=kind,
         )
         self._session.add(row)
         self._session.commit()
@@ -1057,41 +1090,49 @@ class Storage:
             return None
         return self._to_folder(row)
 
-    def list_folders(self) -> list[Folder]:
+    def list_folders(self, kind: str = "project") -> list[Folder]:
+        """All folders of the given kind ("project" or "template"), by name."""
         self._require_open()
         rows = self._session.execute(
-            select(FolderRow).order_by(FolderRow.name, FolderRow.id)
+            select(FolderRow)
+            .where(FolderRow.kind == kind)
+            .order_by(FolderRow.name, FolderRow.id)
         ).scalars()
         return [self._to_folder(row) for row in rows]
 
     def delete_folder(self, folder_id: int) -> None:
-        """Delete a folder and its subfolders; their projects move to the parent.
+        """Delete a folder and its subfolders (same kind); contents move to the parent.
 
-        The projects contained in the deleted folders are re-assigned to the
-        deleted folder's parent (None = top level), so deleting a folder never
-        destroys projects.
+        The projects (kind "project") or CBS templates (kind "template")
+        contained in the deleted folders are re-assigned to the deleted
+        folder's parent (None = top level), so deleting a folder never
+        destroys them.
         """
         self._require_open()
         row = self._session.get(FolderRow, folder_id)
         if row is None:
             return
+        kind = row.kind
         parent_id = row.parent_id
         subtree = self._subtree_ids(folder_id)
-        projects = list(
+        child_cls = ProjectRow if kind == "project" else CbsTemplateRow
+        child_attr = "folder_id"
+        children = list(
             self._session.execute(
-                select(ProjectRow).where(ProjectRow.folder_id.in_(subtree))
+                select(child_cls).where(getattr(child_cls, child_attr).in_(subtree))
             ).scalars()
         )
-        # append the moved projects at the end of the parent group, keeping
+        # append the moved children at the end of the parent group, keeping
         # their relative manual order
-        projects.sort(key=manual_order_key)
-        next_position = self._append_position(ProjectRow, ProjectRow.folder_id, parent_id)
-        for project in projects:
-            project.folder_id = parent_id
-            project.position = next_position
+        children.sort(key=manual_order_key)
+        child_column = getattr(child_cls, child_attr)
+        next_position = self._append_position(child_cls, child_column, parent_id)
+        for child in children:
+            setattr(child, child_attr, parent_id)
+            child.position = next_position
             next_position += 1
         self._session.flush()
-        self._renumber_group(ProjectRow, ProjectRow.folder_id, parent_id)
+        self._renumber_group(child_cls, child_column, parent_id)
         for current_id in reversed(subtree):  # children before parents
             current = self._session.get(FolderRow, current_id)
             if current is not None:
@@ -1106,7 +1147,7 @@ class Storage:
         row = self._session.get(ProjectRow, project_id)
         if row is None:
             return None
-        folder_id = self._require_folder_parent(folder_id)
+        folder_id = self._require_folder_parent(folder_id, kind="project")
         self._place_in_group(row, "folder_id", folder_id, index)
         self._session.commit()
         return self._to_project(row)
@@ -1114,12 +1155,16 @@ class Storage:
     def move_folder(
         self, folder_id: int, parent_id: int | None, index: int | None = None
     ) -> Folder | None:
-        """Reparent a folder at a manual-order index; reject cycles."""
+        """Reparent a folder at a manual-order index; reject cycles.
+
+        The new parent must belong to the folder's own kind (project or
+        template folders never mix).
+        """
         self._require_open()
         row = self._session.get(FolderRow, folder_id)
         if row is None:
             return None
-        parent_id = self._require_folder_parent(parent_id, self_id=folder_id)
+        parent_id = self._require_folder_parent(parent_id, self_id=folder_id, kind=row.kind)
         self._place_in_group(row, "parent_id", parent_id, index)
         self._session.commit()
         return self._to_folder(row)
@@ -1130,38 +1175,51 @@ class Storage:
         row = self._session.get(ProjectRow, project_id)
         if row is None:
             return None
-        clone = self._clone_project(row, self._require_folder_parent(folder_id))
+        clone = self._clone_project(row, self._require_folder_parent(folder_id, kind="project"))
         self._session.commit()
         return self._to_project(clone)
 
     def copy_folder(self, folder_id: int, parent_id: int | None) -> Folder | None:
-        """Deep-copy a folder with its subfolders, projects, and line items."""
+        """Deep-copy a folder with its subfolders and contained items.
+
+        For kind "project" the copy includes the projects (with line items);
+        for kind "template" the CBS templates (with their entries). The new
+        parent must belong to the folder's own kind.
+        """
         self._require_open()
         row = self._session.get(FolderRow, folder_id)
         if row is None:
             return None
-        parent_id = self._require_folder_parent(parent_id)
+        kind = row.kind
+        parent_id = self._require_folder_parent(parent_id, kind=kind)
         id_map: dict[int, int] = {}  # old folder id -> new folder id
         for old_id in self._subtree_ids(folder_id):  # parents before children
             old = self._session.get(FolderRow, old_id)
+            new_parent = parent_id if old_id == folder_id else id_map[old.parent_id]
             clone = FolderRow(
                 name=old.name,
                 description=old.description,
-                parent_id=parent_id if old_id == folder_id else id_map[old.parent_id],
+                parent_id=new_parent,
                 position=self._append_position(
-                    FolderRow,
-                    FolderRow.parent_id,
-                    parent_id if old_id == folder_id else id_map[old.parent_id],
+                    FolderRow, FolderRow.parent_id, new_parent, kind=kind
                 ),
+                kind=kind,
             )
             self._session.add(clone)
             self._session.flush()
             id_map[old_id] = clone.id
-            projects = self._session.execute(
-                select(ProjectRow).where(ProjectRow.folder_id == old_id)
-            ).scalars()
-            for project in projects:
-                self._clone_project(project, clone.id)
+            if kind == "project":
+                children = self._session.execute(
+                    select(ProjectRow).where(ProjectRow.folder_id == old_id)
+                ).scalars()
+                for child in children:
+                    self._clone_project(child, clone.id)
+            else:
+                children = self._session.execute(
+                    select(CbsTemplateRow).where(CbsTemplateRow.folder_id == old_id)
+                ).scalars()
+                for child in children:
+                    self._clone_template(child, clone.id)
         self._session.commit()
         return self._to_folder(self._session.get(FolderRow, id_map[folder_id]))
 
@@ -1206,11 +1264,20 @@ class Storage:
         return clone
 
     def _subtree_ids(self, folder_id: int) -> list[int]:
-        """The folder id and all descendant folder ids, parents before children."""
-        pairs = self._session.execute(select(FolderRow.id, FolderRow.parent_id)).all()
+        """The folder id and all descendant folder ids, parents before children.
+
+        Only folders of the same ``kind`` are descendants: project and
+        template hierarchies are separate trees in the same table.
+        """
+        row = self._session.get(FolderRow, folder_id)
+        kind = row.kind if row is not None else "project"
+        pairs = self._session.execute(
+            select(FolderRow.id, FolderRow.parent_id, FolderRow.kind)
+        ).all()
         children: dict[int | None, list[int]] = {}
-        for current_id, parent_id in pairs:
-            children.setdefault(parent_id, []).append(current_id)
+        for current_id, parent_id, row_kind in pairs:
+            if row_kind == kind:
+                children.setdefault(parent_id, []).append(current_id)
         order: list[int] = []
         stack = [folder_id]
         while stack:
@@ -1220,14 +1287,19 @@ class Storage:
         return order
 
     def _require_folder_parent(
-        self, parent_id: int | None, self_id: int | None = None
+        self, parent_id: int | None, self_id: int | None = None, kind: str | None = None
     ) -> int | None:
-        """Validate a folder parent reference: exists, not self, no cycle."""
+        """Validate a folder parent reference: exists, not self, no cycle.
+
+        When ``kind`` is given, the parent folder must belong to that kind
+        ("project" or "template") — the two hierarchies never mix.
+        """
         if parent_id is None:
             return None
         if self_id is not None and parent_id == self_id:
             raise ValidationError(tr("folder cannot be its own parent"))
-        if self._session.get(FolderRow, parent_id) is None:
+        parent = self._session.get(FolderRow, parent_id)
+        if parent is None or (kind is not None and parent.kind != kind):
             raise ValidationError(tr("folder does not exist"))
         if self_id is not None and parent_id in self._subtree_ids(self_id):
             raise ValidationError(tr("folder parent reference would create a cycle"))
@@ -1934,10 +2006,23 @@ class Storage:
 
     # -- CBS templates and entries --------------------------------------
 
-    def create_template(self, name: str) -> CbsTemplate:
+    def create_template(
+        self,
+        name: str,
+        description: str = "",
+        folder_id: int | None = None,
+    ) -> CbsTemplate:
+        """Create a user template with a unique name, optionally inside a template folder."""
         self._require_open()
         name = require_template_name(name)
-        row = CbsTemplateRow(name=name, is_builtin=False)
+        folder_id = self._require_folder_parent(folder_id, kind="template")
+        row = CbsTemplateRow(
+            name=name,
+            is_builtin=False,
+            description=(description or "").strip(),
+            folder_id=folder_id,
+            position=self._append_position(CbsTemplateRow, CbsTemplateRow.folder_id, folder_id),
+        )
         self._session.add(row)
         self._commit_unique("template name {name!r} already exists", name=name)
         return self._to_template(row)
@@ -1957,14 +2042,98 @@ class Storage:
         return self._to_template(row)
 
     def rename_template(self, template_id: int, name: str) -> CbsTemplate | None:
+        """Rename a template, keeping its description; None when it does not exist."""
         self._require_open()
         row = self._session.get(CbsTemplateRow, template_id)
         if row is None:
             return None
-        name = require_template_name(name)
-        row.name = name
-        self._commit_unique("template name {name!r} already exists", name=name)
+        return self.update_template(template_id, name, row.description)
+
+    def update_template(
+        self, template_id: int, name: str, description: str = ""
+    ) -> CbsTemplate | None:
+        """Update a template's name and description; None when it does not exist."""
+        self._require_open()
+        row = self._session.get(CbsTemplateRow, template_id)
+        if row is None:
+            return None
+        row.name = require_template_name(name)
+        row.description = (description or "").strip()
+        self._commit_unique("template name {name!r} already exists", name=row.name)
         return self._to_template(row)
+
+    def move_template(
+        self, template_id: int, folder_id: int | None, index: int | None = None
+    ) -> CbsTemplate | None:
+        """Assign a template to a template folder at a manual-order index (None = end)."""
+        self._require_open()
+        row = self._session.get(CbsTemplateRow, template_id)
+        if row is None:
+            return None
+        folder_id = self._require_folder_parent(folder_id, kind="template")
+        self._place_in_group(row, "folder_id", folder_id, index)
+        self._session.commit()
+        return self._to_template(row)
+
+    def copy_template(self, template_id: int, folder_id: int | None = None) -> CbsTemplate | None:
+        """Deep-copy a template with all its entries into the target folder (None = top level).
+
+        The copy gets a unique name ("<name> (copy)", "<name> (copy 2)", ...);
+        entry codes stay identical because codes are unique per template only.
+        """
+        self._require_open()
+        row = self._session.get(CbsTemplateRow, template_id)
+        if row is None:
+            return None
+        folder_id = self._require_folder_parent(folder_id, kind="template")
+        clone = self._clone_template(row, folder_id)
+        self._session.commit()
+        return self._to_template(clone)
+
+    def _clone_template(
+        self, row: CbsTemplateRow, folder_id: int | None, name: str | None = None
+    ) -> CbsTemplateRow:
+        """Insert a copy of a template row with all its entries into a folder."""
+        if name is None:
+            used = {t.name for t in self.list_templates()}
+            name = self._unique_template_name(row.name, used)
+        clone = CbsTemplateRow(
+            name=name,
+            is_builtin=False,
+            description=row.description,
+            folder_id=folder_id,
+            position=self._append_position(CbsTemplateRow, CbsTemplateRow.folder_id, folder_id),
+        )
+        self._session.add(clone)
+        self._session.flush()
+        entries = sort_entries_tree([self._to_entry(e) for e in row.entries])
+        new_rows = []
+        for entry in entries:  # tree order: parents before children
+            new_row = CbsEntryRow(
+                template_id=clone.id,
+                code=entry.code,
+                description=entry.description,
+                parent_id=None,  # remapped below, once the ids are assigned
+                position=entry.position,
+            )
+            self._session.add(new_row)
+            new_rows.append((entry, new_row))
+        # one flush assigns all ids — a flush per row would freeze the UI on
+        # large templates (each flush runs the versioning hook over the session)
+        self._session.flush()
+        id_map = {entry.id: new_row.id for entry, new_row in new_rows}
+        for entry, new_row in new_rows:
+            new_row.parent_id = None if entry.parent_id is None else id_map[entry.parent_id]
+        return clone
+
+    def _unique_template_name(self, base: str, used: set[str]) -> str:
+        """A template name derived from ``base`` that is not in ``used``."""
+        name = f"{base} (copy)"
+        counter = 2
+        while name in used:
+            name = f"{base} (copy {counter})"
+            counter += 1
+        return name
 
     def delete_template(self, template_id: int) -> None:
         self._require_open()
@@ -2237,6 +2406,7 @@ class Storage:
             description=row.description,
             parent_id=row.parent_id,
             position=row.position,
+            kind=row.kind,
         )
 
     def snapshot(self) -> DatabaseState:
@@ -2326,6 +2496,9 @@ class Storage:
             is_builtin=bool(row.is_builtin),
             entries=entries,
             uuid=row.uuid,
+            description=row.description,
+            folder_id=row.folder_id,
+            position=row.position,
         )
 
     def _to_entry(self, row: CbsEntryRow) -> CbsEntry:

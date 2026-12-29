@@ -39,7 +39,11 @@ The system SHALL create a fresh, empty database when no database file exists yet
 - **THEN** an empty database is created and the project list shows the empty state
 
 ### Requirement: Store CBS templates and their entries
-The system SHALL store every CBS template (name, built-in flag) and every entry (template, code, description, optional parent entry reference, sibling position) in the SQLite database in the tables `cbs_templates` and `cbs_entries`, with entry codes unique per template, the parent reference in the nullable `cbs_entries.parent_id` column (NULL for top-level entries), and the sibling position in the nullable `cbs_entries.position` column (NULL = order by code), and SHALL reload them on startup.
+The system SHALL store every CBS template (name, built-in flag, description, optional folder, sibling position) and every entry (template, code, description, optional parent entry reference, sibling position) in the SQLite database in the tables `cbs_templates` and `cbs_entries`, and SHALL reload them on startup.
+
+#### Scenario: Template and entry columns
+- **WHEN** the database is inspected
+- **THEN** entry codes are unique per template, the parent reference is the nullable `cbs_entries.parent_id` column (NULL for top-level entries), and the sibling position is the nullable `cbs_entries.position` column (NULL = order by code)
 
 #### Scenario: Template survives a restart
 - **WHEN** the user creates a CBS template with entries, quits, and relaunches the application
@@ -52,6 +56,17 @@ The system SHALL store every CBS template (name, built-in flag) and every entry 
 #### Scenario: Custom order survives a restart
 - **WHEN** the user reorders entries, quits, and relaunches the application
 - **THEN** the entries are shown after relaunch in the reordered sequence
+
+### Requirement: Template folders and descriptions are persisted
+The database SHALL persist a `description`, an optional `folder_id`, and a manual-order `position` for every CBS template, and a `kind` ("project"/"template") for every folder, so template folders form their own hierarchy separate from project folders. Older databases SHALL be migrated additively on startup (missing columns added with defaults; existing rows get kind "project" and empty descriptions).
+
+#### Scenario: Upgrading an older database
+- **WHEN** the application opens a database created before template folders existed
+- **THEN** the new columns exist with defaults (kind "project", empty description, NULL folder/position), all existing templates and folders are unchanged, and no data is lost
+
+#### Scenario: Template folder hierarchy survives a restart
+- **WHEN** the user organizes templates into folders, quits, and relaunches
+- **THEN** the folders (kind "template") and the templates' folder assignments and positions are shown exactly as before
 
 ### Requirement: Persist the project's CBS template and the line-item CBS codes
 The system SHALL store each project's CBS template reference and each line item's CBS code in the SQLite database and SHALL reload them on startup.

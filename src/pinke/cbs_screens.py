@@ -1,13 +1,12 @@
-"""CBS template overview and entry editor tabs.
-"""
+"""CBS template overview and entry editor tabs."""
 from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QLabel,
     QSplitter,
-    QTableWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -15,24 +14,27 @@ from PySide6.QtWidgets import (
 
 from pinke.cbs import localized_entry_label, localized_entry_title
 from pinke.i18n import tr, trf
-from pinke.panels import CbsEntryEditorPanel
+from pinke.models import manual_order_key
+from pinke.panels import CbsEntryEditorPanel, CbsTemplateEditorPanel, FolderEditorPanel
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError
-from pinke.ui_columns import ColumnConfig, ColumnWidths
+from pinke.ui_columns import ColumnConfig
 from pinke.ui_helpers import (
     DEFAULT_PANEL_WIDTH,
     PANEL_MINIMUM_WIDTH,
     SPLITTER_HANDLE_WIDTH,
     PanelWidthController,
     confirm_yes_no,
-    make_line_edit,
 )
-from pinke.ui_tables import TableSort, make_table, retranslate_table, set_table_rows
 from pinke.ui_trees import (
     CollapseTracker,
     ConfiguredTree,
+    OverviewTree,
+    TreeSort,
+    kind_icon,
     retranslate_tree,
     set_tree_cells,
+    visible_row_keys,
 )
 
 if TYPE_CHECKING:
@@ -47,212 +49,677 @@ CBS_ENTRY_COLUMNS: list[tuple[str, str, bool]] = [
 CBS_ENTRY_PANEL_WIDTH_SETTING_KEY = "cbsEntryPanel/width"
 """QSettings key of the persisted CBS entry detail panel width."""
 
+CBS_TEMPLATE_COLUMNS: list[tuple[str, str, bool]] = [
+    ("name", "Template", True),
+    ("description", "Description", False),
+]
+"""Template tree columns as (key, header msgid, locked); both are always visible."""
+
+CBS_TEMPLATES_PANEL_WIDTH_SETTING_KEY = "cbsTemplatesPanel/width"
+"""QSettings key of the persisted CBS overview detail panel width."""
+
 
 def _entry_collapse_key(item: QTreeWidgetItem):
     """The collapse-tracking key of an entry-tree node: the entry id, else None."""
     return item.data(0, Qt.ItemDataRole.UserRole)
 
 
-class SelectableTableScreen(QWidget):
-    """Base of the CBS table screens: a selectable table with a kept selection.
+def _template_collapse_key(item: QTreeWidgetItem):
+    """The collapse-tracking key of a template-tree node: a folder's id, else None."""
+    kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+    return row_id if kind == "folder" else None
 
-    Subclasses set the ``table`` property (the QTableWidget) and implement
-    ``select_row``; the base owns the ``_syncing`` guard, the
-    ``itemSelectionChanged`` handler, and ``_set_table_rows``, which
-    replaces the rows and ids and restores the selection afterwards: the
-    stored id's row is reselected and ``select_row`` re-applies the side
-    effects; when the id no longer exists, ``on_selection_lost`` runs.
+
+class CbsManagerScreen(QWidget):
+    """CBS overview tab: template folders and templates as a tree, panels right.
+
+    Like the project overview: clicking a node opens its editable detail
+    panel (folder or template) right of the tree; double-clicking a
+    template opens its entry editor in its own tab. The toolbar actions act
+    on the selected node; drag'n'drop reorders nodes and moves them into
+    folders; Copy/Cut/Paste/Duplicate work on a session clipboard; folder
+    nodes expand and collapse. Template folders (kind "template") are a
+    separate hierarchy from project folders.
     """
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
         super().__init__(**kwargs)
         self.window = window
         self.storage = window.storage
-        self._selected_id: int | None = None
-        self._ids: list[int] = []  # row ids in display order
-        self._syncing = False  # True while the table is rebuilt programmatically
+        self._rows: list[tuple[str, int]] = []  # visible (kind, id), display order
+        self._items: dict[tuple[str, int], QTreeWidgetItem] = {}
+        self._selected: tuple[str, int] | None = None
+        self.collapse_tracker = CollapseTracker()  # template folder ids the user collapsed
+        self._clipboard: tuple[str, int, str] | None = None  # (kind, id, operation)
+        self._syncing = False  # True while the tree is rebuilt programmatically
 
-    @property
-    def table(self) -> QTableWidget:
-        """The screen's table widget (implemented by the subclass)."""
-        raise NotImplementedError
-
-    def select_row(self, row_index: int) -> None:
-        """Apply the selection side effects of the row at ``row_index``."""
-        raise NotImplementedError
-
-    def on_selection_lost(self) -> None:
-        """Hook run when the selected row no longer exists after a rebuild."""
-
-    def _on_selection(self) -> None:
-        if self._syncing:
-            return
-        selected = self.table.selectedItems()
-        if selected:
-            self.select_row(selected[0].row())
-
-    def _set_table_rows(self, rows: list[tuple], ids: list[int]) -> None:
-        """Replace the table rows and ids, then restore the selection."""
-        self._ids = ids
-        self._syncing = True
-        set_table_rows(self.table, rows)
-        self._syncing = False
-        if self._selected_id not in self._ids:
-            self._selected_id = None
-            self.on_selection_lost()
-            return
-        row = self._ids.index(self._selected_id)
-        self._syncing = True
-        self.table.selectRow(row)
-        self._syncing = False
-        self.select_row(row)  # re-apply the selection side effects
-
-
-class CbsManagerScreen(SelectableTableScreen):
-    """CBS overview tab: templates as a selectable table, actions in the toolbar.
-
-    Double-clicking a template row opens its entry editor tab; the name input
-    below the table is used for New and Rename.
-    """
-
-    def __init__(self, window: "MainWindow", **kwargs) -> None:
-        super().__init__(window, **kwargs)
         self.title_label = QLabel()
         apply_title_role(self.title_label)
-        self.templates_table = make_table(["Template", "Kind"])
-        self.column_widths = ColumnWidths(
-            self.templates_table, window.settings, "cbs-templates"
+        self.tree = OverviewTree(
+            self, [label for _key, label, _locked in CBS_TEMPLATE_COLUMNS]
         )
-        self.templates_table.itemSelectionChanged.connect(self._on_selection)
-        self.templates_table.cellDoubleClicked.connect(self._on_double_click)
-        self.sort = TableSort(self.templates_table, on_change=self.refresh)
-
-        self.name_input = make_line_edit("")
+        self.sort = TreeSort(self.tree, on_change=self.refresh)
+        self.column_config = ColumnConfig(
+            self.tree, window.settings, "cbs-templates", CBS_TEMPLATE_COLUMNS
+        )
+        # alias kept for call sites and tests
+        self.column_widths = self.column_config.column_widths
+        self.tree.itemSelectionChanged.connect(self._on_selection)
+        self.tree.itemClicked.connect(self._on_item_clicked)
+        self.tree.itemDoubleClicked.connect(self._on_double_click)
+        self.collapse_tracker.attach(
+            self.tree, _template_collapse_key, lambda: self._syncing, self._reindex_rows
+        )
         self.error_label = make_error_label()
+
+        self.panel = CbsTemplateEditorPanel(self.storage, window.settings, self)
+        self.folder_panel = FolderEditorPanel(self.storage, window.settings, self)
+        self.panel_container = QWidget()
+        container_layout = QVBoxLayout(self.panel_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.addWidget(self.panel)
+        container_layout.addWidget(self.folder_panel)
+        self.panel.hide()
+        self.folder_panel.hide()
+        self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.panel_container.hide()
+        self.panel.save_button.clicked.connect(self._save_panel)
+        self.panel.delete_button.clicked.connect(self._delete_panel_template)
+        self.panel.close_button.clicked.connect(self._close_panels)
+        self.folder_panel.save_button.clicked.connect(self._save_folder_panel)
+        self.folder_panel.delete_button.clicked.connect(self._delete_panel_folder)
+        self.folder_panel.close_button.clicked.connect(self._close_panels)
+
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.tree)
+        self.splitter.addWidget(self.panel_container)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+        self.panel_width = PanelWidthController(
+            self.splitter,
+            self.panel_container,
+            window.settings,
+            CBS_TEMPLATES_PANEL_WIDTH_SETTING_KEY,
+            DEFAULT_PANEL_WIDTH,
+            PANEL_MINIMUM_WIDTH,
+            parent=self,
+        )
+        self.panel_width.watch_panel(self.panel)
+        self.panel_width.watch_panel(self.folder_panel)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
-        layout.addWidget(self.templates_table)
+        layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
-        layout.addWidget(self.name_input)
 
         self.retranslate()
-
-    @property
-    def table(self) -> QTableWidget:
-        """The templates table."""
-        return self.templates_table
 
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
         self.title_label.setText(tr("CBS templates"))
-        retranslate_table(self.templates_table)
-        self.name_input.setPlaceholderText(tr("Template name"))
+        retranslate_tree(self.tree)
+        self.panel.retranslate()
+        self.folder_panel.retranslate()
         self.refresh()
 
     def refresh(self) -> None:
-        """Rebuild the template table, keeping the selection if possible."""
+        """Rebuild the tree from storage, keeping selection and expansion state."""
+        folders = self.storage.list_folders("template")
         templates = self.storage.list_templates()
-        rows = [
-            (
-                trf("{name} (built-in)", name=template.name)
-                if template.is_builtin
-                else template.name,
-                tr("built-in") if template.is_builtin else tr("user"),
+        folder_children: dict[int | None, list] = {}
+        for folder in folders:
+            folder_children.setdefault(folder.parent_id, []).append(folder)
+        template_children: dict[int | None, list] = {}
+        for template in templates:
+            template_children.setdefault(template.folder_id, []).append(template)
+
+        self._syncing = True
+        self.tree.clear()
+        self._items = {}
+
+        def build(parent_item: QTreeWidgetItem | None, parent_id: int | None) -> None:
+            entries = [
+                ("folder", folder.name, (folder.name, folder.description), folder)
+                for folder in folder_children.get(parent_id, [])
+            ]
+            entries += [
+                (
+                    "template",
+                    template.name,
+                    (template.name, template.description),
+                    template,
+                )
+                for template in template_children.get(parent_id, [])
+            ]
+            for kind, _name, cells, obj in self.sort.ordered(entries):
+                item = QTreeWidgetItem()
+                item.setIcon(0, kind_icon(kind))
+                set_tree_cells(self.tree, item, cells)
+                item.setData(0, Qt.ItemDataRole.UserRole, (kind, obj.id))
+                if parent_item is None:
+                    self.tree.addTopLevelItem(item)
+                else:
+                    parent_item.addChild(item)
+                self._items[(kind, obj.id)] = item
+                if kind == "folder":
+                    build(item, obj.id)
+                    item.setExpanded(obj.id not in self.collapse_tracker.collapsed)
+
+        build(None, None)
+        self._syncing = False
+        self.sort.apply_indicator()
+        self._reindex_rows()
+        if self._selected not in self._items:
+            self._selected = None
+        else:
+            self._syncing = True
+            self.tree.setCurrentItem(self._items[self._selected])
+            self._syncing = False
+        if (
+            not self.panel.creating
+            and self.panel.template_id is not None
+            and self.storage.get_template(self.panel.template_id) is None
+        ):
+            self._close_panels()  # the panel's template no longer exists
+        if (
+            not self.folder_panel.creating
+            and self.folder_panel.folder_id is not None
+            and self.storage.get_folder(self.folder_panel.folder_id) is None
+        ):
+            self._close_panels()  # the panel's folder no longer exists
+
+    def _reindex_rows(self) -> None:
+        """Rebuild the visible row list in display order from the tree."""
+        self._rows = visible_row_keys(self.tree)
+
+    def max_tree_level(self) -> int:
+        """The deepest node level in the tree, 1 when the tree is empty."""
+
+        def depth(item: QTreeWidgetItem) -> int:
+            return 1 + max(
+                (depth(item.child(index)) for index in range(item.childCount())),
+                default=0,
             )
-            for template in templates
-        ]
-        rows, ids = self.sort.apply(rows, [template.id for template in templates])
-        self._set_table_rows(rows, ids)
 
-    def _on_double_click(self, row: int, column: int) -> None:
-        """Open the double-clicked template in its own editor tab."""
-        if 0 <= row < len(self._ids):
-            template = self.storage.get_template(self._ids[row])
-            if template is not None:
-                self.open_template(template)
+        return max(
+            (
+                depth(self.tree.topLevelItem(index))
+                for index in range(self.tree.topLevelItemCount())
+            ),
+            default=1,
+        )
 
-    def select_row(self, row_index: int) -> None:
-        """Select a template row by its index in the table."""
-        if 0 <= row_index < len(self._ids):
-            template = self.storage.get_template(self._ids[row_index])
-            if template is not None:
-                self.select_template(template)
+    def showEvent(self, event) -> None:
+        """Retry the pending panel-width restore when the screen is shown."""
+        super().showEvent(event)
+        self.panel_width.retry_on_show()
 
-    def select_template(self, template) -> None:
-        """Select a template row and show its name in the input."""
-        self._selected_id = template.id
-        self.name_input.setText(template.name)
+    # -- selection and the detail panels ------------------------------------
+
+    def _on_selection(self) -> None:
+        if self._syncing:
+            return
+        item = self.tree.currentItem()
+        if item is None:
+            return
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        self._selected = (kind, row_id)
         self.error_label.setText("")
+        self._show_panel_for(kind, row_id)
 
-    def _selected_template(self):
-        if self._selected_id is None:
-            return None
-        return self.storage.get_template(self._selected_id)
+    def _on_item_clicked(self, item: QTreeWidgetItem, column: int) -> None:
+        """Show the detail panel for the clicked node, even if already selected."""
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        self._selected = (kind, row_id)
+        self._show_panel_for(kind, row_id)
+
+    def _show_panel_for(self, kind: str, row_id: int) -> None:
+        """Open the matching detail panel in edit mode for the given node."""
+        if kind == "folder":
+            folder = self.storage.get_folder(row_id)
+            if folder is not None:
+                self.panel.hide()
+                self.folder_panel.show_folder(folder)
+                self.folder_panel.show()
+                self.panel_container.show()
+        else:
+            template = self.storage.get_template(row_id)
+            if template is not None:
+                self.folder_panel.hide()
+                self.panel.show_template(template)
+                self.panel.show()
+                self.panel_container.show()
+
+    def _close_panels(self) -> None:
+        """Hide both detail panels and their container."""
+        self.panel.hide()
+        self.folder_panel.hide()
+        self.panel_container.hide()
+
+    def _select_entry(self, kind: str, row_id: int) -> None:
+        """Select the node's row (expanding its ancestors) and show its panel."""
+        key = (kind, row_id)
+        if key not in self._items:
+            return
+        item = self._items[key]
+        parent = item.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        self._selected = key
+        self._syncing = True
+        self.tree.setCurrentItem(item)
+        self._syncing = False
+        self._reindex_rows()
+        self._show_panel_for(kind, row_id)
+
+    def _on_double_click(self, item: QTreeWidgetItem, column: int) -> None:
+        """Open the double-clicked template in its own editor tab."""
+        kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if kind == "template":
+            template = self.storage.get_template(row_id)
+            if template is not None:
+                self.window.open_template(template)
 
     def selected_template_id(self) -> int | None:
-        """Return the selected overview template's ID when it still exists."""
-        template = self._selected_template()
+        """Return the selected tree template's ID, excluding folder selections."""
+        if self._selected is None:
+            return None
+        kind, row_id = self._selected
+        if kind != "template":
+            return None
+        template = self.storage.get_template(row_id)
         return template.id if template is not None else None
-
-    def new_template(self) -> None:
-        """Create a template from the name input and select it."""
-        try:
-            template = self.storage.create_template(self.name_input.text())
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return
-        self.name_input.clear()
-        self.error_label.setText("")
-        self._selected_id = template.id
-        self.refresh()
-
-    def rename_selected(self) -> None:
-        """Rename the selected template to the name input's text."""
-        template = self._selected_template()
-        if template is None:
-            self.error_label.setText(tr("select a template first"))
-            return
-        try:
-            updated = self.storage.rename_template(template.id, self.name_input.text())
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return
-        if updated is None:
-            return
-        self._selected_id = updated.id
-        self.name_input.setText(updated.name)
-        self.error_label.setText("")
-        self.refresh()
-
-    def delete_selected(self) -> None:
-        """Delete the selected user template, closing its editor tab."""
-        template = self._selected_template()
-        if template is None:
-            self.error_label.setText(tr("select a template first"))
-            return
-        try:
-            self.storage.delete_template(template.id)
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return
-        self.window.close_template_tab(template.id)
-        self._selected_id = None
-        self.name_input.clear()
-        self.error_label.setText("")
-        self.refresh()
-
-    def open_selected(self) -> None:
-        """Open the selected template's entry editor tab."""
-        template = self._selected_template()
-        if template is None:
-            self.error_label.setText(tr("select a template first"))
-            return
-        self.open_template(template)
 
     def open_template(self, template) -> None:
         """Ask the main window to open the template's editor tab."""
         self.window.open_template(template)
+
+    # -- create / save / delete ----------------------------------------------
+
+    def _target_folder_id(self) -> int | None:
+        """The template folder new items and pastes go into.
+
+        The selected folder, else the selected template's folder, else the
+        top level (None).
+        """
+        if self._selected is None:
+            return None
+        kind, row_id = self._selected
+        if kind == "folder":
+            return row_id
+        template = self.storage.get_template(row_id)
+        return template.folder_id if template is not None else None
+
+    def add_template(self) -> None:
+        """Open the template panel in create mode for the target folder."""
+        target = self._target_folder_id()
+        self._selected = None
+        self.tree.setCurrentItem(None)
+        self.error_label.setText("")
+        self.folder_panel.hide()
+        self.panel.show_new(target)
+        self.panel.show()
+        self.panel_container.show()
+        self.panel.name_input.setFocus()
+
+    def add_folder(self) -> None:
+        """Open the folder panel in create mode for the target folder."""
+        target = self._target_folder_id()
+        self._selected = None
+        self.tree.setCurrentItem(None)
+        self.error_label.setText("")
+        self.panel.hide()
+        self.folder_panel.show_new(target)
+        self.folder_panel.show()
+        self.panel_container.show()
+        self.folder_panel.name_input.setFocus()
+
+    def _save_panel(self) -> None:
+        """Create or update the template from the panel's fields."""
+        values = self.panel.field_values()
+        try:
+            if self.panel.creating:
+                template = self.storage.create_template(
+                    folder_id=self.panel.folder_id, **values
+                )
+            else:
+                template = self.storage.update_template(
+                    self.panel.template_id, **values
+                )
+        except ValidationError as exc:
+            self.panel.set_error(str(exc))
+            return
+        if template is None:
+            self.panel.set_error(tr("template does not exist"))
+            return
+        self.panel.set_error("")
+        self.error_label.setText("")
+        folder_id = template.folder_id
+        if folder_id is not None:
+            self.collapse_tracker.collapsed.discard(folder_id)  # reveal the saved template
+        self.refresh()
+        self._select_entry("template", template.id)
+
+    def _save_folder_panel(self) -> None:
+        """Create or update the template folder from the folder panel's fields."""
+        values = self.folder_panel.field_values()
+        try:
+            if self.folder_panel.creating:
+                folder = self.storage.create_folder(
+                    parent_id=self.folder_panel.parent_id, kind="template", **values
+                )
+            else:
+                folder = self.storage.update_folder(
+                    self.folder_panel.folder_id, **values
+                )
+        except ValidationError as exc:
+            self.folder_panel.set_error(str(exc))
+            return
+        if folder is None:
+            self.folder_panel.set_error(tr("folder does not exist"))
+            return
+        self.folder_panel.set_error("")
+        self.error_label.setText("")
+        if self.folder_panel.creating and self.folder_panel.parent_id is not None:
+            self.collapse_tracker.collapsed.discard(self.folder_panel.parent_id)
+        self.refresh()
+        self._select_entry("folder", folder.id)
+
+    def _delete_panel_template(self) -> None:
+        """Delete the panel's template after confirmation (hides via refresh)."""
+        if self.panel.creating or self.panel.template_id is None:
+            return
+        template = self.storage.get_template(self.panel.template_id)
+        if template is not None:
+            self._confirm_delete_template(template)
+
+    def _delete_panel_folder(self) -> None:
+        """Delete the folder panel's folder after confirmation."""
+        if self.folder_panel.creating or self.folder_panel.folder_id is None:
+            return
+        folder = self.storage.get_folder(self.folder_panel.folder_id)
+        if folder is not None:
+            self._confirm_delete_folder(folder)
+
+    def _confirm_delete_template(self, template) -> bool:
+        """Delete the template after confirmation; return True when deleted."""
+        if not confirm_yes_no(
+            self,
+            tr("Delete template"),
+            trf('Delete the template "{name}" and all its entries?', name=template.name),
+        ):
+            return False
+        try:
+            self.storage.delete_template(template.id)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return False
+        self.window.close_template_tab(template.id)
+        self._selected = None
+        self.error_label.setText("")
+        self.refresh()
+        return True
+
+    def _confirm_delete_folder(self, folder) -> bool:
+        """Delete the template folder after confirmation; return True when deleted.
+
+        Subfolders are removed recursively; the contained templates move to
+        the deleted folder's parent instead of being deleted.
+        """
+        if not confirm_yes_no(
+            self,
+            tr("Delete folder"),
+            trf(
+                'Delete "{name}" and all its subfolders? '
+                "The templates inside move to the parent folder.",
+                name=folder.name,
+            ),
+        ):
+            return False
+        self.storage.delete_folder(folder.id)
+        self._selected = None
+        self.error_label.setText("")
+        self.refresh()
+        return True
+
+    def delete_selected(self) -> None:
+        """Delete the selected template or folder after confirmation."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a template or folder first"))
+            return
+        kind, row_id = self._selected
+        if kind == "folder":
+            folder = self.storage.get_folder(row_id)
+            if folder is not None:
+                self._confirm_delete_folder(folder)
+            return
+        template = self.storage.get_template(row_id)
+        if template is None:
+            self.error_label.setText(tr("select a template or folder first"))
+            return
+        self._confirm_delete_template(template)
+
+    # -- clipboard -----------------------------------------------------------
+
+    def copy_selected(self) -> None:
+        """Place the selected node on the clipboard as a copy."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a template or folder first"))
+            return
+        kind, row_id = self._selected
+        self._clipboard = (kind, row_id, "copy")
+        self.error_label.setText("")
+
+    def cut_selected(self) -> None:
+        """Place the selected node on the clipboard as a cut (move on paste)."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a template or folder first"))
+            return
+        kind, row_id = self._selected
+        self._clipboard = (kind, row_id, "cut")
+        self.error_label.setText("")
+
+    def paste_clipboard(self) -> None:
+        """Insert the clipboard content into the target folder.
+
+        A cut moves the node and clears the clipboard; a copy deep-copies it
+        (a template copy includes all entries and gets a unique name) and
+        keeps the clipboard. Validation errors (e.g. moving a folder into
+        its own descendant) are shown in the error label.
+        """
+        if self._clipboard is None:
+            self.error_label.setText(tr("clipboard is empty"))
+            return
+        kind, row_id, operation = self._clipboard
+        target = self._target_folder_id()
+        try:
+            if operation == "cut":
+                if kind == "folder":
+                    moved = self.storage.move_folder(row_id, target)
+                else:
+                    moved = self.storage.move_template(row_id, target)
+            elif kind == "folder":
+                moved = self.storage.copy_folder(row_id, target)
+            else:
+                moved = self.storage.copy_template(row_id, target)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        if moved is None:
+            self.error_label.setText(
+                tr("folder does not exist")
+                if kind == "folder"
+                else tr("template does not exist")
+            )
+            return
+        if operation == "cut":
+            self._clipboard = None
+        if target is not None:
+            self.collapse_tracker.collapsed.discard(target)  # reveal the pasted node
+        self.error_label.setText("")
+        self.refresh()
+        self._select_entry(kind, moved.id)
+
+    def duplicate_selected(self) -> None:
+        """Copy the selected node into its own parent folder."""
+        if self._selected is None:
+            self.error_label.setText(tr("select a template or folder first"))
+            return
+        kind, row_id = self._selected
+        try:
+            if kind == "folder":
+                folder = self.storage.get_folder(row_id)
+                if folder is None:
+                    self.error_label.setText(tr("folder does not exist"))
+                    return
+                duplicate = self.storage.copy_folder(row_id, folder.parent_id)
+            else:
+                template = self.storage.get_template(row_id)
+                if template is None:
+                    self.error_label.setText(tr("template does not exist"))
+                    return
+                duplicate = self.storage.copy_template(row_id, template.folder_id)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        self.error_label.setText("")
+        self.refresh()
+        self._select_entry(kind, duplicate.id)
+
+    # -- drag'n'drop ---------------------------------------------------------
+
+    def _manual_siblings(self, kind: str, parent_id, exclude_id=None) -> list:
+        """The stored nodes of a group in manual order (position, name, id)."""
+        if kind == "folder":
+            rows = [f for f in self.storage.list_folders("template") if f.parent_id == parent_id]
+        else:
+            rows = [t for t in self.storage.list_templates() if t.folder_id == parent_id]
+        rows = [row for row in rows if row.id != exclude_id]
+        return sorted(rows, key=manual_order_key)
+
+    def _is_self_or_descendant(self, folder_id: int, candidate_id: int) -> bool:
+        """Whether candidate_id is folder_id itself or one of its descendants."""
+        folders = {f.id: f for f in self.storage.list_folders("template")}
+        current = folders.get(candidate_id)
+        while current is not None:
+            if current.id == folder_id:
+                return True
+            current = folders.get(current.parent_id)
+        return False
+
+    def drop_target(self, dragged, target_item, indicator):
+        """The ``(parent_id, index)`` of a drop, or None when it is invalid.
+
+        ``dragged`` is the ``(kind, id)`` recorded at drag start,
+        ``target_item`` the item under the cursor (None over the empty
+        viewport), and ``indicator`` the drop indicator position. Indices
+        are manual-order indices within the target group; None appends at
+        the end.
+        """
+        if dragged is None:
+            return None
+        kind, row_id = dragged
+        if target_item is None or indicator == QAbstractItemView.OnViewport:
+            return (None, None)  # top level, appended
+        target_kind, target_id = target_item.data(0, Qt.ItemDataRole.UserRole)
+        if indicator == QAbstractItemView.OnItem:
+            if target_kind == "folder":
+                if kind == "folder" and self._is_self_or_descendant(row_id, target_id):
+                    return None
+                return (target_id, None)  # into the folder, appended
+            if kind != "template":  # folder onto a template: invalid
+                return None
+            template = self.storage.get_template(target_id)
+            if template is None:
+                return None
+            siblings = self._manual_siblings("template", template.folder_id, row_id)
+            index = next(
+                (i for i, t in enumerate(siblings) if t.id == target_id), len(siblings)
+            )
+            return (template.folder_id, index + 1)  # after that template
+        # AboveItem / BelowItem: reorder at the anchor within its group
+        if target_kind != kind:
+            return None
+        if kind == "folder":
+            target = self.storage.get_folder(target_id)
+            parent_id = target.parent_id if target is not None else None
+        else:
+            target = self.storage.get_template(target_id)
+            parent_id = target.folder_id if target is not None else None
+        if target is None:
+            return None
+        siblings = self._manual_siblings(kind, parent_id, row_id)
+        index = next(
+            (i for i, row in enumerate(siblings) if row.id == target_id), len(siblings)
+        )
+        if indicator == QAbstractItemView.BelowItem:
+            index += 1
+        return (parent_id, index)
+
+    def handle_drop(self, dragged, target_item, indicator) -> None:
+        """Execute a drop resolved by ``drop_target``; show errors in the label."""
+        target = self.drop_target(dragged, target_item, indicator)
+        if dragged is None or target is None:
+            return
+        kind, row_id = dragged
+        parent_id, index = target
+        try:
+            if kind == "folder":
+                moved = self.storage.move_folder(row_id, parent_id, index)
+            else:
+                moved = self.storage.move_template(row_id, parent_id, index)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        if moved is None:
+            return
+        self.sort.clear()  # show the manual order
+        self.error_label.setText("")
+        if parent_id is not None:
+            self.collapse_tracker.collapsed.discard(parent_id)  # reveal the moved node
+        self.refresh()
+        self._select_entry(kind, row_id)
+
+    # -- expand / collapse ----------------------------------------------------
+
+    def expand_all(self) -> None:
+        """Expand every folder in the tree."""
+        self.collapse_tracker.expand_all(self.tree, self._reindex_rows)
+
+    def collapse_all(self) -> None:
+        """Collapse every folder in the tree."""
+        self.collapse_tracker.collapse_all(
+            self.tree,
+            {f.id for f in self.storage.list_folders("template")},
+            self._reindex_rows,
+        )
+
+    def expand_to_level(self, level: int) -> None:
+        """Show exactly the nodes up to the given 1-based level."""
+        level = max(1, level)
+        self._syncing = True
+        try:
+
+            def apply(item: QTreeWidgetItem, item_level: int) -> None:
+                kind, row_id = item.data(0, Qt.ItemDataRole.UserRole)
+                if kind == "folder":
+                    expanded = item_level < level
+                    item.setExpanded(expanded)
+                    if expanded:
+                        self.collapse_tracker.collapsed.discard(row_id)
+                    else:
+                        self.collapse_tracker.collapsed.add(row_id)
+                for index in range(item.childCount()):
+                    apply(item.child(index), item_level + 1)
+
+            for index in range(self.tree.topLevelItemCount()):
+                apply(self.tree.topLevelItem(index), 1)
+        finally:
+            self._syncing = False
+        self._reindex_rows()
 
 
 class CbsEntriesScreen(QWidget):

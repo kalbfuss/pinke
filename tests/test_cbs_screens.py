@@ -1,101 +1,328 @@
 """Tests for the CBS template manager and CBS entries screens."""
+from PySide6.QtCore import Qt
+
 from pinke.ui_helpers import TOP_LEVEL_LABEL
 from ui_helpers import (
     action_texts,
-    table_headers,
-    table_row,
     tree_headers,
     tree_items,
     trigger_action,
 )
 
+def _cbs_select(cbs, kind, row_id):
+    """Select a CBS overview tree node by its (kind, id)."""
+    cbs.tree.setCurrentItem(cbs._items[(kind, row_id)])
+
+
 def test_cbs_manager_flow(window):
+    """The CBS overview is a tree (Template/Description) with the detail panel right."""
     window.open_cbs_overview()
     assert window.tabs.currentWidget() is window.cbs_overview
     cbs = window.cbs_overview
     assert any(t.is_builtin for t in window.storage.list_templates())
 
-    # each action appears exactly once in the overview toolbar
-    for text in ("New", "Rename", "Open", "Delete"):
+    assert tree_headers(cbs.tree) == ["Template", "Description"]
+    names = [item.text(0) for item in tree_items(cbs.tree)]
+    assert window.storage.list_templates()[0].name in names
+
+    # each toolbar action appears exactly once in the overview toolbar
+    for text in (
+        "Add template", "New folder", "Delete", "Copy", "Cut", "Paste",
+        "Duplicate", "Expand all", "Collapse all", "Expand to level…",
+    ):
         assert action_texts(window).count(text) == 1
 
     # actions without a selection show an error
-    cbs.rename_selected()
+    cbs.delete_selected()
     assert "select" in cbs.error_label.text()
 
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    assert "My plan" in [t.name for t in window.storage.list_templates()]
-    assert cbs._selected_id is not None  # the new template is selected
+    # Add template opens the detail panel in create mode; Save creates it
+    cbs.add_template()
+    panel = cbs.panel
+    assert not panel.isHidden() and panel.creating
+    assert cbs.folder_panel.isHidden()  # only one panel at a time
+    panel.name_input.setText("My plan")
+    panel.description_edit.setPlainText("A short description")
+    panel.save_button.click()
+    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    assert template.description == "A short description"
+    assert cbs._selected == ("template", template.id)  # the new template is selected
+    assert not panel.creating and panel.template_id == template.id  # edit mode now
 
-    cbs.name_input.setText("")
-    cbs.new_template()
-    assert "empty" in cbs.error_label.text()
+    # saving an empty name is rejected inside the panel
+    cbs.add_template()
+    panel.name_input.setText("")
+    panel.save_button.click()
+    assert "empty" in panel.error_label.text()
+    assert all(t.name for t in window.storage.list_templates())
 
 
-def test_cbs_manager_table_select_rename_delete(window):
+def test_cbs_manager_tree_select_edit_delete(window, monkeypatch):
+    """Clicking a template node opens its panel; Save edits; Delete confirms."""
+    from PySide6.QtWidgets import QMessageBox
+
     window.open_cbs_overview()
     cbs = window.cbs_overview
     builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
 
-    # the overview is a QTableWidget with header row and columns Template / Kind
-    table = cbs.templates_table
-    assert table_headers(table) == ["Template", "Kind"]
-    names = [table_row(table, r)[0] for r in range(table.rowCount())]
-    assert builtin.name + " (built-in)" in names
-    row = table_row(table, names.index(builtin.name + " (built-in)"))
-    assert row[1] == "built-in"
+    cbs.add_template()
+    cbs.panel.name_input.setText("My plan")
+    cbs.panel.save_button.click()
+    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
 
-    # create a user template, then select its row by clicking it
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    cbs.refresh()
-    names = [table_row(table, r)[0] for r in range(table.rowCount())]
-    table.selectRow(names.index("My plan"))
-    assert cbs._selected_id is not None
-    assert cbs.name_input.text() == "My plan"
+    # selecting the node shows the panel with the template's data
+    _cbs_select(cbs, "template", template.id)
+    assert cbs.panel.template_id == template.id
+    assert cbs.panel.name_input.text() == "My plan"
+    assert not cbs.panel.isHidden() and cbs.folder_panel.isHidden()
 
-    # rename the selected template via the overview's name input + Rename
-    cbs.name_input.setText("Renamed")
-    cbs.rename_selected()
-    assert "Renamed" in [t.name for t in window.storage.list_templates()]
+    # edit name and description via the panel
+    cbs.panel.name_input.setText("Renamed")
+    cbs.panel.description_edit.setPlainText("desc")
+    cbs.panel.save_button.click()
+    updated = window.storage.get_template(template.id)
+    assert updated.name == "Renamed" and updated.description == "desc"
 
-    # built-in template cannot be deleted
-    cbs.refresh()
-    names = [table_row(table, r)[0] for r in range(table.rowCount())]
-    table.selectRow(names.index(builtin.name + " (built-in)"))
+    # the built-in template cannot be deleted
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    _cbs_select(cbs, "template", builtin.id)
     cbs.delete_selected()
     assert "cannot be deleted" in cbs.error_label.text()
     assert window.storage.get_template(builtin.id) is not None
 
-    # delete the selected user template
-    cbs.refresh()
-    names = [table_row(table, r)[0] for r in range(table.rowCount())]
-    table.selectRow(names.index("Renamed"))
+    # deleting the user template asks for confirmation first
+    shown = []
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Cancel, recorder=shown)
+    _cbs_select(cbs, "template", template.id)
     cbs.delete_selected()
-    assert "Renamed" not in [t.name for t in window.storage.list_templates()]
-    assert cbs._selected_id is None
+    assert window.storage.get_template(template.id) is not None  # cancel keeps it
+    assert shown and "Renamed" in shown[0][1]
 
-    # Open without a selection shows an error
-    cbs.open_selected()
-    assert "select" in cbs.error_label.text()
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    _cbs_select(cbs, "template", template.id)
+    cbs.delete_selected()
+    assert window.storage.get_template(template.id) is None
+    assert cbs._selected is None
 
 
 def test_cbs_overview_double_click_opens_editor_tab(window):
     window.open_cbs_overview()
     cbs = window.cbs_overview
     builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
-    names = [table_row(cbs.templates_table, r)[0] for r in range(cbs.templates_table.rowCount())]
-    row = names.index(builtin.name + " (built-in)")
+    item = cbs._items[("template", builtin.id)]
 
-    cbs.templates_table.cellDoubleClicked.emit(row, 0)
+    cbs.tree.itemDoubleClicked.emit(item, 0)
     assert window.tabs.currentWidget() is window._template_tabs[builtin.id]
 
     # double-clicking again focuses the existing editor tab
     window.show_overview()
-    cbs.templates_table.cellDoubleClicked.emit(row, 0)
+    cbs.tree.itemDoubleClicked.emit(item, 0)
     assert window.tabs.count() == 3  # overview + CBS overview + one editor tab
     assert window.tabs.currentWidget() is window._template_tabs[builtin.id]
+
+    # double-clicking a folder does not open an editor tab
+    window.storage.create_folder("F", kind="template")
+    cbs.refresh()
+    before = window.tabs.count()
+    cbs.tree.itemDoubleClicked.emit(cbs._items[("folder", window.storage.list_folders("template")[0].id)], 0)
+    assert window.tabs.count() == before
+
+
+def test_cbs_template_folders_organize_the_tree(window, qapp):
+    """Template folders nest templates in the tree, separate from project folders."""
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+
+    # New folder opens the folder panel in create mode
+    cbs.add_folder()
+    panel = cbs.folder_panel
+    assert not panel.isHidden() and panel.creating
+    assert cbs.panel.isHidden()
+    panel.name_input.setText("Group")
+    panel.description_edit.setPlainText("desc")
+    panel.save_button.click()
+    folder = window.storage.list_folders("template")[0]
+    assert (folder.name, folder.description, folder.kind) == ("Group", "desc", "template")
+
+    # a nested folder and a template inside it
+    _cbs_select(cbs, "folder", folder.id)
+    cbs.add_folder()
+    assert cbs.folder_panel.parent_id == folder.id  # target is the selected folder
+    cbs.folder_panel.name_input.setText("Sub")
+    cbs.folder_panel.save_button.click()
+    sub = [f for f in window.storage.list_folders("template") if f.name == "Sub"][0]
+    assert sub.parent_id == folder.id
+
+    _cbs_select(cbs, "folder", sub.id)
+    cbs.add_template()
+    cbs.panel.name_input.setText("T1")
+    cbs.panel.save_button.click()
+    t1 = [t for t in window.storage.list_templates() if t.name == "T1"][0]
+    assert t1.folder_id == sub.id
+
+    builtin_name = [t for t in window.storage.list_templates() if t.is_builtin][0].name
+    items = tree_items(cbs.tree)
+    assert [i.text(0) for i in items] == ["Group", "Sub", "T1", builtin_name]
+    assert items[1].parent() is items[0] and items[2].parent() is items[1]
+
+    # clicking a folder node shows the folder panel, not the template panel
+    _cbs_select(cbs, "folder", folder.id)
+    assert not cbs.folder_panel.isHidden() and cbs.panel.isHidden()
+    assert cbs.folder_panel.name_input.text() == "Group"
+    cbs.folder_panel.name_input.setText("Group 2")
+    cbs.folder_panel.save_button.click()
+    assert window.storage.get_folder(folder.id).name == "Group 2"
+
+    # project folders stay a separate hierarchy
+    window.storage.create_folder("Proj folder", kind="project")
+    cbs.refresh()
+    assert [f.name for f in window.storage.list_folders("project")] == ["Proj folder"]
+    assert all(i.text(0) != "Proj folder" for i in tree_items(cbs.tree))
+
+
+def test_cbs_template_clipboard_copy_cut_paste_duplicate(window, qapp):
+    """Copy/Paste deep-copies a template with its entries; Cut moves; Duplicate copies."""
+    window.show()
+    for _ in range(2):
+        qapp.processEvents()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    source = window.storage.create_folder("Source", kind="template")
+    target = window.storage.create_folder("Target", kind="template")
+    template = window.storage.create_template("T", folder_id=source.id)
+    window.storage.add_entry(template.id, "A", "Alpha")
+    cbs.refresh()
+
+    # copy + paste into the target folder deep-copies template and entries
+    _cbs_select(cbs, "template", template.id)
+    cbs.copy_selected()
+    _cbs_select(cbs, "folder", target.id)
+    cbs.paste_clipboard()
+    clone = [t for t in window.storage.list_templates() if t.name == "T (copy)"][0]
+    assert clone.folder_id == target.id
+    assert [e.code for e in window.storage.entries_for_template(clone.id)] == ["A"]
+    # a copy stays on the clipboard for further pastes
+    assert cbs._clipboard == ("template", template.id, "copy")
+
+    # cut + paste moves the copy back into the source folder and clears the clipboard
+    _cbs_select(cbs, "template", clone.id)
+    cbs.cut_selected()
+    _cbs_select(cbs, "folder", source.id)
+    cbs.paste_clipboard()
+    assert window.storage.get_template(clone.id).folder_id == source.id
+    assert cbs._clipboard is None
+
+    # duplicate copies the template into its own folder with a unique name
+    _cbs_select(cbs, "template", template.id)
+    cbs.duplicate_selected()
+    dup = [t for t in window.storage.list_templates() if t.name == "T (copy 2)"][0]
+    assert dup.folder_id == source.id
+    assert [e.code for e in window.storage.entries_for_template(dup.id)] == ["A"]
+
+    # pasting with an empty clipboard shows an error
+    cbs.paste_clipboard()
+    assert "clipboard" in cbs.error_label.text()
+
+
+def test_cbs_delete_folder_moves_templates_to_parent(window, monkeypatch, qapp):
+    """Deleting a template folder keeps its templates (moved to the parent)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    window.show()
+    for _ in range(2):
+        qapp.processEvents()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    root = window.storage.create_folder("Root", kind="template")
+    child = window.storage.create_folder("Child", parent_id=root.id, kind="template")
+    template = window.storage.create_template("T", folder_id=child.id)
+    cbs.refresh()
+
+    _confirm_entry_deletion(monkeypatch, QMessageBox.Yes)
+    _cbs_select(cbs, "folder", child.id)
+    cbs.delete_selected()
+    assert window.storage.get_folder(child.id) is None
+    assert window.storage.get_template(template.id).folder_id == root.id
+
+
+def test_cbs_template_drag_and_drop(window, qapp):
+    """drop_target/handle_drop reorder templates and move them into folders."""
+    from PySide6.QtWidgets import QAbstractItemView
+
+    window.show()
+    for _ in range(2):
+        qapp.processEvents()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    folder = window.storage.create_folder("F", kind="template")
+    t_a = window.storage.create_template("A", folder_id=folder.id)
+    t_b = window.storage.create_template("B", folder_id=folder.id)
+    cbs.refresh()
+
+    # drop A below B reorders: B, A
+    item_b = cbs._items[("template", t_b.id)]
+    target = cbs.drop_target(("template", t_a.id), item_b, QAbstractItemView.BelowItem)
+    assert target == (folder.id, 1)
+    cbs.handle_drop(("template", t_a.id), item_b, QAbstractItemView.BelowItem)
+    assert (
+        window.storage.get_template(t_a.id).position
+        > window.storage.get_template(t_b.id).position
+    )
+
+    # drop onto a folder moves the template into it (appended)
+    t_c = window.storage.create_template("C")
+    cbs.refresh()
+    folder_item = cbs._items[("folder", folder.id)]
+    assert cbs.drop_target(("template", t_c.id), folder_item, QAbstractItemView.OnItem) == (
+        folder.id,
+        None,
+    )
+    cbs.handle_drop(("template", t_c.id), folder_item, QAbstractItemView.OnItem)
+    assert window.storage.get_template(t_c.id).folder_id == folder.id
+
+    # a folder cannot be dropped into its own descendant, nor onto a template
+    sub = window.storage.create_folder("Sub", parent_id=folder.id, kind="template")
+    cbs.refresh()
+    sub_item = cbs._items[("folder", sub.id)]
+    assert cbs.drop_target(("folder", folder.id), sub_item, QAbstractItemView.OnItem) is None
+    assert (
+        cbs.drop_target(("folder", folder.id), cbs._items[("template", t_c.id)], QAbstractItemView.OnItem)
+        is None
+    )
+
+
+def test_cbs_template_expand_collapse_and_level(window, qapp):
+    """Expand all / collapse all / expand to level drive the folder nodes."""
+    window.show()
+    for _ in range(2):
+        qapp.processEvents()
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    root = window.storage.create_folder("Root", kind="template")
+    child = window.storage.create_folder("Child", parent_id=root.id, kind="template")
+    window.storage.create_template("T", folder_id=child.id)
+    cbs.refresh()
+    assert cbs.max_tree_level() == 3
+
+    cbs.collapse_all()
+    root_item = cbs._items[("folder", root.id)]
+    assert not root_item.isExpanded()
+
+    cbs.expand_all()
+    assert root_item.isExpanded()
+    assert cbs._items[("folder", child.id)].isExpanded()
+
+    cbs.expand_to_level(1)
+    assert not root_item.isExpanded()
+
+    cbs.expand_to_level(2)
+    assert root_item.isExpanded()
+    assert not cbs._items[("folder", child.id)].isExpanded()
+
+
 
 
 def _add_entry_via_panel(screen, code, description, parent_label=None):
@@ -446,24 +673,34 @@ def test_cbs_entries_clipboard_copy_cut_paste_duplicate(window):
     assert entries()["A (copy)"].parent_id is None  # unchanged
 
 
-def test_cbs_templates_sort_and_selection(window):
-    """The template table sorts by header click; selection follows the sort."""
+def test_cbs_templates_tree_sort_and_selection(window):
+    """The template tree sorts by header click; selection follows the sort."""
     window.open_cbs_overview()
     cbs = window.cbs_overview
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    table = cbs.templates_table
-    header = table.horizontalHeader()
+    cbs.add_template()
+    cbs.panel.name_input.setText("My plan")
+    cbs.panel.save_button.click()
+    cbs.add_template()
+    cbs.panel.name_input.setText("Another")
+    cbs.panel.save_button.click()
+    tree = cbs.tree
+    header = tree.header()
 
-    header.sectionClicked.emit(1)  # Kind ascending: built-in before user
-    kinds = [table_row(table, r)[1] for r in range(table.rowCount())]
-    assert kinds == sorted(kinds)
+    header.sectionClicked.emit(0)  # Template name ascending
+    names = [item.text(0) for item in tree_items(tree)]
+    assert names == sorted(names)
     assert header.isSortIndicatorShown()
 
-    names = [table_row(table, r)[0] for r in range(table.rowCount())]
-    table.selectRow(names.index("My plan"))
-    assert cbs.name_input.text() == "My plan"
-    assert cbs._selected_id is not None
+    # selection acts on the sorted row's template
+    my_plan = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    item = next(
+        i
+        for i in tree_items(tree)
+        if i.data(0, Qt.ItemDataRole.UserRole) == ("template", my_plan.id)
+    )
+    tree.setCurrentItem(item)
+    assert cbs._selected == ("template", my_plan.id)
+    assert cbs.panel.name_input.text() == "My plan"
 
 
 def test_public_template_selection_ids_cover_overview_and_editor(window):
@@ -471,13 +708,11 @@ def test_public_template_selection_ids_cover_overview_and_editor(window):
     window.open_cbs_overview()
     cbs = window.cbs_overview
     assert cbs.selected_template_id() is None
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    template = next(row for row in window.storage.list_templates() if row.name == "My plan")
+    template = window.storage.create_template("My plan")
+    cbs.refresh()
+    cbs.tree.setCurrentItem(cbs._items[("template", template.id)])
     assert cbs.selected_template_id() == template.id
 
     window.open_template(template)
     editor = window._template_tabs[template.id]
     assert editor.selected_template_id() == template.id
-
-

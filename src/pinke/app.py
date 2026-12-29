@@ -109,13 +109,18 @@ CURRENCY_GLYPH = "\u20ac"  # € euro sign
 class LevelMenuAction:
     """Toolbar entry marker: the button opens a level-picker menu below itself.
 
-    ``widget`` is the tree screen (ProjectListScreen, ProjectDetailScreen, or
-    CbsEntriesScreen); the menu lists Level 1 to ``widget.max_tree_level()``
-    and choosing an entry calls ``widget.expand_to_level(level)``.
+    ``widget`` is the tree screen (ProjectListScreen, ProjectDetailScreen,
+    CbsManagerScreen, or CbsEntriesScreen); the menu lists Level 1 to
+    ``widget.max_tree_level()`` and choosing an entry calls
+    ``widget.expand_to_level(level)``.
     """
 
     def __init__(
-        self, widget: ProjectListScreen | ProjectDetailScreen | CbsEntriesScreen
+        self,
+        widget: ProjectListScreen
+        | ProjectDetailScreen
+        | CbsManagerScreen
+        | CbsEntriesScreen,
     ) -> None:
         self.widget = widget
 
@@ -658,10 +663,16 @@ class MainWindow(QMainWindow):
             ]
         if widget is self.cbs_overview:
             return [
-                ActionSpec("new", tr("New"), QStyle.SP_FileDialogNewFolder, widget.new_template, (QKeySequence("Ctrl+Shift+N"),)),
-                ActionSpec("rename", tr("Rename"), QStyle.SP_DialogApplyButton, widget.rename_selected, (QKeySequence("F2"),)),
-                ActionSpec("open", tr("Open"), QStyle.SP_DialogOpenButton, widget.open_selected, (QKeySequence.Open,)),
+                ActionSpec("add_template", tr("Add template"), make_page_with_plus_icon(), widget.add_template, (QKeySequence("Ctrl+Shift+N"),)),
+                ActionSpec("new_folder", tr("New folder"), QStyle.SP_FileDialogNewFolder, widget.add_folder),
                 ActionSpec("delete", tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected, (QKeySequence.Delete,)),
+                ActionSpec("copy", tr("Copy"), make_pages_icon(), widget.copy_selected, (QKeySequence.Copy,)),
+                ActionSpec("cut", tr("Cut"), make_glyph_icon(CUT_GLYPH), widget.cut_selected, (QKeySequence.Cut,)),
+                ActionSpec("paste", tr("Paste"), make_clipboard_icon(), widget.paste_clipboard, (QKeySequence.Paste,)),
+                ActionSpec("duplicate", tr("Duplicate"), make_pages_icon(with_plus=True), widget.duplicate_selected, (QKeySequence("Ctrl+D"),)),
+                ActionSpec("expand_all", tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
+                ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), widget.collapse_all),
+                ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(widget)),
             ]
         if isinstance(widget, CbsEntriesScreen):
             return [
@@ -681,7 +692,13 @@ class MainWindow(QMainWindow):
             ]
         return []
 
-    def _level_menu(self, widget: ProjectListScreen | ProjectDetailScreen) -> QMenu:
+    def _level_menu(
+        self,
+        widget: ProjectListScreen
+        | ProjectDetailScreen
+        | CbsManagerScreen
+        | CbsEntriesScreen,
+    ) -> QMenu:
         """Build the level-picker menu for the given tree screen.
 
         The menu is (re)populated every time it opens, listing Level 1 up to

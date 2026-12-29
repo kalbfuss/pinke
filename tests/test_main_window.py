@@ -30,8 +30,6 @@ from ui_helpers import (
     project_total_text,
     menu_action,
     action_texts,
-    table_headers,
-    table_row,
     tree_items,
     tree_headers,
     select_tree_row,
@@ -131,12 +129,15 @@ def test_windows_typical_shortcuts(window):
     assert "Ctrl+D" in keys(by_text["Duplicate"])
     assert "Del" in keys(by_text["Delete"])
 
-    # CBS overview tab: rename/open/new
+    # CBS overview tab: template/folder and clipboard actions
     window.open_cbs_overview()
     by_text = {a.text(): a for a in window.toolbar.actions()}
-    assert "F2" in keys(by_text["Rename"])
-    assert "Ctrl+O" in keys(by_text["Open"])
-    assert "Ctrl+Shift+N" in keys(by_text["New"])
+    assert "Ctrl+Shift+N" in keys(by_text["Add template"])
+    assert "Del" in keys(by_text["Delete"])
+    assert "Ctrl+C" in keys(by_text["Copy"])
+    assert "Ctrl+X" in keys(by_text["Cut"])
+    assert "Ctrl+V" in keys(by_text["Paste"])
+    assert "Ctrl+D" in keys(by_text["Duplicate"])
 
     # CBS editor tab: arrow-key reorder actions
     template = window.storage.create_template("T")
@@ -220,29 +221,25 @@ def test_deleting_project_closes_its_tab(window, monkeypatch):
     assert window.tabs.count() == 1
 
 
-def test_deleting_template_closes_its_editor_tab(window):
+def test_deleting_template_closes_its_editor_tab(window, monkeypatch):
+    monkeypatch.setattr(
+        app_module.QMessageBox, "question", staticmethod(lambda *a, **k: app_module.QMessageBox.Yes)
+    )
     window.open_cbs_overview()
     cbs = window.cbs_overview
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    template = window.storage.create_template("My plan")
+    cbs.refresh()
     window.open_template(template)
     assert window.tabs.count() == 3  # overview + CBS overview + editor
 
-    cbs.refresh()
-    names = [table_row(cbs.templates_table, r)[0] for r in range(cbs.templates_table.rowCount())]
-    cbs.templates_table.selectRow(names.index("My plan"))
+    cbs.tree.setCurrentItem(cbs._items[("template", template.id)])
     cbs.delete_selected()
     assert template.id not in window._template_tabs
     assert window.tabs.count() == 2
 
 
 def test_renamed_template_updates_tab_text(window):
-    window.open_cbs_overview()
-    cbs = window.cbs_overview
-    cbs.name_input.setText("My plan")
-    cbs.new_template()
-    template = [t for t in window.storage.list_templates() if t.name == "My plan"][0]
+    template = window.storage.create_template("My plan")
     window.open_template(template)
     screen = window._template_tabs[template.id]
     index = window.tabs.indexOf(screen)
@@ -373,7 +370,22 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     ]
 
     win.open_cbs_overview()
-    assert table_headers(win.cbs_overview.templates_table) == ["Vorlage", "Art"]
+    assert tree_headers(win.cbs_overview.tree) == ["Vorlage", "Beschreibung"]
+    assert action_texts(win) == [
+        "Vorlage hinzufügen",
+        "Neuer Ordner",
+        "Löschen",
+        "Kopieren",
+        "Ausschneiden",
+        "Einfügen",
+        "Duplizieren",
+        "Alle aufklappen",
+        "Alle zuklappen",
+        "Bis Ebene aufklappen…",
+        "",
+        "Rückgängig",
+        "Wiederholen",
+    ]
     template = win.storage.list_templates()[0]
     win.open_template(template)
     screen = win._template_tabs[template.id]
@@ -826,7 +838,10 @@ def test_main_window_selection_resolvers_prefer_active_detail_tabs(window):
 
     first_template = window.storage.create_template("A template")
     second_template = window.storage.create_template("B template")
-    window.cbs_overview.select_template(first_template)
+    window.cbs_overview.refresh()
+    window.cbs_overview.tree.setCurrentItem(
+        window.cbs_overview._items[("template", first_template.id)]
+    )
     assert window.selected_template_id() == first_template.id
     window.open_template(second_template)
     assert window.selected_template_id() == second_template.id
@@ -983,7 +998,10 @@ def test_export_template_creates_identified_hierarchy_container(
     template = window.storage.create_template("Template")
     parent = window.storage.add_entry(template.id, "P", "Parent")
     window.storage.add_entry(template.id, "C", "Child", parent_id=parent.id)
-    window.cbs_overview.select_template(template)
+    window.cbs_overview.refresh()
+    window.cbs_overview.tree.setCurrentItem(
+        window.cbs_overview._items[("template", template.id)]
+    )
     destination = tmp_path / "template.pinke"
     _mock_save_dialog(monkeypatch, destination)
     _dialog_feedback(monkeypatch)
