@@ -18,8 +18,8 @@ import os
 import sys
 from pathlib import Path
 from typing import NamedTuple
-from PySide6.QtCore import QLocale, QSettings, Qt
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
+from PySide6.QtCore import QLocale, QSettings, Qt, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
+from pinke import __version__
 from pinke.cli import CliError, parse_cli_args
 from pinke.dialogs import ExchangeRatesDialog, PreferencesDialog
 from pinke.i18n import (
@@ -73,6 +74,15 @@ from pinke.uistyle import MessageBoxWrapFilter
 DB_FILENAME = "pinke.db"
 DEFAULT_WINDOW_WIDTH = 1280
 DEFAULT_WINDOW_HEIGHT = 800
+
+AUTHOR = "Bernd Kalbfuss (Langweiler) <kalbfuss@gmx.net>"
+"""The project's author, shown in the About dialog."""
+
+GITHUB_URL = "https://github.com/kalbfuss/pinke"
+"""The project page on GitHub (from the git remote), opened from the Help menu."""
+
+LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
+"""Canonical URL of the full GPL v3 text (the LICENSE file is GPL-3.0-only)."""
 
 
 def _default_data_dir() -> str:
@@ -362,6 +372,11 @@ class MainWindow(QMainWindow):
         self.action_about.setShortcuts(
             _deduplicated_shortcuts(QKeySequence.HelpContents, QKeySequence("F1"))
         )
+        self.menu_help.addSeparator()
+        self.action_license = self.menu_help.addAction("")
+        self.action_license.triggered.connect(self._show_license)
+        self.action_github = self.menu_help.addAction("")
+        self.action_github.triggered.connect(self._open_github)
         # internal keys are the English source names, independent of the UI language
         self.menus = {
             "File": self.menu_file,
@@ -431,6 +446,8 @@ class MainWindow(QMainWindow):
         self.action_import_template.setText(tr("Import CBS template…"))
         self.menu_help.setTitle(tr("Help"))
         self.action_about.setText(tr("About"))
+        self.action_license.setText(tr("License…"))
+        self.action_github.setText(tr("Project on GitHub"))
         overview_index = self.tabs.indexOf(self.overview)
         if overview_index >= 0:
             self.tabs.setTabText(overview_index, tr("Projects"))
@@ -476,12 +493,30 @@ class MainWindow(QMainWindow):
         self.overview.add_project()
 
     def _about(self) -> None:
-        """Show the About dialog."""
+        """Show the About dialog with version, description, and author."""
         QMessageBox.about(
             self,
             tr("About pinke"),
-            f"pinke 0.1.0\n{tr('Project cost estimation software')}",
+            f"pinke {__version__}\n"
+            f"{tr('Project cost estimation software')}\n\n"
+            f"{tr('Author')}: {AUTHOR}",
         )
+
+    def _show_license(self) -> None:
+        """Show the license notice (GPL-3.0-only) with the full-text URL."""
+        QMessageBox.information(
+            self,
+            tr("License"),
+            trf(
+                "pinke is licensed under the GNU General Public License v3.0 only (GPL-3.0-only).\n"
+                "Full license text: {url}",
+                url=LICENSE_URL,
+            ),
+        )
+
+    def _open_github(self) -> None:
+        """Open the project page on GitHub in the system web browser."""
+        QDesktopServices.openUrl(QUrl(GITHUB_URL))
 
     def selected_project_id(self) -> int | None:
         """Resolve the active project view before the overview selection."""

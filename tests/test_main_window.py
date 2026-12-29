@@ -955,8 +955,54 @@ def test_portability_menu_actions_keep_existing_entries(window):
         ("File", "Quit"),
         ("CBS", "CBS templates"),
         ("Help", "About"),
+        ("Help", "License…"),
+        ("Help", "Project on GitHub"),
     ):
         assert menu_action(window, menu, label) is not None
+
+
+def test_about_dialog_shows_version_description_and_author(window, monkeypatch):
+    """About shows the package version, the description, and the author line."""
+    from pinke import __version__
+
+    shown = {}
+    monkeypatch.setattr(
+        app_module.QMessageBox,
+        "about",
+        staticmethod(lambda parent, title, text: shown.update(title=title, text=text)),
+    )
+    window._about()
+    assert shown["title"] == "About pinke"
+    assert f"pinke {__version__}" in shown["text"]
+    assert "Project cost estimation software" in shown["text"]
+    assert "Author: Bernd Kalbfuss (Langweiler) <kalbfuss@gmx.net>" in shown["text"]
+
+
+def test_help_license_shows_gpl_notice(window, monkeypatch):
+    """License… in the Help menu shows the GPL-3.0-only notice with the URL."""
+    shown = {}
+    monkeypatch.setattr(
+        app_module.QMessageBox,
+        "information",
+        staticmethod(lambda *args: shown.update(args=args)),
+    )
+    window.action_license.trigger()
+    _parent, title, text = shown["args"]
+    assert title == "License"
+    assert "GPL-3.0-only" in text
+    assert app_module.LICENSE_URL in text
+
+
+def test_help_github_opens_project_page(window, monkeypatch):
+    """Project on GitHub opens https://github.com/kalbfuss/pinke in the browser."""
+    opened = []
+    monkeypatch.setattr(
+        app_module.QDesktopServices,
+        "openUrl",
+        staticmethod(lambda url: opened.append(url.toString())),
+    )
+    window.action_github.trigger()
+    assert opened == ["https://github.com/kalbfuss/pinke"]
 
 
 @pytest.mark.parametrize("choice", ["yes", "no"])
