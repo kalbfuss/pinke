@@ -212,6 +212,33 @@ def line_total(item: LineItem) -> float:
     return item.quantity
 
 
+def item_allocations(
+    item: LineItem, rows: list[LineItemAllocation] | None
+) -> list[LineItemAllocation]:
+    """Return stored allocation rows or the legacy wholly unassigned fallback.
+
+    Older line items have no allocation rows. For those items, the whole
+    quantity forms one synthetic allocation without a phase or subproject,
+    matching the existing project-detail and editor behavior.
+    """
+    if rows:
+        return rows
+    return [LineItemAllocation(line_item_id=item.id, quantity=item.quantity)]
+
+
+def allocation_local_amount(
+    item: LineItem, allocation: LineItemAllocation
+) -> float:
+    """Return one allocation's amount in the line item's own currency.
+
+    Unit-based items store an allocation quantity, so the unit price applies.
+    Direct-cost items store the amount itself in the allocation quantity.
+    """
+    if item.use_unit:
+        return allocation.quantity * item.unit_price
+    return allocation.quantity
+
+
 def convert_to_default(amount: float, buy_price: float, sell_price: float) -> float:
     """Convert an amount in a foreign currency into the primary currency.
 

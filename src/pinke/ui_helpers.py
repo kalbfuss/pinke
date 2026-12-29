@@ -56,6 +56,51 @@ def make_glyph_icon(glyph: str, size: int = 32) -> QIcon:
     return QIcon(pixmap)
 
 
+def make_cost_summary_icon(size: int = 32) -> QIcon:
+    """Icon of a small pivot grid painted with the active palette."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    palette = QApplication.palette()
+    painter.setPen(QPen(palette.color(QPalette.ColorRole.Text), max(1, size // 16)))
+    painter.setBrush(palette.color(QPalette.ColorRole.Base))
+    margin = max(2, size // 8)
+    extent = size - 2 * margin
+    painter.drawRect(margin, margin, extent, extent)
+    for index in (1, 2):
+        offset = margin + extent * index // 3
+        painter.drawLine(offset, margin, offset, size - margin)
+        painter.drawLine(margin, offset, size - margin, offset)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def make_refresh_icon(size: int = 32) -> QIcon:
+    """Icon of a circular refresh arrow painted with the active palette."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    palette = QApplication.palette()
+    pen = QPen(palette.color(QPalette.ColorRole.Text), max(2, size // 12))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    margin = max(3, size // 7)
+    painter.drawArc(
+        QRectF(margin, margin, size - 2 * margin, size - 2 * margin),
+        90 * 16,
+        270 * 16,
+    )
+    tip_x = size - margin
+    center_y = size // 2
+    painter.drawLine(tip_x, center_y, size * 7 // 10, size * 3 // 10)
+    painter.drawLine(tip_x, center_y, size * 7 // 10, size * 7 // 10)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def make_hierarchical_list_icon(size: int = 32) -> QIcon:
     """Icon of a root list row with two indented, connected child rows.
 

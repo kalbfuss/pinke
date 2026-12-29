@@ -2,15 +2,15 @@
 
 The window follows MVC: models in ``pinke.models``/``pinke.cbs``, shared rules
 in ``pinke.validation``, controller in ``pinke.storage``, and the view modules
-(``pinke.overview``, ``pinke.project_detail``, ``pinke.cbs_screens``,
-``pinke.panels``, ``pinke.ui_tables``, ``pinke.ui_trees``, ``pinke.ui_columns``,
-``pinke.ui_helpers``) hold the Qt views. The main window has
-a native menu bar (File/Edit/CBS/Help — Edit holds the usual entries with
-Windows-typical shortcuts), one icon toolbar rebuilt for the active
-tab, and a tab widget as the central workspace: a permanent project overview
-tab plus one closable tab per open project or CBS template. Toolbar actions
-act on the selected row. The modal dialogs (currencies, columns, preferences)
-live in ``pinke.dialogs``.
+(``pinke.overview``, ``pinke.project_detail``, ``pinke.cost_summary_screen``,
+``pinke.cbs_screens``, ``pinke.panels``, ``pinke.ui_tables``,
+``pinke.ui_trees``, ``pinke.ui_columns``, ``pinke.ui_helpers``) hold the Qt
+views. The main window has a native menu bar (File/Edit/CBS/Help — Edit holds
+the usual entries with Windows-typical shortcuts), one icon toolbar rebuilt
+for the active tab, and a tab widget as the central workspace: a permanent
+project overview tab plus closable project, CBS-template, and cost-summary
+tabs. Toolbar actions act on the selected row. The modal dialogs (currencies,
+columns, preferences) live in ``pinke.dialogs``.
 
 """
 from __future__ import annotations
@@ -59,13 +59,16 @@ from pinke.undo import (
 from pinke.portability_controller import PortabilityController
 from pinke.overview import ProjectListScreen
 from pinke.project_detail import ProjectDetailScreen
+from pinke.cost_summary_screen import ProjectCostSummaryScreen
 from pinke.cbs_screens import CbsEntriesScreen, CbsManagerScreen
 from pinke.ui_helpers import (
     make_clipboard_icon,
+    make_cost_summary_icon,
     make_glyph_icon,
     make_hierarchical_list_icon,
     make_page_with_plus_icon,
     make_pages_icon,
+    make_refresh_icon,
 )
 from pinke.uistyle import MessageBoxWrapFilter
 
@@ -168,9 +171,9 @@ class MainWindow(QMainWindow):
     """Main window: native menu bar, icon toolbar, and the tabbed workspace.
 
     The central widget is a ``QTabWidget``: a permanent project overview tab
-    plus one closable tab per open project or CBS template. The toolbar is
-    rebuilt with the active tab's icon actions on every tab change, followed
-    by the universal Undo/Redo actions; the Edit menu holds the usual
+    plus closable project, CBS-template, and project cost-summary tabs. The
+    toolbar is rebuilt with the active tab's icon actions on every tab change,
+    followed by the universal Undo/Redo actions; the Edit menu holds the usual
     entries (Undo/Redo plus the active tab's clipboard/delete actions) with
     the Windows-typical shortcuts. The status bar's right edge holds a
     language indicator menu for quick language switching. The window size
@@ -215,6 +218,7 @@ class MainWindow(QMainWindow):
         self.cbs_overview = CbsManagerScreen(self, objectName="cbs")
         self._project_tabs: dict[int, QWidget] = {}
         self._template_tabs: dict[int, QWidget] = {}
+        self._summary_tabs: dict[int, ProjectCostSummaryScreen] = {}
 
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
@@ -288,8 +292,9 @@ class MainWindow(QMainWindow):
         self.refresh_views()
 
     def refresh_views(self) -> None:
-        """Refresh all views, close stale tabs, and update undo actions."""
+        """Refresh data views and summary titles, close stale tabs, and update undo."""
         self._close_stale_tabs()
+        self._refresh_summary_titles()
         for screen in (
             self.overview,
             self.cbs_overview,
@@ -299,12 +304,26 @@ class MainWindow(QMainWindow):
             screen.refresh()
         self._update_undo_actions()
 
+    def _refresh_summary_titles(self) -> None:
+        """Update summary names without recomputing their cached pivot facts."""
+        for project_id, screen in list(self._summary_tabs.items()):
+            project = self.storage.get_project(project_id)
+            if project is None:
+                continue
+            screen.project = project
+            screen.title_label.setText(project.name)
+            self._set_summary_tab_text(screen, project.name)
+
     def _close_stale_tabs(self) -> None:
         """Close tabs whose project or template no longer exists."""
         for project_id in [
             pid for pid in self._project_tabs if self.storage.get_project(pid) is None
         ]:
             self.close_project_tab(project_id)
+        for project_id in [
+            pid for pid in self._summary_tabs if self.storage.get_project(pid) is None
+        ]:
+            self.close_cost_summary_tab(project_id)
         for template_id in [
             tid
             for tid in self._template_tabs
@@ -457,8 +476,10 @@ class MainWindow(QMainWindow):
             self.cbs_overview,
             *self._project_tabs.values(),
             *self._template_tabs.values(),
+            *self._summary_tabs.values(),
         ):
             screen.retranslate()
+        self._refresh_summary_titles()
 
     def _open_preferences(self) -> None:
         """Open the Preferences dialog; apply language, undo limit, and format at once."""
@@ -504,9 +525,9 @@ class MainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl(GITHUB_URL))
 
     def selected_project_id(self) -> int | None:
-        """Resolve the active detail project before the overview selection."""
+        """Resolve the active project view before the overview selection."""
         current = self.tabs.currentWidget()
-        if isinstance(current, ProjectDetailScreen):
+        if isinstance(current, (ProjectDetailScreen, ProjectCostSummaryScreen)):
             project_id = current.selected_project_id()
             if project_id is not None:
                 return project_id
@@ -558,6 +579,48 @@ class MainWindow(QMainWindow):
         if screen is not None:
             self._remove_tab_widget(screen)
 
+    def _summary_tab_text(self, project_name: str) -> str:
+        """Return a localized summary tab title for a project name."""
+        return f"{project_name} — {tr('Cost summary')}"
+
+    def _set_summary_tab_text(
+        self, screen: ProjectCostSummaryScreen, project_name: str
+    ) -> None:
+        """Update a summary tab title when its project name changes."""
+        index = self.tabs.indexOf(screen)
+        if index >= 0:
+            self.tabs.setTabText(index, self._summary_tab_text(project_name))
+
+    def open_cost_summary(self, project_id: int | None = None) -> None:
+        """Open or explicitly reload a project's cost-summary tab."""
+        if project_id is None:
+            project_id = self.selected_project_id()
+        project = self.storage.get_project(project_id) if project_id is not None else None
+        if project is None:
+            QMessageBox.warning(
+                self, tr("Cost summary"), tr("Select a project first.")
+            )
+            return
+        existing = self._summary_tabs.get(project.id)
+        if existing is not None:
+            existing.refresh()
+            self.tabs.setCurrentWidget(existing)
+            return
+        screen = ProjectCostSummaryScreen(self)
+        screen.title_changed.connect(
+            lambda name, s=screen: self._set_summary_tab_text(s, name)
+        )
+        screen.open_project(project)
+        self._summary_tabs[project.id] = screen
+        self.tabs.addTab(screen, self._summary_tab_text(project.name))
+        self.tabs.setCurrentWidget(screen)
+
+    def close_cost_summary_tab(self, project_id: int) -> None:
+        """Close a project's summary tab without closing its detail tab."""
+        screen = self._summary_tabs.pop(project_id, None)
+        if screen is not None:
+            self._remove_tab_widget(screen)
+
     def open_rates_dialog(self, screen: ProjectDetailScreen) -> None:
         """Open the project's exchange-rate table in a modal dialog.
 
@@ -603,7 +666,7 @@ class MainWindow(QMainWindow):
         widget = self.tabs.widget(index)
         if widget is None or widget is self.overview:
             return
-        for registry in (self._project_tabs, self._template_tabs):
+        for registry in (self._project_tabs, self._template_tabs, self._summary_tabs):
             for key, screen in list(registry.items()):
                 if screen is widget:
                     del registry[key]
@@ -699,6 +762,7 @@ class MainWindow(QMainWindow):
                 ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), self.overview.collapse_all),
                 ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(self.overview)),
                 ActionSpec("cbs_templates", tr("CBS templates"), make_hierarchical_list_icon(), self.open_cbs_overview),
+                ActionSpec("cost_summary", tr("Cost summary"), make_cost_summary_icon(), lambda: self.open_cost_summary()),
             ]
         if isinstance(widget, ProjectDetailScreen):
             return [
@@ -708,6 +772,11 @@ class MainWindow(QMainWindow):
                 ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), widget.collapse_all),
                 ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(widget)),
                 ActionSpec("exchange_rates", tr("Exchange rates"), make_glyph_icon(CURRENCY_GLYPH), lambda w=widget: self.open_rates_dialog(w)),
+                ActionSpec("cost_summary", tr("Cost summary"), make_cost_summary_icon(), lambda w=widget: self.open_cost_summary(w.selected_project_id())),
+            ]
+        if isinstance(widget, ProjectCostSummaryScreen):
+            return [
+                ActionSpec("refresh", tr("Refresh"), make_refresh_icon(), lambda w=widget: w.refresh()),
             ]
         if widget is self.cbs_overview:
             return [

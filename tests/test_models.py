@@ -1,6 +1,15 @@
 import uuid
 
-from pinke.models import LineItem, Project, format_amount, line_total, project_total
+from pinke.models import (
+    LineItem,
+    LineItemAllocation,
+    Project,
+    allocation_local_amount,
+    format_amount,
+    item_allocations,
+    line_total,
+    project_total,
+)
 
 
 def test_project_uuid_is_canonical_uuid4_and_distinct():
@@ -204,3 +213,33 @@ def test_line_total_with_unit_multiplies():
     item = LineItem(project_id=1, description="a", quantity=8, unit_price=120.0)
     assert item.use_unit is True
     assert line_total(item) == 960.0
+
+
+def test_item_allocations_preserves_stored_rows():
+    item = LineItem(project_id=1, description="a", quantity=2, unit_price=50, id=7)
+    rows = [LineItemAllocation(line_item_id=7, quantity=2, phase_id=3)]
+
+    assert item_allocations(item, rows) is rows
+
+
+def test_item_allocations_supplies_legacy_unassigned_fallback():
+    item = LineItem(project_id=1, description="a", quantity=2, unit_price=50, id=7)
+
+    for rows in (None, []):
+        fallback = item_allocations(item, rows)
+        assert len(fallback) == 1
+        assert fallback[0].line_item_id == 7
+        assert fallback[0].quantity == 2
+        assert fallback[0].phase_id is None
+        assert fallback[0].subproject_id is None
+
+
+def test_allocation_local_amount_supports_units_and_direct_costs():
+    allocation = LineItemAllocation(line_item_id=7, quantity=3)
+    unit_item = LineItem(project_id=1, description="a", quantity=3, unit_price=12.5)
+    direct_item = LineItem(
+        project_id=1, description="b", quantity=3, unit_price=999, use_unit=False
+    )
+
+    assert allocation_local_amount(unit_item, allocation) == 37.5
+    assert allocation_local_amount(direct_item, allocation) == 3
