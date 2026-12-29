@@ -63,4 +63,5 @@ def make_error_label(parent: QWidget | None = None) -> QLabel:
     """
     label = QLabel("", parent)
     label.setStyleSheet(f"color: {error_color(label).name()}")
+    label.setWordWrap(True)  # long messages wrap instead of being clipped
     return label
