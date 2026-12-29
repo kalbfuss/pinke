@@ -253,6 +253,43 @@ def test_cbs_entries_screen_selection_editor(window, monkeypatch):
     assert "select" in screen.error_label.text()
 
 
+def test_cbs_entry_panel_shows_localized_title_and_keeps_seed_on_save(window):
+    """English UI on the built-in BKP template: the detail panel shows the
+    localized title like the tree cell (not the German seed wording), and
+    saving without changing the title keeps the stored seed wording."""
+    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+    tree = screen.entries_tree
+
+    def chapter2():
+        return next(
+            tree.topLevelItem(i)
+            for i in range(tree.topLevelItemCount())
+            if tree.topLevelItem(i).text(0) == "2"
+        )
+
+    # the tree cell shows the localized English title
+    assert chapter2().text(1) == "Building"
+    seed = {e.code: e for e in window.storage.entries_for_template(builtin.id)}["2"].description
+    assert seed == "Gebäude"
+
+    # the detail panel shows the same localized title
+    _select_code(screen, "2")
+    assert screen.panel.desc_input.text() == "Building"
+
+    # saving without editing the title keeps the stored German seed wording
+    screen.panel.save_button.click()
+    after = {e.code: e for e in window.storage.entries_for_template(builtin.id)}["2"].description
+    assert after == seed
+
+    # actually editing the description stores the new text
+    screen.panel.desc_input.setText("Custom title")
+    screen.panel.save_button.click()
+    after = {e.code: e for e in window.storage.entries_for_template(builtin.id)}["2"].description
+    assert after == "Custom title"
+
+
 def test_cbs_entries_delete_asks_confirmation(window, monkeypatch):
     """Deleting an entry asks for confirmation; Cancel keeps the entry, Yes
     deletes it (children become top-level) and closes the panel."""

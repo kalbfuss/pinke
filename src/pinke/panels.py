@@ -719,6 +719,8 @@ class CbsEntryEditorPanel(EditorPanelBase):
         """The edited entry's id in edit mode, None in create mode."""
         self.parent_id: int | None = None
         """The chosen parent entry id in create mode (None = top level)."""
+        self._template = None
+        """The bound CBS template (for the localized title and seed wording)."""
 
         self.code_label = QLabel()
         self.code_label.setWordWrap(True)
@@ -789,6 +791,7 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.creating = True
         self.entry_id = None
         self.parent_id = parent_id
+        self._template = template
         self.code_input.clear()
         self.desc_input.clear()
         self.set_parent_choices(template, entries)
@@ -797,16 +800,43 @@ class CbsEntryEditorPanel(EditorPanelBase):
         self.set_error("")
 
     def show_entry(self, template, entries: list, entry) -> None:
-        """Switch to edit mode and fill the fields with the entry's data."""
+        """Switch to edit mode and fill the fields with the entry's data.
+
+        The description field shows the entry's title in the active language
+        (``localized_entry_title``), the same text as the tree's Description
+        cell — not the raw stored wording.
+        """
         self.creating = False
         self.entry_id = entry.id
         self.parent_id = entry.parent_id
+        self._template = template
         self.code_input.setText(entry.code)
-        self.desc_input.setText(entry.description)
+        self.desc_input.setText(localized_entry_title(template, entry))
         self.set_parent_choices(template, entries)
         self._select_parent(entry.parent_id)
         self.delete_button.setVisible(True)
         self.set_error("")
+
+    def edited_description(self) -> str:
+        """The description to store when saving.
+
+        When the field still shows the localized title of the stored
+        description (the user changed only code or parent), the stored wording
+        is kept — a translation must not overwrite the seed title of a
+        built-in entry (the ``pinke-bkp`` msgids are the German titles).
+        Otherwise the entered text is stored.
+        """
+        text = self.desc_input.text()
+        if (
+            not self.creating
+            and self._template is not None
+            and self._template.is_builtin
+            and self.entry_id is not None
+        ):
+            original = self._template.entry_by_id(self.entry_id)
+            if original is not None and text == localized_entry_title(self._template, original):
+                return original.description
+        return text
 
 
 class CbsCodeCombo(QComboBox):

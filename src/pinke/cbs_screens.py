@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pinke.cbs import entry_label, localized_entry_title
+from pinke.cbs import localized_entry_label, localized_entry_title
 from pinke.i18n import tr, trf
 from pinke.panels import CbsEntryEditorPanel
 from pinke.uistyle import apply_title_role, make_error_label
@@ -453,14 +453,14 @@ class CbsEntriesScreen(QWidget):
                 entry = self.storage.add_entry(
                     self.template.id,
                     self.panel.code_input.text(),
-                    self.panel.desc_input.text(),
+                    self.panel.edited_description(),
                     self.panel.selected_parent_id(),
                 )
             else:
                 entry = self.storage.update_entry(
                     self.panel.entry_id,
                     self.panel.code_input.text(),
-                    self.panel.desc_input.text(),
+                    self.panel.edited_description(),
                     self.panel.selected_parent_id(),
                 )
         except ValidationError as exc:
@@ -529,7 +529,7 @@ class CbsEntriesScreen(QWidget):
         When the entry has children, the dialog says that they become
         top-level entries.
         """
-        label = entry_label(entry)
+        label = localized_entry_label(self.template, entry)
         if any(e.parent_id == entry.id for e in self._entries()):
             text = trf(
                 'Delete the entry "{label}"? Its child entries become top-level entries.',

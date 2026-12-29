@@ -70,7 +70,7 @@ The system SHALL allow adding an entry to a template with a code that is unique 
 - **THEN** the entry is not added and an error message is shown
 
 ### Requirement: Edit and remove entries
-The system SHALL allow editing an entry's code, description, and parent selection-based: selecting an entry row opens a detail panel right of the entry tree showing the entry's code, description, and parent picker, and a Save button in the panel applies the panel to the selected entry (subject to the same code-uniqueness and parent rules); a Delete button removes the selected entry. Deleting an entry SHALL ask for confirmation first (Yes/Cancel dialog); only on Yes the entry is removed — when it has children, the dialog SHALL say that they become top-level entries. Removing an entry SHALL NOT change existing line items, which keep their stored code.
+The system SHALL allow editing an entry's code, description, and parent selection-based: selecting an entry row opens a detail panel right of the entry tree showing the entry's code, description, and parent picker, and a Save button in the panel applies the panel to the selected entry (subject to the same code-uniqueness and parent rules); a Delete button removes the selected entry. Saving SHALL NOT overwrite the stored seed wording of a built-in entry with its translation when the localized title was left unchanged. Deleting an entry SHALL ask for confirmation first (Yes/Cancel dialog); only on Yes the entry is removed — when it has children, the dialog SHALL say that they become top-level entries. Removing an entry SHALL NOT change existing line items, which keep their stored code.
 
 #### Scenario: Editing an entry
 - **WHEN** the user changes an entry's description in the detail panel and activates Save
@@ -79,6 +79,10 @@ The system SHALL allow editing an entry's code, description, and parent selectio
 #### Scenario: Editing an entry from the entry list
 - **WHEN** the user selects an entry row, changes the code or description in the detail panel right of the tree, and activates Save
 - **THEN** the entry is updated with the new values and shown in the tree
+
+#### Scenario: Saving an unchanged localized title keeps the seed wording
+- **WHEN** the UI language is English, a built-in BKP entry is selected, and the user activates Save without changing the localized title
+- **THEN** the stored description remains the German seed wording (so the entry keeps translating), not the English text
 
 #### Scenario: Removing an entry
 - **WHEN** the user selects an entry, activates Delete, and confirms the confirmation dialog with Yes
@@ -115,7 +119,7 @@ The system SHALL show every action exactly once per CBS view — New, Rename, Op
 - **THEN** the selected entry's code, description, and parent are shown in the detail panel right of the entry tree
 
 ### Requirement: Show entries in a tree with a detail panel
-The system SHALL show the entries of a CBS template in a tree widget (QTreeWidget) with a header row and the columns Code and Description; each entry is a node, child entries are nested under their parent, and nodes with children can be expanded and collapsed. Clicking an entry node SHALL select it (highlighted) and open its detail panel right of the tree. The tree's column widths SHALL adapt to the content plus a spacing allowance to the neighboring columns. The detail panel SHALL contain the Code and Description inputs, the parent picker, and Save/Delete buttons.
+The system SHALL show the entries of a CBS template in a tree widget (QTreeWidget) with a header row and the columns Code and Description; each entry is a node, child entries are nested under their parent, and nodes with children can be expanded and collapsed. Clicking an entry node SHALL select it (highlighted) and open its detail panel right of the tree. The tree's column widths SHALL adapt to the content plus a spacing allowance to the neighboring columns. The detail panel SHALL contain the Code and Description inputs, the parent picker, and Save/Delete buttons, and SHALL show the entry's title in the active language (the same localized text as the tree's Description cell).
 
 #### Scenario: Entry tree with header
 - **WHEN** the entry view of a template is displayed
@@ -128,6 +132,10 @@ The system SHALL show the entries of a CBS template in a tree widget (QTreeWidge
 #### Scenario: Columns are content-fitted
 - **WHEN** the entry tree is displayed
 - **THEN** each column is as wide as its content plus the spacing allowance to the neighboring columns
+
+#### Scenario: Detail panel shows the localized title
+- **WHEN** the UI language is English and a built-in BKP entry is selected
+- **THEN** the detail panel's description field shows the English title (e.g. "Building"), the same text as the tree cell — not the stored German seed wording
 
 ### Requirement: Clipboard operations on CBS entries
 The system SHALL offer Copy, Cut, Paste, and Duplicate actions for the selected entry: Copy places the entry on the session clipboard, Cut places it as a move, Paste inserts the clipboard entry under the selected entry (or at top level when nothing is selected) — a cut moves the whole subtree and clears the clipboard, a copy deep-copies the subtree with fresh unique codes and keeps the clipboard — and Duplicate copies the entry into its own parent. Moving an entry into its own descendant SHALL be rejected with an error message; copied entries SHALL get unique codes within the template (e.g. "<code> (copy)"). These operations SHALL respond immediately even for large subtrees (hundreds of entries): the storage SHALL not reload or flush row-by-row (no per-row session lookup, one flush per batch).
