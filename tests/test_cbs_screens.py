@@ -1,7 +1,13 @@
 """Tests for the CBS template manager and CBS entries screens."""
-from pinke.cbs import INDENT
 from pinke.ui_helpers import TOP_LEVEL_LABEL
-from ui_helpers import action_texts, trigger_action, table_headers, table_row
+from ui_helpers import (
+    action_texts,
+    table_headers,
+    table_row,
+    tree_headers,
+    tree_items,
+    trigger_action,
+)
 
 def test_cbs_manager_flow(window):
     window.open_cbs_overview()
@@ -92,83 +98,114 @@ def test_cbs_overview_double_click_opens_editor_tab(window):
     assert window.tabs.currentWidget() is window._template_tabs[builtin.id]
 
 
+def _add_entry_via_panel(screen, code, description, parent_label=None):
+    """Create an entry through the detail panel (Add, fill form, Save)."""
+    screen.add_entry()
+    assert screen.panel.creating
+    if parent_label is not None:
+        values = [
+            screen.panel.parent_combo.itemText(i)
+            for i in range(screen.panel.parent_combo.count())
+        ]
+        screen.panel.parent_combo.setCurrentIndex(values.index(parent_label))
+    screen.panel.code_input.setText(code)
+    screen.panel.desc_input.setText(description)
+    screen.panel.save_button.click()
+
+
+def _select_code(screen, code):
+    """Select the visible tree node whose code cell matches ``code``."""
+    item = next(it for it in tree_items(screen.entries_tree) if it.text(0) == code)
+    screen.entries_tree.setCurrentItem(item)
+    return item
+
+
 def test_cbs_entries_screen_add_and_reject_duplicate(window):
+    """Add opens the detail panel in create mode; Save creates the entry; a
+    duplicate code is rejected inside the panel."""
     builtin = window.storage.list_templates()[0]
     window.open_template(builtin)
     screen = window._template_tabs[builtin.id]
     assert screen.title_label.text() == builtin.name
 
-    screen.code_input.setText("X1")
-    screen.desc_input.setText("Excavation")
-    screen.add_entry()
+    _add_entry_via_panel(screen, "X1", "Excavation")
     assert "X1" in [e.code for e in window.storage.entries_for_template(builtin.id)]
+    # after saving, the new entry is selected and shown in the panel (edit mode)
+    assert not screen.panel.creating
+    assert screen.panel.code_input.text() == "X1"
 
-    screen.code_input.setText("X1")
     screen.add_entry()
-    assert "already exists" in screen.error_label.text()
+    screen.panel.code_input.setText("X1")
+    screen.panel.save_button.click()
+    assert "already exists" in screen.panel.error_label.text()
 
 
-def test_cbs_entries_table_structure_and_indent(window):
-    """Entries render as a Code/Description table; depth shows as code-cell indent."""
+def test_cbs_entries_tree_structure_and_parent_picker(window):
+    """Entries render as a Code/Description tree with children nested under
+    their parent; the panel's parent picker offers top level plus all entries."""
     builtin = window.storage.list_templates()[0]
     window.open_template(builtin)
     screen = window._template_tabs[builtin.id]
 
+    tree = screen.entries_tree
+    assert tree_headers(tree) == ["Code", "Description"]
+
+    def chapter2():
+        return next(
+            tree.topLevelItem(i)
+            for i in range(tree.topLevelItemCount())
+            if tree.topLevelItem(i).text(0) == "2"
+        )
+
+    # chapter "2" is a top-level node with nested children (expandable)
+    assert chapter2().childCount() > 0
+
     # the parent picker offers "top level" plus every entry of the template
-    values = [screen.parent_combo.itemText(i) for i in range(screen.parent_combo.count())]
+    screen.add_entry()
+    combo = screen.panel.parent_combo
+    values = [combo.itemText(i) for i in range(combo.count())]
     assert values[0] == TOP_LEVEL_LABEL
     assert "2 — Building" in values
-    assert screen.selected_parent_id() is None
+    assert screen.panel.selected_parent_id() is None
 
     # add a child entry under chapter 2 via the picker
-    index = values.index("2 — Building")
-    screen.parent_combo.setCurrentIndex(index)
-    parent_id = screen.selected_parent_id()
-    screen.code_input.setText("2X")
-    screen.desc_input.setText("Custom child")
-    screen.add_entry()
+    _add_entry_via_panel(screen, "2X", "Custom child", parent_label="2 — Building")
     entries = {e.code: e for e in window.storage.entries_for_template(builtin.id)}
-    assert entries["2X"].parent_id == parent_id == entries["2"].id
-
-    table = screen.entries_table
-    assert table_headers(table) == ["Code", "Description"]
-    codes = [table_row(table, r)[0] for r in range(table.rowCount())]
-    assert "2" in codes  # top level at the left edge
-    row_index = next(i for i, c in enumerate(codes) if c.endswith("2X"))
-    row = table_row(table, row_index)
-    assert row[1] == "Custom child"
-    assert row[0] == INDENT + "2X"  # depth 1 -> indented code cell
+    assert entries["2X"].parent_id == entries["2"].id
+    # the new node is nested under chapter 2, the code cell without text indent
+    child_codes = [chapter2().child(i).text(0) for i in range(chapter2().childCount())]
+    assert "2X" in child_codes
 
 
 def test_cbs_entries_screen_selection_editor(window):
-    """Select an entry row; the toolbar buttons act on the selection."""
+    """Clicking a node opens the detail panel; the toolbar acts on the selection."""
     template = window.storage.create_template("Editor")
     window.open_template(template)
     screen = window._template_tabs[template.id]
 
-    # each action appears exactly once in the toolbar
-    for text in ("Add", "Save", "Up", "Down", "In", "Out", "Delete"):
+    # each action appears exactly once in the toolbar; Save lives in the panel
+    for text in (
+        "Add", "Up", "Down", "In", "Out", "Delete",
+        "Copy", "Cut", "Paste", "Duplicate", "Expand all", "Collapse all",
+    ):
         assert action_texts(window).count(text) == 1
+    assert "Save" not in action_texts(window)
 
-    # insert two entries via the detail form
-    screen.code_input.setText("A")
-    screen.desc_input.setText("Alpha")
-    screen.add_entry()
-    screen.code_input.setText("B")
-    screen.desc_input.setText("Beta")
-    screen.add_entry()
+    # insert two entries via the detail panel
+    _add_entry_via_panel(screen, "A", "Alpha")
+    _add_entry_via_panel(screen, "B", "Beta")
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A", "B"]
 
-    # selecting a row shows its details in the form below the list
-    codes = [table_row(screen.entries_table, r)[0] for r in range(screen.entries_table.rowCount())]
-    screen.entries_table.selectRow(codes.index("B"))
+    # clicking a node selects it and shows its details in the panel
+    _select_code(screen, "B")
     assert screen._selected_id is not None
-    assert screen.code_input.text() == "B"
-    assert screen.desc_input.text() == "Beta"
+    assert not screen.panel.creating
+    assert screen.panel.code_input.text() == "B"
+    assert screen.panel.desc_input.text() == "Beta"
 
-    # Save applies the form to the selected entry
-    screen.desc_input.setText("Beta v2")
-    trigger_action(window, "Save")
+    # Save in the panel applies the form to the selected entry
+    screen.panel.desc_input.setText("Beta v2")
+    screen.panel.save_button.click()
     entries = {e.code: e for e in window.storage.entries_for_template(template.id)}
     assert entries["B"].description == "Beta v2"
 
@@ -187,15 +224,101 @@ def test_cbs_entries_screen_selection_editor(window):
     assert entries["B"].parent_id is None
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A", "B"]
 
-    # Delete removes the selection and clears the form
+    # Delete removes the selection and closes the detail panel
     trigger_action(window, "Delete")
     assert [e.code for e in window.storage.entries_for_template(template.id)] == ["A"]
     assert screen._selected_id is None
-    assert screen.code_input.text() == ""
+    assert screen.panel_container.isHidden()
 
-    # Save without a selection shows an error
-    screen.save_entry()
+    # actions without a selection show an error
+    trigger_action(window, "Up")
     assert "select" in screen.error_label.text()
+
+
+def test_cbs_entries_tree_expand_collapse_and_level(window):
+    """Nodes with children expand/collapse; expand-to-level shows exactly the
+    nodes up to the chosen level."""
+    builtin = window.storage.list_templates()[0]
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+    tree = screen.entries_tree
+    assert screen.max_tree_level() > 2  # the built-in template has deep levels
+
+    def chapter2():
+        return next(
+            tree.topLevelItem(i)
+            for i in range(tree.topLevelItemCount())
+            if tree.topLevelItem(i).text(0) == "2"
+        )
+
+    group = chapter2().child(0)
+    assert group.childCount() > 0
+    group_code = group.text(0)
+
+    screen.collapse_all()
+    assert not chapter2().isExpanded()
+    assert group_code not in [it.text(0) for it in tree_items(tree)]  # hidden
+
+    screen.expand_all()
+    assert chapter2().isExpanded()
+    assert group_code in [it.text(0) for it in tree_items(tree)]
+
+    # expand to level 2: chapter expanded, its children (level 2) collapsed
+    screen.expand_to_level(2)
+    assert chapter2().isExpanded()
+    assert not chapter2().child(0).isExpanded()
+
+
+def test_cbs_entries_clipboard_copy_cut_paste_duplicate(window):
+    """Duplicate deep-copies the selection into its own parent with fresh codes;
+    copy/paste inserts a copy under the selected entry; cut/paste moves the
+    subtree and empties the clipboard; moving under a descendant is rejected."""
+    template = window.storage.create_template("Clip")
+    window.open_template(template)
+    screen = window._template_tabs[template.id]
+    storage = window.storage
+    storage.add_entry(template.id, "A", "Alpha")
+    a = next(e for e in storage.entries_for_template(template.id) if e.code == "A")
+    storage.add_entry(template.id, "B", "Beta", parent_id=a.id)
+    screen.refresh()
+
+    def entries():
+        return {e.code: e for e in storage.entries_for_template(template.id)}
+
+    # duplicate A: the subtree is copied into the same parent with unique codes
+    _select_code(screen, "A")
+    trigger_action(window, "Duplicate")
+    data = entries()
+    assert "A (copy)" in data and "B (copy)" in data
+    assert data["A (copy)"].parent_id is None
+    assert data["B (copy)"].parent_id == data["A (copy)"].id
+
+    # copy A, paste under the duplicate: another deep copy with unique codes
+    _select_code(screen, "A")
+    trigger_action(window, "Copy")
+    _select_code(screen, "A (copy)")
+    trigger_action(window, "Paste")
+    data = entries()
+    assert "A (copy 2)" in data and "B (copy 2)" in data
+    assert data["A (copy 2)"].parent_id == data["A (copy)"].id
+    assert data["B (copy 2)"].parent_id == data["A (copy 2)"].id
+
+    # cut B, paste under "A (copy 2)": the entry moves, the clipboard empties
+    _select_code(screen, "B")
+    trigger_action(window, "Cut")
+    _select_code(screen, "A (copy 2)")
+    trigger_action(window, "Paste")
+    assert entries()["B"].parent_id == entries()["A (copy 2)"].id
+    trigger_action(window, "Paste")  # clipboard is now empty
+    assert "clipboard is empty" in screen.error_label.text()
+
+    # moving an entry under its own descendant is rejected
+    _select_code(screen, "A (copy)")
+    trigger_action(window, "Cut")
+    _select_code(screen, "A (copy 2)")  # descendant of "A (copy)"
+    trigger_action(window, "Paste")
+    assert "cycle" in screen.error_label.text()
+    assert entries()["A (copy)"].parent_id is None  # unchanged
 
 
 def test_cbs_templates_sort_and_selection(window):

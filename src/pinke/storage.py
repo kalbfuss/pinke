@@ -1968,6 +1968,85 @@ class Storage:
         self._session.commit()
         return self._to_entry(row)
 
+    def move_entry_to(self, entry_id: int, parent_id: int | None) -> CbsEntry | None:
+        """Move an entry (with its whole subtree) under ``parent_id``.
+
+        The new parent must exist in the same template and must not be the
+        entry itself or one of its descendants (cycle check via
+        ``require_entry_parent``); the entry is appended at the end of the
+        target sibling group and the positions are renumbered.
+        ``parent_id=None`` moves the entry to the top level.
+        """
+        self._require_open()
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            return None
+        template = self._to_template(row.template)
+        row.parent_id = require_entry_parent(parent_id, template, self_id=entry_id)
+        row.position = self._next_position(row.template_id)
+        self._session.commit()
+        self._renumber_positions(row.template_id)
+        self._session.commit()
+        return self._to_entry(row)
+
+    def copy_entry(self, entry_id: int, parent_id: int | None = None) -> CbsEntry | None:
+        """Deep-copy an entry's whole subtree under ``parent_id`` (None = top level).
+
+        Every copied entry gets a fresh code that is unique within the
+        template ("<code> (copy)", "<code> (copy 2)", ...); descriptions are
+        kept and the parent links are remapped to the copies. Returns the
+        copied root entry.
+        """
+        self._require_open()
+        row = self._session.get(CbsEntryRow, entry_id)
+        if row is None:
+            return None
+        template = self._to_template(row.template)
+        parent_id = require_entry_parent(parent_id, template)
+        entries = self.entries_for_template(row.template_id)  # tree order
+        children: dict[int, list[CbsEntry]] = {}
+        for entry in entries:
+            if entry.parent_id is not None:
+                children.setdefault(entry.parent_id, []).append(entry)
+        root = next(e for e in entries if e.id == entry_id)
+        subtree: list[CbsEntry] = []
+
+        def collect(entry: CbsEntry) -> None:
+            subtree.append(entry)
+            for child in children.get(entry.id, []):
+                collect(child)
+
+        collect(root)
+        used = {e.code for e in entries}
+        id_map: dict[int, int] = {}
+        for entry in subtree:
+            code = self._unique_entry_code(entry.code, used)
+            used.add(code)
+            new_parent = parent_id if entry.id == entry_id else id_map[entry.parent_id]
+            new_row = CbsEntryRow(
+                template_id=row.template_id,
+                code=code,
+                description=entry.description,
+                parent_id=new_parent,
+                position=entry.position,
+            )
+            self._session.add(new_row)
+            self._session.flush()  # assign the id for the parent remapping
+            id_map[entry.id] = new_row.id
+        self._session.commit()
+        self._renumber_positions(row.template_id)
+        self._session.commit()
+        return self._to_entry(self._session.get(CbsEntryRow, id_map[entry_id]))
+
+    def _unique_entry_code(self, base: str, used: set[str]) -> str:
+        """A code derived from ``base`` that is not in ``used``."""
+        code = f"{base} (copy)"
+        counter = 2
+        while code in used:
+            code = f"{base} (copy {counter})"
+            counter += 1
+        return code
+
     # -- conversions -----------------------------------------------------
 
     def _to_project(self, row: ProjectRow) -> Project:

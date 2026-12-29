@@ -99,7 +99,7 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 
 #### Scenario: Toolbar on the CBS editor
 - **WHEN** the entry view of a template is displayed in its tab
-- **THEN** the toolbar shows icon actions with tooltips for Add, Save, Up, Down, In, Out, Delete, each exactly once, and they act on the selected entry row
+- **THEN** the toolbar shows icon actions with tooltips for Add, Up, Down, In, Out, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level…, each exactly once, and they act on the selected entry node
 ### Requirement: Permanent project overview tab
 The system SHALL present the project overview as a tab that is always present and cannot be closed.
 

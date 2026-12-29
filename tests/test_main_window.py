@@ -279,7 +279,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     template = win.storage.list_templates()[0]
     win.open_template(template)
     screen = win._template_tabs[template.id]
-    assert table_headers(screen.entries_table) == ["Code", "Beschreibung"]
+    assert tree_headers(screen.entries_tree) == ["Code", "Beschreibung"]
 
 
 def test_preferences_menu_entry_switches_language_immediately(window, monkeypatch):

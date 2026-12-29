@@ -123,6 +123,8 @@ class UndoableStorage:
             "update_entry",
             "delete_entry",
             "move_entry",
+            "move_entry_to",
+            "copy_entry",
             "indent_entry",
             "outdent_entry",
             "create_folder",

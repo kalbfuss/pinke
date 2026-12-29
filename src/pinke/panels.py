@@ -702,6 +702,113 @@ class FolderEditorPanel(EditorPanelBase):
         }
 
 
+class CbsEntryEditorPanel(EditorPanelBase):
+    """Editable detail panel for one CBS entry: code, description, parent picker.
+
+    Analogous to ``ProjectEditorPanel``/``LineItemEditorPanel``: pure
+    presentation and user input; the owning ``CbsEntriesScreen`` reads the
+    fields and calls the storage. Two modes: creating an entry
+    (``show_new``) and editing an existing entry (``show_entry``). The
+    parent combo lists "top level" plus all entries of the template.
+    All texts go through ``tr()`` and follow the active language.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.entry_id: int | None = None
+        """The edited entry's id in edit mode, None in create mode."""
+        self.parent_id: int | None = None
+        """The chosen parent entry id in create mode (None = top level)."""
+
+        self.code_label = QLabel()
+        self.code_label.setWordWrap(True)
+        self.code_input = QLineEdit()
+        self.desc_label = QLabel()
+        self.desc_label.setWordWrap(True)
+        self.desc_input = QLineEdit()
+        self.parent_label = QLabel()
+        self.parent_label.setWordWrap(True)
+        self.parent_combo = QComboBox()
+
+        form_widget = QWidget()
+        form = QFormLayout(form_widget)
+        form.addRow(self.code_label, self.code_input)
+        form.addRow(self.desc_label, self.desc_input)
+        form.addRow(self.parent_label, self.parent_combo)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(form_widget)
+        layout.addWidget(self.error_label)
+        layout.addStretch(1)
+        self.add_action_buttons(layout)
+
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        """Re-apply the active language to all texts of the panel."""
+        self.code_label.setText(tr("Code"))
+        self.desc_label.setText(tr("Description"))
+        self.parent_label.setText(tr("Parent"))
+        self.code_input.setPlaceholderText(tr("CBS code"))
+        self.desc_input.setPlaceholderText(tr("Description"))
+        self.save_button.setText(tr("Save"))
+        self.delete_button.setText(tr("Delete"))
+        self.close_button.setToolTip(tr("Close"))
+
+    def set_parent_choices(self, template, entries: list) -> None:
+        """Fill the parent picker with "top level" plus all entries of the template."""
+        current = self.parent_combo.currentData()
+        self.parent_combo.clear()
+        self.parent_combo.addItem(tr(TOP_LEVEL_LABEL), userData=None)
+        for entry in entries:
+            self.parent_combo.addItem(
+                localized_entry_label(template, entry), userData=entry.id
+            )
+        index = 0
+        for i in range(self.parent_combo.count()):
+            if self.parent_combo.itemData(i) == current:
+                index = i
+                break
+        self.parent_combo.setCurrentIndex(index)
+
+    def selected_parent_id(self) -> int | None:
+        """The id of the picked parent entry, or None for top level."""
+        data = self.parent_combo.currentData()
+        return int(data) if data is not None else None
+
+    def _select_parent(self, parent_id: int | None) -> None:
+        """Select the combo row whose entry id is ``parent_id`` (top level for None)."""
+        for i in range(self.parent_combo.count()):
+            if self.parent_combo.itemData(i) == parent_id:
+                self.parent_combo.setCurrentIndex(i)
+                break
+
+    def show_new(self, template, entries: list, parent_id: int | None = None) -> None:
+        """Switch to create mode: empty fields, target parent preselected, no Delete."""
+        self.creating = True
+        self.entry_id = None
+        self.parent_id = parent_id
+        self.code_input.clear()
+        self.desc_input.clear()
+        self.set_parent_choices(template, entries)
+        self._select_parent(parent_id)
+        self.delete_button.setVisible(False)
+        self.set_error("")
+
+    def show_entry(self, template, entries: list, entry) -> None:
+        """Switch to edit mode and fill the fields with the entry's data."""
+        self.creating = False
+        self.entry_id = entry.id
+        self.parent_id = entry.parent_id
+        self.code_input.setText(entry.code)
+        self.desc_input.setText(entry.description)
+        self.set_parent_choices(template, entries)
+        self._select_parent(entry.parent_id)
+        self.delete_button.setVisible(True)
+        self.set_error("")
+
+
 class CbsCodeCombo(QComboBox):
     """CBS code picker with a search filter and level-by-level drill-down.
 

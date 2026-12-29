@@ -105,12 +105,14 @@ CURRENCY_GLYPH = "\u20ac"  # € euro sign
 class LevelMenuAction:
     """Toolbar entry marker: the button opens a level-picker menu below itself.
 
-    ``widget`` is the tree screen (ProjectListScreen or ProjectDetailScreen);
-    the menu lists Level 1 to ``widget.max_tree_level()`` and choosing an entry
-    calls ``widget.expand_to_level(level)``.
+    ``widget`` is the tree screen (ProjectListScreen, ProjectDetailScreen, or
+    CbsEntriesScreen); the menu lists Level 1 to ``widget.max_tree_level()``
+    and choosing an entry calls ``widget.expand_to_level(level)``.
     """
 
-    def __init__(self, widget: ProjectListScreen | ProjectDetailScreen) -> None:
+    def __init__(
+        self, widget: ProjectListScreen | ProjectDetailScreen | CbsEntriesScreen
+    ) -> None:
         self.widget = widget
 
 
@@ -569,12 +571,30 @@ class MainWindow(QMainWindow):
         if isinstance(widget, CbsEntriesScreen):
             return [
                 (tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
-                (tr("Save"), QStyle.SP_DialogSaveButton, widget.save_entry),
                 (tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1)),
                 (tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1)),
                 (tr("In"), QStyle.SP_ArrowForward, widget.indent_selected),
                 (tr("Out"), QStyle.SP_ArrowBack, widget.outdent_selected),
                 (tr("Delete"), QStyle.SP_TrashIcon, widget.delete_selected),
+                (tr("Copy"), make_pages_icon(), widget.copy_selected),
+                (tr("Cut"), make_glyph_icon(CUT_GLYPH), widget.cut_selected),
+                (tr("Paste"), make_clipboard_icon(), widget.paste_clipboard),
+                (
+                    tr("Duplicate"),
+                    make_pages_icon(with_plus=True),
+                    widget.duplicate_selected,
+                ),
+                (tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), widget.expand_all),
+                (
+                    tr("Collapse all"),
+                    make_glyph_icon(COLLAPSE_GLYPH),
+                    widget.collapse_all,
+                ),
+                (
+                    tr("Expand to level…"),
+                    make_glyph_icon(EXPAND_TO_LEVEL_GLYPH),
+                    LevelMenuAction(widget),
+                ),
             ]
         return []
 

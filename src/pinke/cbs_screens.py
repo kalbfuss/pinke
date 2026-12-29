@@ -1,19 +1,55 @@
 """CBS template overview and entry editor tabs.
 """
 from __future__ import annotations
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QTableWidget, QVBoxLayout, QWidget
-from pinke.cbs import INDENT, entry_depths, localized_entry_label, localized_entry_title
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QLabel,
+    QSplitter,
+    QTableWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from pinke.cbs import localized_entry_title
 from pinke.i18n import tr, trf
+from pinke.panels import CbsEntryEditorPanel
 from pinke.uistyle import apply_title_role, make_error_label
 from pinke.validation import ValidationError
-from typing import TYPE_CHECKING
-from pinke.ui_columns import ColumnWidths
-from pinke.ui_helpers import TOP_LEVEL_LABEL, make_combo, make_line_edit
+from pinke.ui_columns import ColumnConfig, ColumnWidths
+from pinke.ui_helpers import (
+    DEFAULT_PANEL_WIDTH,
+    PANEL_MINIMUM_WIDTH,
+    SPLITTER_HANDLE_WIDTH,
+    PanelWidthController,
+    make_line_edit,
+)
 from pinke.ui_tables import TableSort, make_table, retranslate_table, set_table_rows
+from pinke.ui_trees import (
+    CollapseTracker,
+    ConfiguredTree,
+    retranslate_tree,
+    set_tree_cells,
+)
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
+
+CBS_ENTRY_COLUMNS: list[tuple[str, str, bool]] = [
+    ("code", "Code", True),
+    ("description", "Description", False),
+]
+"""Entry tree columns as (key, header msgid, locked); both are always visible."""
+
+CBS_ENTRY_PANEL_WIDTH_SETTING_KEY = "cbsEntryPanel/width"
+"""QSettings key of the persisted CBS entry detail panel width."""
+
+
+def _entry_collapse_key(item: QTreeWidgetItem):
+    """The collapse-tracking key of an entry-tree node: the entry id, else None."""
+    return item.data(0, Qt.ItemDataRole.UserRole)
 
 
 class SelectableTableScreen(QWidget):
@@ -213,70 +249,113 @@ class CbsManagerScreen(SelectableTableScreen):
         self.window.open_template(template)
 
 
-class CbsEntriesScreen(SelectableTableScreen):
-    """Entry editor tab for one CBS template.
+class CbsEntriesScreen(QWidget):
+    """Entry editor tab for one CBS template: entry tree plus a detail panel.
 
-    The entries are a selectable table; the selected entry's details appear in
-    the form below the list, and the toolbar actions (Add, Save, Up, Down, In,
-    Out, Delete) apply to the selection.
+    The entries render as a tree (columns Code, Description) with native
+    expand/collapse of nodes with children — like the cost overview of a
+    project. Clicking a node opens the ``CbsEntryEditorPanel`` right of
+    the tree in edit mode; the Add action opens it in create mode. The
+    toolbar actions apply to the selected node: Add, Up, Down, In, Out,
+    Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand
+    to level…. Column widths are content-fitted (content plus the spacing
+    allowance) via ``ColumnConfig``; the expansion state is kept for the
+    session via ``CollapseTracker``.
     """
 
     title_changed = Signal(str)
 
     def __init__(self, window: "MainWindow", **kwargs) -> None:
-        super().__init__(window, **kwargs)
+        super().__init__(**kwargs)
+        self.window = window
+        self.storage = window.storage
         self.template = None
+        self._selected_id: int | None = None
+        self._syncing = False  # True while the tree is rebuilt programmatically
+        self._clipboard: tuple[int, str] | None = None  # (entry id, "copy"/"cut")
 
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
-        self.entries_table = make_table(["Code", "Description"], sortable=False)
-        self.column_widths = ColumnWidths(
-            self.entries_table, window.settings, "cbs-entries"
+        self.entries_tree = ConfiguredTree(["Code", "Description"])
+        self.column_config = ColumnConfig(
+            self.entries_tree, window.settings, "cbs-entries", CBS_ENTRY_COLUMNS
         )
-        self.entries_table.itemSelectionChanged.connect(self._on_selection)
-
+        self.column_widths = self.column_config.column_widths  # alias for tests
+        self.collapse_tracker = CollapseTracker()
+        self.collapse_tracker.attach(
+            self.entries_tree, _entry_collapse_key, lambda: self._syncing, lambda: None
+        )
+        self.entries_tree.itemSelectionChanged.connect(self._on_selection)
         self.error_label = make_error_label()
 
-        # detail form below the list: shows the selected entry (blank for a new one)
-        self.code_input = make_line_edit("", 100)
-        self.desc_input = make_line_edit("")
-        self.parent_combo = make_combo(200)
+        # detail panel right of the tree, like the project/line-item panels
+        self.panel = CbsEntryEditorPanel(self)
+        self.panel_container = QWidget()
+        container_layout = QVBoxLayout(self.panel_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        container_layout.addWidget(self.panel)
+        self.panel.hide()
+        self.panel_container.setMinimumWidth(PANEL_MINIMUM_WIDTH)
+        self.panel_container.hide()
+        self.panel.save_button.clicked.connect(self._save_panel)
+        self.panel.delete_button.clicked.connect(self.delete_selected)
+        self.panel.close_button.clicked.connect(self._close_panel)
 
-        form = QHBoxLayout()
-        form.addWidget(self.code_input)
-        form.addWidget(self.desc_input)
-        form.addWidget(self.parent_combo)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.entries_tree)
+        self.splitter.addWidget(self.panel_container)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.setHandleWidth(SPLITTER_HANDLE_WIDTH)
+        self.panel_width = PanelWidthController(
+            self.splitter,
+            self.panel_container,
+            window.settings,
+            CBS_ENTRY_PANEL_WIDTH_SETTING_KEY,
+            DEFAULT_PANEL_WIDTH,
+            PANEL_MINIMUM_WIDTH,
+            parent=self,
+        )
+        self.panel_width.watch_panel(self.panel)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
-        layout.addWidget(self.entries_table)
+        layout.addWidget(self.splitter, 1)
         layout.addWidget(self.error_label)
-        layout.addLayout(form)
 
         self.retranslate()
 
-    @property
-    def table(self) -> QTableWidget:
-        """The entries table."""
-        return self.entries_table
-
     def retranslate(self) -> None:
         """Re-apply the active language to all visible texts of this screen."""
-        retranslate_table(self.entries_table)
-        self.code_input.setPlaceholderText(tr("Code"))
-        self.desc_input.setPlaceholderText(tr("Description"))
+        retranslate_tree(self.entries_tree)
+        self.panel.retranslate()
         self.refresh()
 
     def open_template(self, template) -> None:
         """Bind this tab to a template and show its entries."""
         self.template = template
         self._selected_id = None
+        self._clipboard = None
         self.title_label.setText(template.name)
         self.error_label.setText("")
+        self.collapse_tracker.collapsed.clear()
         self.refresh()
 
+    def _entries(self) -> list:
+        """The template's entries in tree order (empty without a template)."""
+        if self.template is None:
+            return []
+        return self.storage.entries_for_template(self.template.id)
+
+    def _entry_by_id(self, entry_id: int):
+        """The entry with the given id in the bound template, if any."""
+        if self.template is None:
+            return None
+        return self.template.entry_by_id(entry_id)
+
     def refresh(self) -> None:
-        """Rebuild the entry table and parent picker from storage."""
+        """Rebuild the entry tree from storage, keeping selection and expansion."""
         if self.template is None:
             return
         self.template = self.storage.get_template(self.template.id)
@@ -284,47 +363,70 @@ class CbsEntriesScreen(SelectableTableScreen):
             return
         self.title_label.setText(self.template.name)
         self.title_changed.emit(self.template.name)
-        entries = self.storage.entries_for_template(self.template.id)
-        depths = entry_depths(entries)
-        self.parent_combo.clear()
-        self.parent_combo.addItem(tr(TOP_LEVEL_LABEL), userData=None)
-        for entry in entries:
-            self.parent_combo.addItem(
-                localized_entry_label(self.template, entry), userData=entry.id
-            )
-        self.parent_combo.setCurrentIndex(0)
-        self._set_table_rows(
-            [
-                (
-                    INDENT * depths.get(entry.id, 0) + entry.code,
-                    localized_entry_title(self.template, entry),
-                )
-                for entry in entries
-            ],
-            [entry.id for entry in entries],
-        )
+        entries = self._entries()
+        self._syncing = True
+        try:
+            self.entries_tree.clear()
+            by_parent: dict[int | None, list] = {}
+            for entry in entries:
+                by_parent.setdefault(entry.parent_id, []).append(entry)
 
-    def on_selection_lost(self) -> None:
-        """Clear the detail form when the selected entry no longer exists."""
-        self.clear_form()
+            def build(parent_item, parent_id) -> None:
+                for entry in by_parent.get(parent_id, []):
+                    item = QTreeWidgetItem()
+                    set_tree_cells(
+                        self.entries_tree,
+                        item,
+                        (entry.code, localized_entry_title(self.template, entry)),
+                    )
+                    item.setData(0, Qt.ItemDataRole.UserRole, entry.id)
+                    if parent_item is None:
+                        self.entries_tree.addTopLevelItem(item)
+                    else:
+                        parent_item.addChild(item)
+                    build(item, entry.id)
 
-    def select_row(self, row_index: int) -> None:
-        """Select an entry row by its index in the table."""
-        if 0 <= row_index < len(self._ids) and self.template is not None:
-            entry = self.template.entry_by_id(self._ids[row_index])
-            if entry is not None:
-                self.select_entry(entry)
+            build(None, None)
 
-    def select_entry(self, entry) -> None:
-        """Select an entry row and show its details in the form below the list."""
-        self._selected_id = entry.id
-        self._fill_form(entry)
+            def restore(item: QTreeWidgetItem) -> None:
+                key = item.data(0, Qt.ItemDataRole.UserRole)
+                if item.childCount():
+                    item.setExpanded(key not in self.collapse_tracker.collapsed)
+                if key == self._selected_id:
+                    self.entries_tree.setCurrentItem(item)
+                for index in range(item.childCount()):
+                    restore(item.child(index))
+
+            for index in range(self.entries_tree.topLevelItemCount()):
+                restore(self.entries_tree.topLevelItem(index))
+        finally:
+            self._syncing = False
+
+    # -- selection and the detail panel -----------------------------------
+
+    def _on_selection(self) -> None:
+        """Open the detail panel for the clicked entry node."""
+        if self._syncing:
+            return
+        selected = self.entries_tree.selectedItems()
+        if selected:
+            self.select_entry(selected[0].data(0, Qt.ItemDataRole.UserRole))
+
+    def select_entry(self, entry_id: int) -> None:
+        """Select the entry node and show the entry in the detail panel."""
+        entry = self._entry_by_id(entry_id)
+        if entry is None:
+            return
+        self._selected_id = entry_id
+        self.panel.show_entry(self.template, self._entries(), entry)
+        self.panel_container.show()
+        self.panel.show()
         self.error_label.setText("")
 
     def _selected_entry(self):
-        if self._selected_id is None or self.template is None:
+        if self._selected_id is None:
             return None
-        return self.template.entry_by_id(self._selected_id)
+        return self._entry_by_id(self._selected_id)
 
     def _require_selection(self):
         entry = self._selected_entry()
@@ -332,66 +434,51 @@ class CbsEntriesScreen(SelectableTableScreen):
             self.error_label.setText(tr("select an entry first"))
         return entry
 
-    def _fill_form(self, entry) -> None:
-        """Load an entry's code, description, and parent into the detail form."""
-        self.code_input.setText(entry.code)
-        self.desc_input.setText(entry.description)
-        parent_id = entry.parent_id
-        index = 0
-        for i in range(self.parent_combo.count()):
-            if self.parent_combo.itemData(i) == parent_id:
-                index = i
-                break
-        self.parent_combo.setCurrentIndex(index)
-
-    def clear_form(self) -> None:
-        """Reset the detail form to blank (new entry) values."""
-        self.code_input.clear()
-        self.desc_input.clear()
-        self.parent_combo.setCurrentIndex(0)
-
-    def selected_parent_id(self) -> int | None:
-        """The id of the picked parent entry, or None for top level."""
-        data = self.parent_combo.currentData()
-        return int(data) if data is not None else None
-
     def add_entry(self) -> None:
-        """Insert a new entry from the detail form, then select it."""
+        """Open the detail panel in create mode (parent picker at top level)."""
+        if self.template is None:
+            return
+        self.panel.show_new(self.template, self._entries(), None)
+        self.panel_container.show()
+        self.panel.show()
+        self.error_label.setText("")
+
+    def _save_panel(self) -> None:
+        """Apply the detail panel: create the entry or update the selected one."""
         if self.template is None:
             return
         try:
-            entry = self.storage.add_entry(
-                self.template.id,
-                self.code_input.text(),
-                self.desc_input.text(),
-                self.selected_parent_id(),
-            )
+            if self.panel.creating:
+                entry = self.storage.add_entry(
+                    self.template.id,
+                    self.panel.code_input.text(),
+                    self.panel.desc_input.text(),
+                    self.panel.selected_parent_id(),
+                )
+            else:
+                entry = self.storage.update_entry(
+                    self.panel.entry_id,
+                    self.panel.code_input.text(),
+                    self.panel.desc_input.text(),
+                    self.panel.selected_parent_id(),
+                )
         except ValidationError as exc:
-            self.error_label.setText(str(exc))
+            self.panel.set_error(str(exc))
             return
+        if entry is None:
+            self.panel.set_error(tr("entry does not exist"))
+            return
+        self.panel.set_error("")
         self.error_label.setText("")
         self._selected_id = entry.id
         self.refresh()
-        self._fill_form(entry)
+        self.select_entry(entry.id)  # show the saved entry in the panel
 
-    def save_entry(self) -> None:
-        """Apply the detail form to the selected entry."""
-        entry = self._require_selection()
-        if entry is None:
-            return
-        try:
-            updated = self.storage.update_entry(
-                entry.id,
-                self.code_input.text(),
-                self.desc_input.text(),
-                self.selected_parent_id(),
-            )
-        except ValidationError as exc:
-            self.error_label.setText(str(exc))
-            return
-        self.error_label.setText("")
-        self._selected_id = updated.id
-        self.refresh()
+    def _close_panel(self) -> None:
+        """Hide the detail panel."""
+        self.panel_container.hide()
+
+    # -- reorder actions ----------------------------------------------------
 
     def move_selected(self, direction: int) -> None:
         """Move the selected entry up (direction -1) or down (direction 1)."""
@@ -421,11 +508,139 @@ class CbsEntriesScreen(SelectableTableScreen):
         self.refresh()
 
     def delete_selected(self) -> None:
-        """Delete the selected entry and clear the form."""
+        """Delete the selected entry and close the detail panel."""
         entry = self._require_selection()
         if entry is None:
             return
         self.storage.delete_entry(entry.id)
+        if self._clipboard is not None and self._clipboard[0] == entry.id:
+            self._clipboard = None
         self._selected_id = None
         self.error_label.setText("")
+        self._close_panel()
         self.refresh()
+
+    # -- clipboard ----------------------------------------------------------
+
+    def copy_selected(self) -> None:
+        """Place the selected entry on the clipboard as a copy."""
+        entry = self._require_selection()
+        if entry is None:
+            return
+        self._clipboard = (entry.id, "copy")
+        self.error_label.setText("")
+
+    def cut_selected(self) -> None:
+        """Place the selected entry on the clipboard as a cut (move on paste)."""
+        entry = self._require_selection()
+        if entry is None:
+            return
+        self._clipboard = (entry.id, "cut")
+        self.error_label.setText("")
+
+    def paste_clipboard(self) -> None:
+        """Insert the clipboard entry under the selected entry (or top level).
+
+        A cut moves the whole subtree and clears the clipboard; a copy
+        deep-copies it with fresh unique codes and keeps the clipboard.
+        Moving an entry under its own descendant is rejected with an error.
+        """
+        if self._clipboard is None:
+            self.error_label.setText(tr("clipboard is empty"))
+            return
+        entry_id, operation = self._clipboard
+        target_parent = self._selected_id
+        try:
+            if operation == "cut":
+                moved = self.storage.move_entry_to(entry_id, target_parent)
+            else:
+                moved = self.storage.copy_entry(entry_id, target_parent)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        if moved is None:
+            self.error_label.setText(tr("entry does not exist"))
+            return
+        if operation == "cut":
+            self._clipboard = None
+        self.error_label.setText("")
+        self._selected_id = moved.id
+        # reveal the pasted node: expand its ancestors
+        entry = self._entry_by_id(moved.id)
+        while entry is not None and entry.parent_id is not None:
+            self.collapse_tracker.collapsed.discard(entry.parent_id)
+            entry = self._entry_by_id(entry.parent_id)
+        if target_parent is not None:
+            self.collapse_tracker.collapsed.discard(target_parent)
+        self.refresh()
+
+    def duplicate_selected(self) -> None:
+        """Copy the selected entry (with its subtree) into its own parent."""
+        entry = self._require_selection()
+        if entry is None:
+            return
+        try:
+            duplicate = self.storage.copy_entry(entry.id, entry.parent_id)
+        except ValidationError as exc:
+            self.error_label.setText(str(exc))
+            return
+        self.error_label.setText("")
+        self._selected_id = duplicate.id
+        self.refresh()
+
+    # -- expand / collapse ----------------------------------------------------
+
+    def _has_children(self, entry_id: int) -> bool:
+        return any(e.parent_id == entry_id for e in self._entries())
+
+    def expand_all(self) -> None:
+        """Expand every node with children in the entry tree."""
+        self.collapse_tracker.expand_all(self.entries_tree, lambda: None)
+
+    def collapse_all(self) -> None:
+        """Collapse every node with children in the entry tree."""
+        self.collapse_tracker.collapse_all(
+            self.entries_tree,
+            {e.id for e in self._entries() if self._has_children(e.id)},
+            lambda: None,
+        )
+
+    def expand_to_level(self, level: int) -> None:
+        """Show exactly the nodes up to the given 1-based level."""
+        level = max(1, level)
+        self._syncing = True
+        try:
+
+            def apply(item: QTreeWidgetItem, item_level: int) -> None:
+                if item.childCount():
+                    expanded = item_level < level
+                    item.setExpanded(expanded)
+                    key = item.data(0, Qt.ItemDataRole.UserRole)
+                    if expanded:
+                        self.collapse_tracker.collapsed.discard(key)
+                    else:
+                        self.collapse_tracker.collapsed.add(key)
+                for index in range(item.childCount()):
+                    apply(item.child(index), item_level + 1)
+
+            for index in range(self.entries_tree.topLevelItemCount()):
+                apply(self.entries_tree.topLevelItem(index), 1)
+        finally:
+            self._syncing = False
+
+    def max_tree_level(self) -> int:
+        """The deepest node level in the entry tree, 1 when the tree is empty."""
+
+        def depth(item: QTreeWidgetItem) -> int:
+            return 1 + max(
+                (depth(item.child(index)) for index in range(item.childCount())),
+                default=0,
+            )
+
+        return max(
+            (
+                depth(self.entries_tree.topLevelItem(index))
+                for index in range(self.entries_tree.topLevelItemCount())
+            ),
+            default=1,
+        )

@@ -581,6 +581,76 @@ def test_add_entry_appends_at_end_of_sibling_group(storage):
     assert [e.code for e in storage.entries_for_template(t.id)] == ["R", "A", "B", "Z"]
 
 
+def test_move_entry_to_reparents_subtree_and_rejects_cycles(storage):
+    t = storage.create_template("T")
+    a = storage.add_entry(t.id, "A")
+    b = storage.add_entry(t.id, "B", parent_id=a.id)
+    c = storage.add_entry(t.id, "C", parent_id=b.id)  # grandchild
+    d = storage.add_entry(t.id, "D")
+
+    # move the whole subtree A under D: appended at the end of D's children
+    moved = storage.move_entry_to(a.id, d.id)
+    assert moved is not None and moved.id == a.id
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A"].parent_id == d.id
+    assert entries["B"].parent_id == a.id
+    assert entries["C"].parent_id == b.id
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["D", "A", "B", "C"]
+
+    # move back to the top level: appended at the end of the root group
+    storage.move_entry_to(a.id, None)
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A"].parent_id is None
+    assert [e.code for e in storage.entries_for_template(t.id)] == ["D", "A", "B", "C"]
+
+    # moving under itself or one of its descendants is rejected
+    with pytest.raises(ValidationError):
+        storage.move_entry_to(a.id, a.id)
+    with pytest.raises(ValidationError):
+        storage.move_entry_to(a.id, c.id)
+    # the parent must belong to the same template
+    other = storage.create_template("Other")
+    other_entry = storage.add_entry(other.id, "X")
+    with pytest.raises(ValidationError):
+        storage.move_entry_to(a.id, other_entry.id)
+    assert storage.move_entry_to(9999, None) is None
+
+
+def test_copy_entry_deep_copies_subtree_with_unique_codes(storage):
+    t = storage.create_template("T")
+    a = storage.add_entry(t.id, "A", "Alpha")
+    storage.add_entry(t.id, "B", "Beta", parent_id=a.id)
+    storage.add_entry(t.id, "C", "Gamma", parent_id=a.id)
+    d = storage.add_entry(t.id, "D")
+
+    # deep copy of A under D: fresh unique codes, descriptions kept,
+    # parent links remapped to the copies
+    copy = storage.copy_entry(a.id, d.id)
+    assert copy is not None and copy.code == "A (copy)"
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A (copy)"].parent_id == d.id
+    assert entries["A (copy)"].description == "Alpha"
+    assert entries["B (copy)"].parent_id == entries["A (copy)"].id
+    assert entries["C (copy)"].parent_id == entries["A (copy)"].id
+    assert [e.code for e in storage.entries_for_template(t.id)] == [
+        "A", "B", "C", "D", "A (copy)", "B (copy)", "C (copy)",
+    ]
+
+    # copying again derives the next unique codes; default parent is top level
+    again = storage.copy_entry(a.id)
+    assert again is not None and again.code == "A (copy 2)"
+    entries = {e.code: e for e in storage.entries_for_template(t.id)}
+    assert entries["A (copy 2)"].parent_id is None
+    assert entries["B (copy 2)"].parent_id == again.id
+
+    # unknown entry or parent from another template
+    assert storage.copy_entry(9999) is None
+    other = storage.create_template("Other")
+    other_entry = storage.add_entry(other.id, "X")
+    with pytest.raises(ValidationError):
+        storage.copy_entry(a.id, other_entry.id)
+
+
 def test_reorder_and_relevel_persist_across_reopen(tmp_path):
     db = tmp_path / "reorder.db"
     s1 = Storage(db)
