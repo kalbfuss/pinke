@@ -90,7 +90,7 @@ DEFAULT_CURRENCY_CODE = "CHF"
 """Currency code new and backfilled projects default to when available."""
 
 SEED_CURRENCIES: list[tuple[str, str, str]] = [
-    ("CHF", "", SUFFIX),
+    ("CHF", "SFr.", PREFIX),
     ("EUR", "€", SUFFIX),
     ("USD", "$", PREFIX),
 ]
@@ -598,14 +598,29 @@ class Storage:
             self._session.commit()
 
     def _seed_currencies(self) -> None:
-        """Fill an empty currencies table with the built-in seed currencies."""
-        if self._session.execute(select(func.count(CurrencyRow.id))).scalar_one():
+        """Fill an empty currencies table with the built-in seed currencies.
+
+        Also upgrades the CHF row of an existing database from the old seed
+        state (empty symbol, suffix position) to "SFr." before the amount; a
+        custom user-set symbol or position is left untouched. Writes happen
+        only when something actually changed, so an up-to-date database stays
+        read-only (no version-history rows).
+        """
+        count = self._session.execute(select(func.count(CurrencyRow.id))).scalar_one()
+        if not count:
+            for code, symbol, position in SEED_CURRENCIES:
+                self._session.add(
+                    CurrencyRow(code=code, symbol=symbol, symbol_position=position)
+                )
+            self._session.commit()
             return
-        for code, symbol, position in SEED_CURRENCIES:
-            self._session.add(
-                CurrencyRow(code=code, symbol=symbol, symbol_position=position)
-            )
-        self._session.commit()
+        chf = self._session.execute(
+            select(CurrencyRow).where(CurrencyRow.code == "CHF")
+        ).scalar_one_or_none()
+        if chf is not None and not chf.symbol and chf.symbol_position == SUFFIX:
+            chf.symbol = "SFr."
+            chf.symbol_position = PREFIX
+            self._session.commit()
 
     def _seed_units(self) -> None:
         """Fill an empty units table with the built-in seed units of measure."""

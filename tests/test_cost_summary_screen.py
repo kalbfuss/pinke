@@ -262,24 +262,24 @@ def test_summary_screen_builds_read_only_pivot_with_totals(window, qtbot):
     assert screen.tree.topLevelItemCount() == 3
 
     direct_group = screen._row_items[("cost-type", "direct")]
-    assert direct_group.text(1) == "10 CHF"
-    assert direct_group.text(2) == "10 CHF"
+    assert direct_group.text(1) == "SFr. 10"
+    assert direct_group.text(2) == "SFr. 10"
     assert direct_group.text(3) == "-"
-    assert direct_group.text(4) == "0 CHF"
-    assert direct_group.text(5) == "10 CHF"
+    assert direct_group.text(4) == "SFr. 0"
+    assert direct_group.text(5) == "SFr. 10"
     assert screen._row_items[("cbs", direct_row)].text(0) == "1 — Root"
 
     indirect_group = screen._row_items[("cost-type", "indirect")]
     assert indirect_group.text(1) == "-"
-    assert indirect_group.text(2) == "0 CHF"
-    assert indirect_group.text(3) == "20 CHF"
-    assert indirect_group.text(4) == "20 CHF"
-    assert indirect_group.text(5) == "20 CHF"
-    assert screen._row_items[("cbs", indirect_row)].text(5) == "20 CHF"
+    assert indirect_group.text(2) == "SFr. 0"
+    assert indirect_group.text(3) == "SFr. 20"
+    assert indirect_group.text(4) == "SFr. 20"
+    assert indirect_group.text(5) == "SFr. 20"
+    assert screen._row_items[("cbs", indirect_row)].text(5) == "SFr. 20"
 
     grand = screen._row_items[("grand-total", None)]
     assert [grand.text(column) for column in range(1, 6)] == [
-        "10 CHF", "10 CHF", "20 CHF", "20 CHF", "30 CHF"
+        "SFr. 10", "SFr. 10", "SFr. 20", "SFr. 20", "SFr. 30"
     ]
     assert _stored_costs(window, screen.project) == before
 
@@ -294,18 +294,18 @@ def test_summary_switches_aggregate_and_restore_without_storage_writes(window, q
 
     assert screen.tree.topLevelItemCount() == 2
     combined = screen._row_items[("cbs", combined_row)]
-    assert combined.text(1) == "10 CHF"
-    assert combined.text(3) == "20 CHF"
-    assert combined.text(5) == "30 CHF"
+    assert combined.text(1) == "SFr. 10"
+    assert combined.text(3) == "SFr. 20"
+    assert combined.text(5) == "SFr. 30"
 
     screen.hide_phases_switch.setChecked(True)
 
     assert tree_headers(screen.tree) == ["CBS element", "A", "Grand total"]
     assert screen.group_band.isHidden()
     combined = screen._row_items[("cbs", combined_row)]
-    assert combined.text(1) == "30 CHF"
-    assert combined.text(2) == "30 CHF"
-    assert screen._row_items[("grand-total", None)].text(1) == "30 CHF"
+    assert combined.text(1) == "SFr. 30"
+    assert combined.text(2) == "SFr. 30"
+    assert screen._row_items[("grand-total", None)].text(1) == "SFr. 30"
 
     screen.hide_cost_types_switch.setChecked(False)
     screen.hide_phases_switch.setChecked(False)
@@ -313,8 +313,8 @@ def test_summary_switches_aggregate_and_restore_without_storage_writes(window, q
     assert tree_headers(screen.tree) == [
         "Cost type / CBS element", "A", "Total", "A", "Total", "Grand total"
     ]
-    assert screen._row_items[("cbs", direct_row)].text(5) == "10 CHF"
-    assert screen._row_items[("cbs", indirect_row)].text(5) == "20 CHF"
+    assert screen._row_items[("cbs", direct_row)].text(5) == "SFr. 10"
+    assert screen._row_items[("cbs", indirect_row)].text(5) == "SFr. 20"
     assert _stored_costs(window, screen.project) == before
 
 
@@ -343,13 +343,13 @@ def test_summary_screen_preserves_unassigned_and_zero_net_cells(window, qtbot):
     zero_column = SummaryColumnKey(phase_id=phase.id, subproject_id=subproject.id)
     assert ("cost-type", None) in screen._row_items
     unassigned = screen._row_items[("cbs", unassigned_row)]
-    assert unassigned.text(screen._detail_column_indices[unassigned_column]) == "10 CHF"
+    assert unassigned.text(screen._detail_column_indices[unassigned_column]) == "SFr. 10"
     zero_row = screen._row_items[("cbs", direct_row)]
     zero_index = screen._detail_column_indices[zero_column]
     assert zero_row.text(zero_index) == "-"
     grand = screen._row_items[("grand-total", None)]
-    assert grand.text(zero_index) == "0 CHF"
-    assert grand.text(screen._grand_total_column) == "10 CHF"
+    assert grand.text(zero_index) == "SFr. 0"
+    assert grand.text(screen._grand_total_column) == "SFr. 10"
 
 
 def test_summary_switches_and_tree_follow_keyboard_tab_order(window, qtbot, qapp):
@@ -382,7 +382,7 @@ def test_summary_refresh_reloads_storage_and_preserves_switches(window, qtbot):
 
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "30 CHF"
+    ) == "SFr. 30"
 
     screen.refresh()
 
@@ -390,7 +390,7 @@ def test_summary_refresh_reloads_storage_and_preserves_switches(window, qtbot):
     assert screen.hide_cost_types_switch.isChecked()
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "35 CHF"
+    ) == "SFr. 35"
 
 
 def test_summary_retranslation_uses_cached_model_and_preserves_switches(window, qtbot):
@@ -500,7 +500,7 @@ def test_summary_refresh_action_and_reopen_are_explicit_reload_paths(window):
     assert screen.model is initial_model
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "30 CHF"
+    ) == "SFr. 30"
 
     trigger_action(window, "Refresh")
 
@@ -509,7 +509,7 @@ def test_summary_refresh_action_and_reopen_are_explicit_reload_paths(window):
     assert screen.hide_phases_switch.isChecked()
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "35 CHF"
+    ) == "SFr. 35"
 
     item = window.storage.add_line_item(project.id, "again", 1, 1, "11")
     window.storage.set_allocations(item.id, [(phase.id, subproject.id, 1)])
@@ -517,7 +517,7 @@ def test_summary_refresh_action_and_reopen_are_explicit_reload_paths(window):
     assert screen.model is refreshed_model
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "35 CHF"
+    ) == "SFr. 35"
 
     tab_count = window.tabs.count()
     window.open_cost_summary(project.id)
@@ -527,7 +527,7 @@ def test_summary_refresh_action_and_reopen_are_explicit_reload_paths(window):
     assert screen.model is not refreshed_model
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "36 CHF"
+    ) == "SFr. 36"
 
 
 def test_summary_project_rename_updates_titles_without_recomputing(window):
@@ -545,7 +545,7 @@ def test_summary_project_rename_updates_titles_without_recomputing(window):
     assert window.tabs.tabText(window.tabs.indexOf(screen)) == "Renamed — Cost summary"
     assert screen._row_items[("grand-total", None)].text(
         screen._grand_total_column
-    ) == "30 CHF"
+    ) == "SFr. 30"
 
 
 def test_summary_language_change_retranslates_without_recomputing(window):

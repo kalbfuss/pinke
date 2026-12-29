@@ -101,7 +101,7 @@ env -u LD_LIBRARY_PATH .venv/bin/pybabel compile -d src/pinke/locale -D pinke-bk
   them obsolete and they silently stop translating (a test catches this).
 - The `pinke-bkp` catalog is not extracted from source (its msgids come
   from the BKP seed data); extend `en/LC_MESSAGES/pinke-bkp.po` by hand
-  when `bkp_seed.py` gains titles.
+  when the BKP example archive (`examples/cbs templates/SIA-BKP.pinke`) gains titles.
 - New languages: add a `<lang>/LC_MESSAGES/pinke.po` catalog (and an
   endonym in `i18n.LANGUAGE_ENDONYMS`), then compile.
 

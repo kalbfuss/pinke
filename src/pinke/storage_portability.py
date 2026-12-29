@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import BUILTIN_SIA_BKP_UUID, BUILTIN_TEMPLATE_DESCRIPTION
 from pinke.i18n import trf
 from pinke.models import manual_order_key
@@ -369,7 +368,15 @@ def _template_row(storage: Storage, uuid: str) -> CbsTemplateRow | None:
 def _builtin_additions(
     row: CbsTemplateRow, data: CbsTemplateData
 ) -> list[CbsEntryData]:
-    """Return unambiguous user additions or reject every built-in conflict."""
+    """Return unambiguous user additions or reject every built-in conflict.
+
+    The local built-in row is the authoritative seed content (it was installed
+    from the bundled example archive): every archived entry whose code also
+    exists locally must match it in description, parent code, and type — a type
+    conflict is only raised when the archive entry carries a type. Archived
+    codes without a local row are user additions; local codes missing from the
+    archive are kept untouched (the local row wins).
+    """
     if (
         data.uuid != BUILTIN_SIA_BKP_UUID
         or not data.is_builtin
@@ -378,44 +385,25 @@ def _builtin_additions(
         or row.name != data.name
     ):
         raise PortabilityError("builtin_conflict", field="template")
-    archive_by_code = {entry.code: entry for entry in data.entries}
     archive_by_key = {entry.key: entry for entry in data.entries}
     local_by_code = {entry.code: entry for entry in row.entries}
     local_by_id = {entry.id: entry for entry in row.entries}
-    seed_codes = {code for code, _title, _parent in BKP_SEED_ENTRIES}
-    for code, title, parent_code in BKP_SEED_ENTRIES:
-        archived = archive_by_code.get(code)
-        local = local_by_code.get(code)
-        if archived is None or local is None:
-            raise PortabilityError("builtin_conflict", field="seed", code=code)
-        archived_parent = archive_by_key.get(archived.parent_key)
-        local_parent = local_by_id.get(local.parent_id)
-        if (
-            archived.description != title
-            or local.description != title
-            or (archived_parent.code if archived_parent else None) != parent_code
-            or (local_parent.code if local_parent else None) != parent_code
-            or (
-                archived.entry_type is not None
-                and archived.entry_type != local.entry_type
-            )
-        ):
-            raise PortabilityError("builtin_conflict", field="seed", code=code)
     additions: list[CbsEntryData] = []
     for entry in data.entries:
-        if entry.code in seed_codes:
-            continue
         local = local_by_code.get(entry.code)
         archived_parent = archive_by_key.get(entry.parent_key)
         parent_code = archived_parent.code if archived_parent else None
         if local is None:
-            additions.append(entry)
+            additions.append(entry)  # archived-only code: a user addition
             continue
         local_parent = local_by_id.get(local.parent_id)
         if (
             local.description != entry.description
             or (local_parent.code if local_parent else None) != parent_code
-            or local.entry_type != entry.entry_type
+            or (
+                entry.entry_type is not None
+                and entry.entry_type != local.entry_type
+            )
         ):
             raise PortabilityError("builtin_conflict", field="userEntry", code=entry.code)
     return additions

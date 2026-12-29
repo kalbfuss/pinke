@@ -4,7 +4,6 @@ from decimal import Decimal
 
 import pytest
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import BUILTIN_SIA_BKP_UUID, leaf_entry_codes
 from pinke.models import PREFIX, SUFFIX
 from pinke.portability import PortabilityError, package_documents
@@ -622,18 +621,16 @@ def _builtin_export(storage):
     return storage.build_template_export(template.id), template
 
 
-def _seed_state(storage):
-    """Return official seed titles and parent codes for comparison."""
+def _builtin_state(storage):
+    """Return the local built-in row's titles and parent codes for comparison."""
     template = storage.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
     by_id = {entry.id: entry for entry in template.entries}
-    seed_codes = {code for code, _title, _parent in BKP_SEED_ENTRIES}
     return {
         entry.code: (
             entry.description,
             by_id[entry.parent_id].code if entry.parent_id is not None else None,
         )
         for entry in template.entries
-        if entry.code in seed_codes
     }
 
 
@@ -643,14 +640,14 @@ def test_import_builtin_identical_content_is_atomic_noop(storage, tmp_path):
     target = fresh_storage(tmp_path / "target.db")
     try:
         before = target.snapshot()
-        seed_before = _seed_state(target)
+        seed_before = _builtin_state(target)
 
         inspection = target.apply_portability_import(package, expected_kind="template")
 
         assert inspection.action == "noop"
         assert inspection.requires_confirmation is False
         assert target.snapshot() == before
-        assert _seed_state(target) == seed_before
+        assert _builtin_state(target) == seed_before
         assert len([row for row in target.list_templates() if row.is_builtin]) == 1
     finally:
         target.close()
@@ -692,13 +689,14 @@ def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
     try:
         target_builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         target.add_entry(target_builtin.id, "PAD", "Independent local entry")
-        seed_before = _seed_state(target)
+        seed_before = _builtin_state(target)
 
         inspection = target.apply_portability_import(package, expected_kind="template")
 
         assert inspection.action == "add_entries"
         assert inspection.requires_confirmation is True
-        assert _seed_state(target) == seed_before
+        state_after = _builtin_state(target)
+        assert {code: state_after[code] for code in seed_before} == seed_before
         imported = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         local_parent = next(entry for entry in imported.entries if entry.code == "X100")
         local_child = next(entry for entry in imported.entries if entry.code == "X100.1")
@@ -718,16 +716,17 @@ def test_import_builtin_adds_only_unambiguous_user_entries(storage, tmp_path):
         target.close()
 
 
-@pytest.mark.parametrize("mutation", ["title", "parent", "type", "missing", "flag"])
+@pytest.mark.parametrize("mutation", ["title", "parent", "type", "flag"])
 def test_import_builtin_rejects_seed_and_identity_conflicts(
     storage, tmp_path, mutation
 ):
-    """Changed, missing, or misidentified built-in content leaves target data intact."""
+    """Changed or misidentified built-in content leaves target data intact."""
     package, _template = _builtin_export(storage)
     package = copy.deepcopy(package)
-    seed_code, _title, parent_code = next(
-        row for row in BKP_SEED_ENTRIES if row[2] is not None
+    seeded = next(
+        entry for entry in package.template.entries if entry.parent_key is not None
     )
+    seed_code = seeded.code
     if mutation == "title":
         entry = next(entry for entry in package.template.entries if entry.code == seed_code)
         entry.description = "Changed seed title"
@@ -737,10 +736,6 @@ def test_import_builtin_rejects_seed_and_identity_conflicts(
     elif mutation == "type":
         entry = next(entry for entry in package.template.entries if entry.code == seed_code)
         entry.entry_type = "direct" if entry.entry_type != "direct" else "indirect"
-    elif mutation == "missing":
-        package.template.entries = [
-            entry for entry in package.template.entries if entry.code != seed_code
-        ]
     elif mutation == "flag":
         package.template.is_builtin = False
     target = fresh_storage(tmp_path / "target.db")
@@ -752,6 +747,30 @@ def test_import_builtin_rejects_seed_and_identity_conflicts(
 
         assert caught.value.message_key == "builtin_conflict"
         assert target.snapshot() == before
+    finally:
+        target.close()
+
+
+def test_import_builtin_archive_missing_entry_keeps_local_row(storage, tmp_path):
+    """An older archive lacking a local built-in entry succeeds; local wins."""
+    package, _template = _builtin_export(storage)
+    package = copy.deepcopy(package)
+    parent_keys = {entry.parent_key for entry in package.template.entries}
+    seeded = next(
+        entry
+        for entry in package.template.entries
+        if entry.parent_key is not None and entry.key not in parent_keys
+    )
+    package.template.entries = [
+        entry for entry in package.template.entries if entry.code != seeded.code
+    ]
+    target = fresh_storage(tmp_path / "target.db")
+    try:
+        inspection = target.apply_portability_import(package, expected_kind="template")
+        assert inspection.action == "noop"
+        builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
+        codes = {entry.code for entry in target.entries_for_template(builtin.id)}
+        assert seeded.code in codes  # the local-only entry was kept
     finally:
         target.close()
 
@@ -811,7 +830,7 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
     package = storage.build_project_export(project.id, include_template=True)
     target = fresh_storage(tmp_path / "target.db")
     try:
-        seed_before = _seed_state(target)
+        seed_before = _builtin_state(target)
 
         inspection = target.apply_portability_import(package, expected_kind="project")
 
@@ -819,7 +838,7 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
         imported = target.get_project_by_uuid(project.uuid)
         builtin = target.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
         assert imported.cbs_template_id == builtin.id
-        assert _seed_state(target) == seed_before
+        assert _builtin_state(target) == seed_before
         assert len([row for row in target.list_templates() if row.is_builtin]) == 1
     finally:
         target.close()
