@@ -126,7 +126,7 @@ The system SHALL show the entries of a CBS template in a tree widget (QTreeWidge
 - **THEN** each column is as wide as its content plus the spacing allowance to the neighboring columns
 
 ### Requirement: Clipboard operations on CBS entries
-The system SHALL offer Copy, Cut, Paste, and Duplicate actions for the selected entry: Copy places the entry on the session clipboard, Cut places it as a move, Paste inserts the clipboard entry under the selected entry (or at top level when nothing is selected) — a cut moves the whole subtree and clears the clipboard, a copy deep-copies the subtree with fresh unique codes and keeps the clipboard — and Duplicate copies the entry into its own parent. Moving an entry into its own descendant SHALL be rejected with an error message; copied entries SHALL get unique codes within the template (e.g. "<code> (copy)").
+The system SHALL offer Copy, Cut, Paste, and Duplicate actions for the selected entry: Copy places the entry on the session clipboard, Cut places it as a move, Paste inserts the clipboard entry under the selected entry (or at top level when nothing is selected) — a cut moves the whole subtree and clears the clipboard, a copy deep-copies the subtree with fresh unique codes and keeps the clipboard — and Duplicate copies the entry into its own parent. Moving an entry into its own descendant SHALL be rejected with an error message; copied entries SHALL get unique codes within the template (e.g. "<code> (copy)"). These operations SHALL respond immediately even for large subtrees (hundreds of entries): the storage SHALL not reload or flush row-by-row (no per-row session lookup, one flush per batch).
 
 #### Scenario: Duplicating an entry
 - **WHEN** the user selects an entry with children and activates Duplicate
@@ -143,6 +143,10 @@ The system SHALL offer Copy, Cut, Paste, and Duplicate actions for the selected 
 #### Scenario: Pasting into its own descendant is rejected
 - **WHEN** the user cuts an entry and pastes it under one of its own descendants
 - **THEN** nothing is moved and an error message is shown
+
+#### Scenario: Duplicating a large subtree responds immediately
+- **WHEN** the user selects an entry whose subtree has hundreds of entries (e.g. a chapter of the built-in SIA BKP) and activates Duplicate
+- **THEN** the whole subtree is copied without a noticeable delay
 
 ### Requirement: Seed the SIA BKP as a built-in template
 The system SHALL create the SIA BKP template, marked as built-in, on first run when it does not exist yet, seeded with the full BKP code hierarchy as listed at https://edict.ch/de/bkp — main chapters, groups, trades, and sub-positions (codes such as `2`, `21`, `211`, `211.0`) with their official titles and parent links.

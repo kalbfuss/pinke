@@ -1,8 +1,22 @@
 import pytest
 
-from pinke.storage import Storage
+from pinke.storage import CbsEntryRow, Storage
 from pinke.validation import ValidationError
 from ui_helpers import seeded_db_copy
+
+
+def _spy_entry_row_gets(storage, monkeypatch):
+    """Count ``session.get(CbsEntryRow, ...)`` calls; returns the list of id args."""
+    gets = []
+    original_get = storage._session.get
+
+    def spy(entity, *args, **kwargs):
+        if entity is CbsEntryRow:
+            gets.append(args)
+        return original_get(entity, *args, **kwargs)
+
+    monkeypatch.setattr(storage._session, "get", spy)
+    return gets
 
 
 def test_create_and_list_projects(storage):
@@ -649,6 +663,39 @@ def test_copy_entry_deep_copies_subtree_with_unique_codes(storage):
     other_entry = storage.add_entry(other.id, "X")
     with pytest.raises(ValidationError):
         storage.copy_entry(a.id, other_entry.id)
+
+
+def test_renumber_positions_updates_loaded_rows_without_reload(storage, monkeypatch):
+    """_renumber_positions assigns positions on the already-loaded rows.
+
+    A ``session.get`` per row triggers an autoflush per row — on large
+    templates (the built-in BKP has hundreds of entries) that froze the UI
+    for tens of seconds during duplicate/move operations.
+    """
+    t = storage.create_template("T")
+    for i in range(10):
+        storage.add_entry(t.id, f"E{i}")
+    gets = _spy_entry_row_gets(storage, monkeypatch)
+    storage._renumber_positions(t.id)
+    assert gets == []  # rows updated directly, no per-row reload
+    assert [e.position for e in storage.entries_for_template(t.id)] == list(range(10))
+
+
+def test_copy_entry_loads_each_row_at_most_once(storage, monkeypatch):
+    """copy_entry inserts the subtree and flushes once to assign the ids for
+    the parent remapping — a flush per row plus per-row reloads froze the UI
+    when duplicating a large subtree."""
+    t = storage.create_template("T")
+    root = storage.add_entry(t.id, "R")
+    for i in range(5):
+        storage.add_entry(t.id, f"R{i}", parent_id=root.id)
+    gets = _spy_entry_row_gets(storage, monkeypatch)
+    copy = storage.copy_entry(root.id)
+    assert copy is not None and copy.code == "R (copy)"
+    copied = [e for e in storage.entries_for_template(t.id) if "(copy" in e.code]
+    assert len(copied) == 6  # the whole subtree was copied
+    # only the source row and the returned copy are loaded — not one per row
+    assert len(gets) <= 2
 
 
 def test_reorder_and_relevel_persist_across_reopen(tmp_path):

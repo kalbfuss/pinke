@@ -612,13 +612,21 @@ class Storage:
             self._session.commit()
 
     def _renumber_positions(self, template_id: int) -> None:
-        """Assign dense positions 0..n-1 in tree order after a structural change."""
-        rows = self._session.execute(
-            select(CbsEntryRow).where(CbsEntryRow.template_id == template_id)
-        ).scalars()
+        """Assign dense positions 0..n-1 in tree order after a structural change.
+
+        The queried row objects are updated directly — going through
+        ``session.get`` per row would trigger an autoflush per row and
+        freeze the UI on large templates.
+        """
+        rows = list(
+            self._session.execute(
+                select(CbsEntryRow).where(CbsEntryRow.template_id == template_id)
+            ).scalars()
+        )
+        by_id = {row.id: row for row in rows}
         entries = [self._to_entry(row) for row in rows]
         for position, entry in enumerate(sort_entries_tree(entries)):
-            self._session.get(CbsEntryRow, entry.id).position = position
+            by_id[entry.id].position = position
 
     def _backfill_item_positions(self) -> None:
         """Assign dense manual-order positions where groups have NULL positions.
@@ -2018,21 +2026,25 @@ class Storage:
 
         collect(root)
         used = {e.code for e in entries}
-        id_map: dict[int, int] = {}
+        new_rows: list[tuple[CbsEntry, CbsEntryRow]] = []
         for entry in subtree:
             code = self._unique_entry_code(entry.code, used)
             used.add(code)
-            new_parent = parent_id if entry.id == entry_id else id_map[entry.parent_id]
             new_row = CbsEntryRow(
                 template_id=row.template_id,
                 code=code,
                 description=entry.description,
-                parent_id=new_parent,
+                parent_id=None,  # remapped below, once the ids are assigned
                 position=entry.position,
             )
             self._session.add(new_row)
-            self._session.flush()  # assign the id for the parent remapping
-            id_map[entry.id] = new_row.id
+            new_rows.append((entry, new_row))
+        # one flush assigns all ids — a flush per row would freeze the UI on
+        # large subtrees (each flush runs the versioning hook over the session)
+        self._session.flush()
+        id_map = {entry.id: new_row.id for entry, new_row in new_rows}
+        for entry, new_row in new_rows:
+            new_row.parent_id = parent_id if entry.id == entry_id else id_map[entry.parent_id]
         self._session.commit()
         self._renumber_positions(row.template_id)
         self._session.commit()
