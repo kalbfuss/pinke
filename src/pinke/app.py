@@ -61,6 +61,7 @@ from pinke.cbs_screens import CbsEntriesScreen, CbsManagerScreen
 from pinke.ui_helpers import (
     make_clipboard_icon,
     make_glyph_icon,
+    make_hierarchical_list_icon,
     make_page_with_plus_icon,
     make_pages_icon,
 )
@@ -650,7 +651,7 @@ class MainWindow(QMainWindow):
                 ActionSpec("expand_all", tr("Expand all"), make_glyph_icon(EXPAND_GLYPH), self.overview.expand_all),
                 ActionSpec("collapse_all", tr("Collapse all"), make_glyph_icon(COLLAPSE_GLYPH), self.overview.collapse_all),
                 ActionSpec("expand_to_level", tr("Expand to level…"), make_glyph_icon(EXPAND_TO_LEVEL_GLYPH), LevelMenuAction(self.overview)),
-                ActionSpec("cbs_templates", tr("CBS templates"), QStyle.SP_DirIcon, self.open_cbs_overview),
+                ActionSpec("cbs_templates", tr("CBS templates"), make_hierarchical_list_icon(), self.open_cbs_overview),
             ]
         if isinstance(widget, ProjectDetailScreen):
             return [

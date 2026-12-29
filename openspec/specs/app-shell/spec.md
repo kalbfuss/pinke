@@ -83,11 +83,11 @@ overview tab.
 - **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, and Add template actions SHALL use the same large white page icon with a plus badge.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, and Add template actions SHALL use the same large white page icon with a plus badge. On the project overview, the CBS templates action SHALL use a hierarchical-list icon.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project overview tab is active
-- **THEN** the toolbar shows icon actions with tooltips for Add project (displayed as a large white page with a plus badge), Delete (acting on the selected project row), and CBS templates, each exactly once
+- **THEN** the toolbar shows icon actions with tooltips for Add project (displayed as a large white page with a plus badge), Delete (acting on the selected project row), and CBS templates (displayed as a hierarchical list), each exactly once
 
 #### Scenario: Toolbar on a project detail tab
 - **WHEN** a project detail tab is active
