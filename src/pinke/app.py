@@ -65,6 +65,7 @@ from pinke.ui_helpers import (
     make_page_with_plus_icon,
     make_pages_icon,
 )
+from pinke.uistyle import MessageBoxWrapFilter
 
 DB_FILENAME = "pinke.db"
 DEFAULT_WINDOW_WIDTH = 1280
@@ -176,6 +177,11 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__(**kwargs)
         self.setWindowTitle("pinke")
+        # every message box wraps its text, so long error messages stay fully visible
+        self._message_box_wrap = MessageBoxWrapFilter(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._message_box_wrap)
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self.settings = settings if settings is not None else QSettings("pinke", "pinke")
         self._resolve_language()
@@ -677,7 +683,7 @@ class MainWindow(QMainWindow):
             ]
         if isinstance(widget, CbsEntriesScreen):
             return [
-                ActionSpec("add", tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
+                ActionSpec("add", tr("Add"), make_page_with_plus_icon(), widget.add_entry),
                 ActionSpec("up", tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1), (QKeySequence("Alt+Up"),)),
                 ActionSpec("down", tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1), (QKeySequence("Alt+Down"),)),
                 ActionSpec("in", tr("In"), QStyle.SP_ArrowForward, widget.indent_selected, (QKeySequence("Alt+Right"),)),

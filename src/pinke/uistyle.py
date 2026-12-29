@@ -8,8 +8,9 @@ contrast against the actual window background (light and dark themes).
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
 TYPE_RATIO = 1.2
 """Minor-third modular scale ratio (the skill's pick for desktop apps)."""
@@ -63,4 +64,33 @@ def make_error_label(parent: QWidget | None = None) -> QLabel:
     """
     label = QLabel("", parent)
     label.setStyleSheet(f"color: {error_color(label).name()}")
+    label.setWordWrap(True)  # long messages wrap instead of being clipped
     return label
+
+
+class MessageBoxWrapFilter(QObject):
+    """Application-wide event filter that makes message-box texts wrap.
+
+    ``QMessageBox`` text labels do not wrap by default, so a long error or
+    confirmation text renders on one line and overflows the dialog or screen.
+    The box creates its labels internally and sets ``wordWrap`` off after
+    style polish, so a stylesheet ``qproperty-wordWrap`` rule cannot reach the
+    main label. This filter instead switches ``wordWrap`` on for every
+    ``qt_msgbox*`` text label (except the icon label) when a message box is
+    polished or shown; the box then relayouts wrapped and stays fully
+    visible. Because the filter sits at the application level, statically
+    created boxes (``QMessageBox.question``/``warning``/``information``/
+    ``about``) are covered as well, without changing any call site.
+    """
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        """Wrap the text labels of message boxes on Polish/Show events."""
+        if isinstance(obj, QMessageBox) and event.type() in (
+            QEvent.Type.Polish,
+            QEvent.Type.Show,
+        ):
+            for label in obj.findChildren(QLabel):
+                name = label.objectName()
+                if name.startswith("qt_msgbox") and "icon" not in name:
+                    label.setWordWrap(True)
+        return super().eventFilter(obj, event)

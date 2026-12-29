@@ -79,6 +79,18 @@ def test_cbs_templates_toolbar_icon_and_navigation(window):
     assert window.tabs.currentWidget() is window.cbs_overview
 
 
+def test_cbs_editor_add_action_uses_page_with_plus_icon(window):
+    """The CBS entry editor's Add action shows the same page-with-plus icon as Add project."""
+    from pinke.ui_helpers import make_page_with_plus_icon
+
+    template = window.storage.create_template("T")
+    window.open_template(template)
+    action = next(a for a in window.toolbar.actions() if a.text() == "Add")
+    expected = make_page_with_plus_icon().pixmap(32, 32).toImage()
+    assert action.icon().pixmap(32, 32).toImage() == expected
+    assert action.toolTip() == "Add"
+
+
 def test_menu_new_project_opens_detail_panel(window):
     menu_action(window, "File", "New project").trigger()
     panel = window.overview.panel
@@ -1108,3 +1120,22 @@ def test_import_rejects_wrong_kind_and_invalid_header_without_writes(
     assert feedback["warning"]
 
 
+
+
+def test_message_box_text_wraps_and_stays_visible(window):
+    """Message-box texts wrap onto multiple lines instead of overflowing."""
+    from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+
+    long_text = "CBS template cannot be changed while the project has line items. " * 6
+    box = QMessageBox(window)
+    box.setText(long_text)
+    box.show()
+    QApplication.instance().processEvents()
+    label = box.findChild(QLabel, "qt_msgbox_label")
+    assert label is not None
+    assert label.wordWrap()
+    # the dialog stays within the screen and the text needs more than one line
+    screen_width = window.screen().availableGeometry().width()
+    assert box.width() <= screen_width
+    assert label.heightForWidth(label.width()) > label.fontMetrics().height()
+    box.close()

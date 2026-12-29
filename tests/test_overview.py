@@ -134,6 +134,27 @@ def test_project_panel_shows_locale_formatted_timestamps(window):
     assert panel.modified_value.text() == "—"
 
 
+def test_project_panel_rejects_template_change_with_line_items(window):
+    """Saving a different CBS template is rejected once the project has line items."""
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "a", 1, 10.0, "011")
+    builtin = [t for t in window.storage.list_templates() if t.is_builtin][0]
+    other = window.storage.create_template("Other")
+
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    panel.template_combo.setCurrentIndex(panel.template_combo.findData(other.id))
+    panel.save_button.click()
+    assert "line items" in panel.error_label.text()
+    assert window.storage.get_project(project.id).cbs_template_id == builtin.id
+
+    # saving with the unchanged template still works
+    panel.template_combo.setCurrentIndex(panel.template_combo.findData(builtin.id))
+    panel.save_button.click()
+    assert panel.error_label.text() == ""
+    assert window.storage.get_project(project.id).cbs_template_id == builtin.id
+
+
 def test_project_panel_timestamps_reformat_on_language_change(window):
     """Switching the language reformats the open panel's timestamps immediately."""
     from pinke.i18n import GERMAN, set_language
@@ -1595,3 +1616,23 @@ def test_public_project_selection_and_target_folder_ids(window):
     assert window.target_folder_id() == project.folder_id
 
 
+
+
+def test_error_labels_wrap_long_messages(window):
+    """Long validation messages wrap onto multiple lines, not clipped."""
+    from pinke.uistyle import make_error_label
+
+    label = make_error_label()
+    assert label.wordWrap()
+
+    # the real case: the template-change guard message in the project panel
+    project = make_project(window, "Demo")
+    window.storage.add_line_item(project.id, "a", 1, 10.0, "011")
+    other = window.storage.create_template("Other")
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    assert panel.error_label.wordWrap()
+    panel.template_combo.setCurrentIndex(panel.template_combo.findData(other.id))
+    panel.save_button.click()
+    assert "line items" in panel.error_label.text()
+    assert panel.error_label.wordWrap()
