@@ -590,18 +590,21 @@ class CbsEntriesScreen(QWidget):
 
     # -- expand / collapse ----------------------------------------------------
 
-    def _has_children(self, entry_id: int) -> bool:
-        return any(e.parent_id == entry_id for e in self._entries())
-
     def expand_all(self) -> None:
         """Expand every node with children in the entry tree."""
         self.collapse_tracker.expand_all(self.entries_tree, lambda: None)
 
     def collapse_all(self) -> None:
-        """Collapse every node with children in the entry tree."""
+        """Collapse every node with children in the entry tree.
+
+        The collapsible keys come from a single entries query — one query per
+        entry would freeze the UI on large templates (e.g. the built-in BKP).
+        """
+        entries = self._entries()
+        parent_ids = {e.parent_id for e in entries if e.parent_id is not None}
         self.collapse_tracker.collapse_all(
             self.entries_tree,
-            {e.id for e in self._entries() if self._has_children(e.id)},
+            {e.id for e in entries if e.id in parent_ids},
             lambda: None,
         )
 

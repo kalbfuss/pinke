@@ -269,6 +269,42 @@ def test_cbs_entries_tree_expand_collapse_and_level(window):
     assert not chapter2().child(0).isExpanded()
 
 
+def test_cbs_entries_collapse_all_reads_entries_once(window, monkeypatch):
+    """Collapse all collapses every node with children and reads the template's
+    entries exactly once — one query per entry would freeze the UI on large
+    templates (the built-in BKP has hundreds of entries)."""
+    builtin = window.storage.list_templates()[0]
+    window.open_template(builtin)
+    screen = window._template_tabs[builtin.id]
+    tree = screen.entries_tree
+    screen.expand_all()
+    assert any(
+        tree.topLevelItem(i).isExpanded() for i in range(tree.topLevelItemCount())
+    )
+
+    calls = []
+    original = window.storage.entries_for_template
+
+    def spy(template_id):
+        calls.append(template_id)
+        return original(template_id)
+
+    monkeypatch.setattr(window.storage, "entries_for_template", spy)
+    screen.collapse_all()
+    assert calls == [builtin.id]  # exactly one entries query
+
+    # every top-level node is collapsed and only the top level stays visible
+    assert not any(
+        tree.topLevelItem(i).isExpanded() for i in range(tree.topLevelItemCount())
+    )
+    assert len(tree_items(tree)) == tree.topLevelItemCount()
+    # the collapsed state survives a refresh
+    screen.refresh()
+    assert not any(
+        tree.topLevelItem(i).isExpanded() for i in range(tree.topLevelItemCount())
+    )
+
+
 def test_cbs_entries_clipboard_copy_cut_paste_duplicate(window):
     """Duplicate deep-copies the selection into its own parent with fresh codes;
     copy/paste inserts a copy under the selected entry; cut/paste moves the
