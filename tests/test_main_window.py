@@ -1108,3 +1108,22 @@ def test_import_rejects_wrong_kind_and_invalid_header_without_writes(
     assert feedback["warning"]
 
 
+
+
+def test_message_box_text_wraps_and_stays_visible(window):
+    """Message-box texts wrap onto multiple lines instead of overflowing."""
+    from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+
+    long_text = "CBS template cannot be changed while the project has line items. " * 6
+    box = QMessageBox(window)
+    box.setText(long_text)
+    box.show()
+    QApplication.instance().processEvents()
+    label = box.findChild(QLabel, "qt_msgbox_label")
+    assert label is not None
+    assert label.wordWrap()
+    # the dialog stays within the screen and the text needs more than one line
+    screen_width = window.screen().availableGeometry().width()
+    assert box.width() <= screen_width
+    assert label.heightForWidth(label.width()) > label.fontMetrics().height()
+    box.close()
