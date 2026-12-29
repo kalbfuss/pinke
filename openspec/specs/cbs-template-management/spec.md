@@ -277,7 +277,7 @@ The system SHALL allow each CBS entry to have an optional type of `direct`, `ind
 - **THEN** the entry is saved with no type and no type label is shown
 
 ### Requirement: Seed types in the built-in SIA BKP template
-The system SHALL assign every entry of the built-in SIA BKP template using the documented BKP chapter and second-level group mapping, with group 58 and all its descendants assigned to `reserves`. The built-in example archive (`examples/SIA-BKP.pinke`) carries the mapped types, so installing the example on an empty database assigns every seed entry its type; startup does not modify seed types of an existing database.
+The built-in example archive `examples/cbs templates/SIA-BKP.pinke` SHALL be the single source of the SIA BKP data: codes, official German titles, parent links, positions, and entry types following the documented BKP chapter and second-level group mapping, with group 58 and all its descendants assigned to `reserves`. Installing the example on an empty database assigns every seed entry its type; startup does not modify seed types of an existing database.
 
 #### Scenario: Fresh built-in template
 - **WHEN** the built-in SIA BKP example is imported into an empty database

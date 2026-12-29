@@ -2,8 +2,9 @@
 
 A CBS (German: Kostenstrukturplan) classifies every expense under a code.
 Templates are stored in the database; the SIA BKP (Baukostenplan) ships as a
-built-in seed with its full hierarchy (see ``bkp_seed.py``). Entries may
-reference a parent entry of the same template, forming a tree.
+built-in template with its full hierarchy, stored as the exported container
+``examples/cbs templates/SIA-BKP.pinke`` and imported on first start. Entries
+may reference a parent entry of the same template, forming a tree.
 """
 from __future__ import annotations
 

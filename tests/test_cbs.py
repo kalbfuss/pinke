@@ -1,10 +1,9 @@
-"""Tests for the CBS model dataclasses, tree helpers, and the BKP seed data."""
+"""Tests for the CBS model dataclasses, tree helpers, and the BKP example archive."""
 from collections import Counter
 import uuid
 
 import pytest
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES, bkp_entry_type
 from pinke.cbs import (
     BUILTIN_SIA_BKP_UUID,
     DEFAULT_TEMPLATE_NAME,
@@ -15,35 +14,59 @@ from pinke.cbs import (
 )
 
 
-def test_bkp_seed_is_the_full_edict_hierarchy():
-    """The bundled BKP seed is the full edict.ch listing: 917 entries, 4 levels."""
-    assert len(BKP_SEED_ENTRIES) == 917
-    codes = [code for code, _title, _parent in BKP_SEED_ENTRIES]
+def _bkp_example_entries():
+    """The canonical BKP data: (code, title, parent_code, entry_type) from the
+    bundled example archive ``examples/cbs templates/SIA-BKP.pinke``."""
+    from pinke.portability import read_container
+    from pinke.storage_portability import (
+        TEMPLATE_EXAMPLES_SUBDIR,
+        default_examples_dir,
+    )
+
+    package = read_container(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke"
+    )
+    entries = package.template.entries
+    by_key = {entry.key: entry for entry in entries}
+    return [
+        (
+            entry.code,
+            entry.description,
+            by_key[entry.parent_key].code if entry.parent_key is not None else None,
+            entry.entry_type,
+        )
+        for entry in entries
+    ]
+
+
+def test_bkp_example_archive_is_the_full_edict_hierarchy():
+    """The bundled BKP example archive is the full edict.ch listing: 917 entries."""
+    entries = _bkp_example_entries()
+    assert len(entries) == 917
+    codes = [code for code, _title, _parent, _type in entries]
     assert len(set(codes)) == len(codes)
-    assert all(title for _code, title, _parent in BKP_SEED_ENTRIES)
+    assert all(title for _code, title, _parent, _type in entries)
     assert DEFAULT_TEMPLATE_NAME == "SIA BKP"
     # main chapters 0-5 and 9 are top-level
-    roots = [code for code, _title, parent in BKP_SEED_ENTRIES if parent is None]
+    roots = [code for code, _title, parent, _type in entries if parent is None]
     assert roots == ["0", "1", "2", "3", "4", "5", "9"]
     # every parent code exists and is listed before its children
     seen = set()
-    for code, _title, parent in BKP_SEED_ENTRIES:
+    for code, _title, parent, _type in entries:
         if parent is not None:
             assert parent in seen
         seen.add(code)
     # spot-check a known chain: 2 -> 21 -> 211 -> 211.0
-    by_code = {code: (title, parent) for code, title, parent in BKP_SEED_ENTRIES}
+    by_code = {code: (title, parent) for code, title, parent, _type in entries}
     assert by_code["2"] == ("Gebäude", None)
     assert by_code["21"] == ("Rohbau 1", "2")
     assert by_code["211"] == ("Baumeisterarbeiten", "21")
     assert by_code["211.1"] == ("Gerüste", "211")
 
 
-def test_bkp_entry_types_cover_all_seed_entries_with_documented_totals():
-    """Every seed entry has exactly one type with the reviewed aggregate counts."""
-    types = {
-        code: bkp_entry_type(code) for code, _title, _parent in BKP_SEED_ENTRIES
-    }
+def test_bkp_example_entry_types_cover_all_entries_with_documented_totals():
+    """Every archived entry has exactly one type with the reviewed aggregate counts."""
+    types = {code: entry_type for code, _title, _parent, entry_type in _bkp_example_entries()}
 
     assert len(types) == 917
     assert Counter(types.values()) == Counter(
@@ -98,14 +121,11 @@ def test_bkp_entry_types_cover_all_seed_entries_with_documented_totals():
         ("211.1", "direct"),
     ],
 )
-def test_bkp_entry_type_representative_chapters_groups_and_descendants(code, expected):
-    assert bkp_entry_type(code) == expected
-
-
-@pytest.mark.parametrize("code", ["", "X", "43", "95", "070"])
-def test_bkp_entry_type_rejects_codes_outside_the_seed_mapping(code):
-    with pytest.raises(KeyError):
-        bkp_entry_type(code)
+def test_bkp_example_entry_types_representative_chapters_groups_and_descendants(
+    code, expected
+):
+    types = {c: t for c, _title, _parent, t in _bkp_example_entries()}
+    assert types[code] == expected
 
 
 def test_builtin_template_uuid_is_the_fixed_canonical_uuid4():
@@ -239,7 +259,7 @@ def test_every_seed_title_is_in_the_compiled_bkp_catalog():
         BKP_DOMAIN, localedir=LOCALE_DIR, languages=["en"]
     )
     catalog = translation._catalog  # msgid -> msgstr of the compiled .mo
-    titles = {title for _code, title, _parent in BKP_SEED_ENTRIES}
+    titles = {title for _code, title, _parent, _type in _bkp_example_entries()}
     assert titles <= set(catalog), f"missing: {sorted(titles - set(catalog))}"
     assert all(catalog[title] for title in titles)
 

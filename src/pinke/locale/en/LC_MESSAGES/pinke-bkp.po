@@ -1,8 +1,9 @@
-# English translations of the built-in BKP seed titles (see bkp_seed.py).
+# English translations of the built-in BKP seed titles (see the bundled
+# example archive examples/cbs templates/SIA-BKP.pinke).
 # msgid is the official German title stored in the database; msgstr is the
 # English title. German needs no catalog: the msgid already is the German
-# title. Generated from the seed glossary once; extend by hand when
-# bkp_seed.py gains new titles.
+# title. Generated from the seed glossary once; extend by hand when the
+# example archive gains new titles.
 #
 msgid ""
 msgstr ""
