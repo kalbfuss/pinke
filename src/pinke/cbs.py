@@ -8,6 +8,7 @@ reference a parent entry of the same template, forming a tree.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from pinke.i18n import bkp_tr
 from pinke.models import LineItem, converted_total, generate_uuid4
@@ -49,6 +50,10 @@ class CbsTemplate:
     id: int | None = None
     uuid: str | None = None
     """Permanent identity: fixed for the built-in template, random for users."""
+    created_at: datetime | None = None
+    """UTC creation time; set once at creation and never changed."""
+    last_modified: datetime | None = None
+    """UTC time of the last change to the template or its entries."""
     description: str = ""
     folder_id: int | None = None
     """The template folder containing this template (None = top level)."""

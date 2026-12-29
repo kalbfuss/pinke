@@ -32,7 +32,7 @@ from pinke.cbs import (
     localized_entry_title,
     sort_entries_tree,
 )
-from pinke.i18n import tr
+from pinke.i18n import format_timestamp, tr
 from pinke.models import Folder, LineItem, Project, format_amount
 from pinke.validation import ValidationError, parse_number
 from pinke.uistyle import make_error_label
@@ -106,6 +106,15 @@ def selected_unit_code(combo: QComboBox) -> str:
     return str(data) if data is not None else ""
 
 
+TIMESTAMP_PLACEHOLDER = "—"
+"""Shown in the read-only timestamp fields while the object is not stored yet."""
+
+
+def timestamp_text(value) -> str:
+    """The locale-formatted timestamp, or the placeholder dash when unset."""
+    return format_timestamp(value) or TIMESTAMP_PLACEHOLDER
+
+
 class EditorPanelBase(QWidget):
     """Shared scaffolding of the editor panels.
 
@@ -161,7 +170,8 @@ class ProjectEditorPanel(EditorPanelBase):
     owning ``ProjectListScreen`` reads ``field_values()`` and calls the
     storage. Built top to bottom: the X close button in the top-right
     corner, the form (Name, Folder, CBS template, Currency, Sponsor, Project
-    manager, Location), the push-mode ``DescriptionField`` for the short
+    manager, Location, plus the read-only Created/Last modified timestamps),
+    the push-mode ``DescriptionField`` for the short
     description (height dragged at its bottom edge, persisted, pushing the
     content below down), the Subprojects section, the Project phases section
     (each a label, a Pos./Name table, and an Add/Edit/Delete row), and last
@@ -216,6 +226,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.sponsor_label = QLabel()
         self.manager_label = QLabel()
         self.location_label = QLabel()
+        self.created_label = QLabel()
+        self.modified_label = QLabel()
         for label in (
             self.name_label,
             self.folder_label,
@@ -224,6 +236,8 @@ class ProjectEditorPanel(EditorPanelBase):
             self.sponsor_label,
             self.manager_label,
             self.location_label,
+            self.created_label,
+            self.modified_label,
         ):
             label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
@@ -233,6 +247,11 @@ class ProjectEditorPanel(EditorPanelBase):
         self.sponsor_input = QLineEdit()
         self.manager_input = QLineEdit()
         self.location_input = QLineEdit()
+        self.created_value = QLabel()
+        self.modified_value = QLabel()
+        for value in (self.created_value, self.modified_value):
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            value.setWordWrap(True)
 
     def _build_form(self) -> QWidget:
         """Assemble the form widget with the fields in display order."""
@@ -245,6 +264,8 @@ class ProjectEditorPanel(EditorPanelBase):
         form.addRow(self.sponsor_label, self.sponsor_input)
         form.addRow(self.manager_label, self.manager_input)
         form.addRow(self.location_label, self.location_input)
+        form.addRow(self.created_label, self.created_value)
+        form.addRow(self.modified_label, self.modified_value)
         return form_widget
 
     def _make_list_tree(self) -> ReorderableTree:
@@ -365,6 +386,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.sponsor_label.setText(tr("Sponsor"))
         self.manager_label.setText(tr("Project manager"))
         self.location_label.setText(tr("Location"))
+        self.created_label.setText(tr("Created"))
+        self.modified_label.setText(tr("Last modified"))
         self.description_label.setText(tr("Short description"))
         self.subprojects_label.setText(tr("Subprojects"))
         retranslate_tree(self.subprojects_tree)
@@ -459,6 +482,8 @@ class ProjectEditorPanel(EditorPanelBase):
         self.delete_button.setVisible(False)
         self._set_subprojects_visible(False)
         self._set_phases_visible(False)
+        self.created_value.setText(TIMESTAMP_PLACEHOLDER)
+        self.modified_value.setText(TIMESTAMP_PLACEHOLDER)
         self.set_error("")
 
     def show_project(self, project: Project) -> None:
@@ -481,6 +506,8 @@ class ProjectEditorPanel(EditorPanelBase):
             self.currency_combo.setCurrentIndex(index)
         self._load_folders()
         self._select_folder(project.folder_id)
+        self.created_value.setText(timestamp_text(project.created_at))
+        self.modified_value.setText(timestamp_text(project.last_modified))
         self.delete_button.setVisible(True)
         self._set_subprojects_visible(True)
         self.refresh_subprojects()
@@ -705,13 +732,14 @@ class FolderEditorPanel(EditorPanelBase):
 
 
 class CbsTemplateEditorPanel(EditorPanelBase):
-    """Editable detail panel for one CBS template: name and description.
+    """Editable detail panel for one CBS template: name, description, timestamps.
 
     Analogous to ``FolderEditorPanel``: pure presentation and user input; the
     owning ``CbsManagerScreen`` reads the fields and calls the storage. Two
     modes: creating a template (``show_new``) and editing an existing one
-    (``show_template``). All texts go through ``tr()`` and follow the active
-    language.
+    (``show_template``). Besides the editable name and description, the panel
+    shows the read-only Created/Last modified timestamps, locale-formatted.
+    All texts go through ``tr()`` and follow the active language.
     """
 
     def __init__(
@@ -728,10 +756,21 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.name_label = QLabel()
         self.name_label.setWordWrap(True)  # longer translations wrap, not clip
         self.name_input = QLineEdit()
+        self.created_label = QLabel()
+        self.modified_label = QLabel()
+        self.created_value = QLabel()
+        self.modified_value = QLabel()
+        for label in (self.created_label, self.modified_label):
+            label.setWordWrap(True)
+        for value in (self.created_value, self.modified_value):
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            value.setWordWrap(True)
 
         form_widget = QWidget()
         form = QFormLayout(form_widget)
         form.addRow(self.name_label, self.name_input)
+        form.addRow(self.created_label, self.created_value)
+        form.addRow(self.modified_label, self.modified_value)
 
         self.description = DescriptionField(
             settings,
@@ -756,6 +795,8 @@ class CbsTemplateEditorPanel(EditorPanelBase):
     def retranslate(self) -> None:
         """Re-apply the active language to all texts of the panel."""
         self.name_label.setText(tr("Name"))
+        self.created_label.setText(tr("Created"))
+        self.modified_label.setText(tr("Last modified"))
         self.description_label.setText(tr("Description"))
         self.name_input.setPlaceholderText(tr("Template name"))
         self.save_button.setText(tr("Save"))
@@ -769,6 +810,8 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.folder_id = folder_id
         self.name_input.clear()
         self.description_edit.clear()
+        self.created_value.setText(TIMESTAMP_PLACEHOLDER)
+        self.modified_value.setText(TIMESTAMP_PLACEHOLDER)
         self.delete_button.setVisible(False)
         self.set_error("")
 
@@ -779,6 +822,8 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.folder_id = template.folder_id
         self.name_input.setText(template.name)
         self.description_edit.setPlainText(template.description)
+        self.created_value.setText(timestamp_text(template.created_at))
+        self.modified_value.setText(timestamp_text(template.last_modified))
         self.delete_button.setVisible(True)
         self.set_error("")
 

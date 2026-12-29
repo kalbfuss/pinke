@@ -1,4 +1,6 @@
 """Tests for the i18n module: gettext lookup, fallback, and language resolution."""
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,7 @@ from pinke.i18n import (
     current_thousands_separator,
     decimal_separator_override,
     format_number,
+    format_timestamp,
     group_separator_override,
     language_choices,
     resolve_language,
@@ -154,6 +157,34 @@ def test_amount_locale_uses_language_separators():
     locale = amount_locale()
     assert locale.decimalPoint() == ","
     assert locale.groupSeparator() == "."
+
+
+def test_format_timestamp_none_renders_empty():
+    """A missing timestamp renders as an empty string (panels show a dash)."""
+    assert format_timestamp(None) == ""
+
+
+def test_format_timestamp_follows_the_language_locale(monkeypatch):
+    """Timestamps render in local time with the active language's short format."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    moment = datetime(2026, 12, 29, 13, 5, tzinfo=timezone.utc)
+
+    set_language(ENGLISH)
+    # Qt renders a narrow no-break space ( ) before the AM/PM marker
+    assert format_timestamp(moment) == "12/29/26 1:05 PM"
+
+    set_language(GERMAN)
+    assert format_timestamp(moment) == "29.12.26 13:05"
+
+
+def test_format_timestamp_converts_utc_to_local_time(monkeypatch):
+    """A UTC timestamp is shown in the system's local timezone."""
+    monkeypatch.setenv("TZ", "Europe/Zurich")  # CET = UTC+1 in December
+    time.tzset()
+    moment = datetime(2026, 12, 29, 13, 5, tzinfo=timezone.utc)
+    set_language(GERMAN)
+    assert format_timestamp(moment) == "29.12.26 14:05"
 
 
 def test_amount_locale_omits_group_separator_when_disabled():

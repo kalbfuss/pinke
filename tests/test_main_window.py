@@ -346,6 +346,9 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
     assert win.tabs.tabText(0) == "Projekte"
 
     project = make_project(win, "Demo")
+    select_tree_row(win.overview.tree, 0)
+    assert win.overview.panel.created_label.text() == "Erstellt"
+    assert win.overview.panel.modified_label.text() == "Zuletzt geändert"
     detail = open_project_tab(win, project)
     assert tree_headers(detail.items_tree) == [
         "CBS-Code",
@@ -387,6 +390,9 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Wiederholen",
     ]
     template = win.storage.list_templates()[0]
+    win.cbs_overview.tree.setCurrentItem(win.cbs_overview._items[("template", template.id)])
+    assert win.cbs_overview.panel.created_label.text() == "Erstellt"
+    assert win.cbs_overview.panel.modified_label.text() == "Zuletzt geändert"
     win.open_template(template)
     screen = win._template_tabs[template.id]
     assert tree_headers(screen.entries_tree) == ["Code", "Beschreibung"]

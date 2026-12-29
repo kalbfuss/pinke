@@ -1,6 +1,7 @@
 """Tests for the CBS template manager and CBS entries screens."""
 from PySide6.QtCore import Qt
 
+from pinke.i18n import format_timestamp
 from pinke.ui_helpers import TOP_LEVEL_LABEL
 from ui_helpers import (
     action_texts,
@@ -126,6 +127,25 @@ def test_cbs_overview_double_click_opens_editor_tab(window):
     before = window.tabs.count()
     cbs.tree.itemDoubleClicked.emit(cbs._items[("folder", window.storage.list_folders("template")[0].id)], 0)
     assert window.tabs.count() == before
+
+
+def test_cbs_template_panel_shows_locale_formatted_timestamps(window):
+    """The template detail panel shows read-only Created/Last modified."""
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    template = window.storage.create_template("T")
+    cbs.refresh()
+    _cbs_select(cbs, "template", template.id)
+    assert cbs.panel.created_label.text() == "Created"
+    assert cbs.panel.modified_label.text() == "Last modified"
+    assert cbs.panel.created_value.text() == format_timestamp(template.created_at)
+    assert cbs.panel.modified_value.text() == format_timestamp(template.last_modified)
+
+    # create mode (nothing stored yet) shows the placeholder dash
+    cbs.add_template()
+    assert cbs.panel.creating
+    assert cbs.panel.created_value.text() == "—"
+    assert cbs.panel.modified_value.text() == "—"
 
 
 def test_cbs_template_folders_organize_the_tree(window, qapp):

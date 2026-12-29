@@ -2406,3 +2406,138 @@ def test_migration_from_pre_use_unit_database(tmp_path):
         assert s.line_items_for_project(p.id)[0].use_unit is True
     finally:
         s.close()
+
+
+# -- created / last-modified timestamps ------------------------------------
+
+
+def _patch_clock(monkeypatch):
+    """Replace the storage UTC clock with a deterministic advancing one."""
+    from datetime import datetime, timedelta, timezone
+
+    state = {"now": datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)}
+
+    def fake_utcnow_iso():
+        state["now"] += timedelta(seconds=1)
+        return state["now"].isoformat()
+
+    monkeypatch.setattr("pinke.storage._utcnow_iso", fake_utcnow_iso)
+    return state
+
+
+def test_project_timestamps_created_once_and_bumped_on_changes(storage, monkeypatch):
+    """Created is set once; Last modified bumps on project and line-item changes."""
+    _patch_clock(monkeypatch)
+    p = storage.create_project("Demo")
+    assert p.created_at == p.last_modified
+    created = p.created_at
+
+    storage.update_project(p.id, "Demo2", p.cbs_template_id)
+    p2 = storage.get_project(p.id)
+    assert p2.last_modified > created
+    assert p2.created_at == created
+
+    item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    storage.update_line_item(item.id, "b", 2, 20.0, "011")
+    storage.set_allocations(item.id, [])
+    storage.delete_line_item(item.id)
+    p3 = storage.get_project(p.id)
+    assert p3.last_modified > p2.last_modified
+    assert p3.created_at == created
+
+    folder = storage.create_folder("F")
+    storage.move_project(p.id, folder.id)  # a real move into a folder
+    p4 = storage.get_project(p.id)
+    assert p4.last_modified > p3.last_modified
+    assert p4.created_at == created
+
+
+def test_template_timestamps_created_once_and_bumped_on_entry_changes(storage, monkeypatch):
+    """Created is set once; Last modified bumps on template and CBS-entry changes."""
+    _patch_clock(monkeypatch)
+    t = storage.create_template("T")
+    assert t.created_at == t.last_modified
+    created = t.created_at
+
+    entry = storage.add_entry(t.id, "A", "Alpha")
+    t2 = storage.get_template(t.id)
+    assert t2.last_modified > created
+    assert t2.created_at == created
+
+    storage.update_entry(entry.id, "A", "Beta")
+    storage.copy_entry(entry.id)
+    storage.delete_entry(entry.id)
+    t3 = storage.get_template(t.id)
+    assert t3.last_modified > t2.last_modified
+    assert t3.created_at == created
+
+    storage.update_template(t.id, "T2")
+    storage.move_template(t.id, None)
+    t4 = storage.get_template(t.id)
+    assert t4.last_modified > t3.last_modified
+    assert t4.created_at == created
+
+
+def test_copies_get_fresh_timestamps(storage, monkeypatch):
+    """A copied project/template is a new object with its own creation time."""
+    _patch_clock(monkeypatch)
+    p = storage.create_project("P")
+    storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    clone = storage.copy_project(p.id, None)
+    assert clone.created_at == clone.last_modified
+    assert clone.created_at > p.last_modified
+
+    t = storage.create_template("T")
+    storage.add_entry(t.id, "A")
+    tclone = storage.copy_template(t.id)
+    assert tclone.created_at == tclone.last_modified
+    assert tclone.created_at > t.last_modified
+
+
+def test_snapshot_roundtrip_keeps_timestamps(storage):
+    """Undo snapshots carry the timestamp columns like any other column."""
+    p = storage.create_project("P")
+    state = storage.snapshot()
+    assert state["projects"][p.id]["created_at"] is not None
+    assert state["projects"][p.id]["last_modified"] is not None
+    storage.update_project(p.id, "P2", p.cbs_template_id)
+    assert storage.get_project(p.id).last_modified > p.last_modified
+    storage.restore(state)
+    restored = storage.get_project(p.id)
+    assert restored.created_at == p.created_at
+    assert restored.last_modified == p.last_modified
+
+
+def test_migration_backfills_timestamps_on_legacy_database(tmp_path):
+    """Old databases gain the timestamp columns: projects keep created_at as
+    last_modified, templates get both backfilled."""
+    db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
+        " created_at TEXT NOT NULL, cbs_template_id INTEGER, sponsor TEXT NOT NULL DEFAULT '',"
+        " project_manager TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '',"
+        " description TEXT NOT NULL DEFAULT '', folder_id INTEGER, position INTEGER,"
+        " currency_code TEXT, uuid TEXT);"
+        "CREATE TABLE cbs_templates (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " name TEXT NOT NULL UNIQUE, is_builtin BOOLEAN NOT NULL DEFAULT 0, uuid TEXT,"
+        " description TEXT NOT NULL DEFAULT '', folder_id INTEGER, position INTEGER);"
+        "INSERT INTO projects (name, created_at) VALUES ('Old', '2020-01-01 10:00:00');"
+        "INSERT INTO cbs_templates (name, is_builtin) VALUES ('SIA BKP', 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        p = s.list_projects()[0]
+        assert p.created_at.year == 2020  # the known creation time is kept
+        assert p.last_modified == p.created_at  # legacy rows: modified = created
+        builtin = [t for t in s.list_templates() if t.is_builtin][0]
+        assert builtin.created_at is not None
+        assert builtin.last_modified is not None
+        # new rows on the migrated database carry timestamps as usual
+        t = s.create_template("New")
+        assert t.created_at == t.last_modified
+    finally:
+        s.close()
