@@ -83,7 +83,7 @@ overview tab.
 - **THEN** a dialog with application information is shown
 
 ### Requirement: Toolbar with the screen's primary actions
-The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, and Add template actions SHALL use the same large white page icon with a plus badge. On the project overview, the CBS templates action SHALL use a hierarchical-list icon.
+The system SHALL show a toolbar (QToolBar) directly below the menu bar whose actions are icons with tooltips instead of text buttons. The toolbar SHALL show the primary actions of the active tab's view, each exactly once as QActions. On project detail tabs, the Exchange rates action SHALL use a euro sign (€) as its icon. The Add project, Add item, Add template, and CBS editor Add actions SHALL use the same large white page icon with a plus badge. On the project overview, the CBS templates action SHALL use a hierarchical-list icon.
 
 #### Scenario: Toolbar on the project list
 - **WHEN** the project overview tab is active
@@ -99,7 +99,7 @@ The system SHALL show a toolbar (QToolBar) directly below the menu bar whose act
 
 #### Scenario: Toolbar on the CBS editor
 - **WHEN** the entry view of a template is displayed in its tab
-- **THEN** the toolbar shows icon actions with tooltips for Add, Up, Down, In, Out, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level…, each exactly once, and they act on the selected entry node
+- **THEN** the toolbar shows icon actions with tooltips for Add (displayed as the same large white page with a plus badge as Add project), Up, Down, In, Out, Delete, Copy, Cut, Paste, Duplicate, Expand all, Collapse all, Expand to level…, each exactly once, and they act on the selected entry node
 
 ### Requirement: Permanent project overview tab
 The system SHALL present the project overview as a tab that is always present and cannot be closed.

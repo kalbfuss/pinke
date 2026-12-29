@@ -79,6 +79,18 @@ def test_cbs_templates_toolbar_icon_and_navigation(window):
     assert window.tabs.currentWidget() is window.cbs_overview
 
 
+def test_cbs_editor_add_action_uses_page_with_plus_icon(window):
+    """The CBS entry editor's Add action shows the same page-with-plus icon as Add project."""
+    from pinke.ui_helpers import make_page_with_plus_icon
+
+    template = window.storage.create_template("T")
+    window.open_template(template)
+    action = next(a for a in window.toolbar.actions() if a.text() == "Add")
+    expected = make_page_with_plus_icon().pixmap(32, 32).toImage()
+    assert action.icon().pixmap(32, 32).toImage() == expected
+    assert action.toolTip() == "Add"
+
+
 def test_menu_new_project_opens_detail_panel(window):
     menu_action(window, "File", "New project").trigger()
     panel = window.overview.panel

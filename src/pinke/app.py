@@ -683,7 +683,7 @@ class MainWindow(QMainWindow):
             ]
         if isinstance(widget, CbsEntriesScreen):
             return [
-                ActionSpec("add", tr("Add"), QStyle.SP_FileDialogNewFolder, widget.add_entry),
+                ActionSpec("add", tr("Add"), make_page_with_plus_icon(), widget.add_entry),
                 ActionSpec("up", tr("Up"), QStyle.SP_ArrowUp, lambda: widget.move_selected(-1), (QKeySequence("Alt+Up"),)),
                 ActionSpec("down", tr("Down"), QStyle.SP_ArrowDown, lambda: widget.move_selected(1), (QKeySequence("Alt+Down"),)),
                 ActionSpec("in", tr("In"), QStyle.SP_ArrowForward, widget.indent_selected, (QKeySequence("Alt+Right"),)),
