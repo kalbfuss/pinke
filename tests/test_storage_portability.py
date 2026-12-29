@@ -828,79 +828,112 @@ def test_import_project_with_builtin_template_never_duplicates_seed(storage, tmp
 # -- first-start examples import -------------------------------------------
 
 
-def test_install_example_templates_imports_into_examples_folder(tmp_path):
-    """An empty database gets the Examples folder with the built-in SIA BKP."""
+def test_install_examples_imports_into_examples_folders(tmp_path):
+    """An empty database gets both Examples folders: SIA BKP plus 3 projects."""
     from pinke.storage_portability import (
         EXAMPLES_FOLDER_NAME,
         default_examples_dir,
-        install_example_templates,
+        install_examples,
     )
 
     target = Storage(tmp_path / "empty.db")
     try:
         assert target.list_templates() == []
-        imported = install_example_templates(target, default_examples_dir())
-        assert imported == ["SIA BKP"]
-        folders = target.list_folders("template")
-        assert [f.name for f in folders] == [EXAMPLES_FOLDER_NAME]
+        imported = install_examples(target, default_examples_dir())
+        assert imported[0] == "SIA BKP"  # templates first …
+        assert imported[1:] == [  # … then the project examples, sorted by file
+            "Bürogebäude mit Kantine",
+            "Produktionsgebäude",
+            "Produktionszelle in bestehendem Gebäude",
+        ]
+        template_folders = target.list_folders("template")
+        assert [f.name for f in template_folders] == [EXAMPLES_FOLDER_NAME]
+        project_folders = target.list_folders("project")
+        assert [f.name for f in project_folders] == [EXAMPLES_FOLDER_NAME]
         builtin = [t for t in target.list_templates() if t.is_builtin][0]
         assert builtin.name == "SIA BKP"
         assert builtin.uuid == BUILTIN_SIA_BKP_UUID
-        assert builtin.folder_id == folders[0].id
+        assert builtin.folder_id == template_folders[0].id
         assert builtin.description  # the built-in seed description
         entries = target.entries_for_template(builtin.id)
         assert len(entries) == 917
         by_code = {e.code: e for e in entries}
         assert by_code["21"].parent_id == by_code["2"].id
         assert by_code["58"].entry_type == "reserves"
+        # every example project sits in the project "Examples" folder and
+        # references the built-in template; each has line items with BKP codes
+        projects = target.list_projects()
+        assert len(projects) == 3
+        for project in projects:
+            assert project.folder_id == project_folders[0].id
+            assert project.cbs_template_id == builtin.id
+            items = target.line_items_for_project(project.id)
+            assert items and all(i.cbs_code for i in items)
+            assert target.project_total(project.id) > 0
         # a second run on the now non-empty database is a no-op
-        assert install_example_templates(target, default_examples_dir()) == []
+        assert install_examples(target, default_examples_dir()) == []
         assert len(target.list_folders("template")) == 1
+        assert len(target.list_folders("project")) == 1
+        assert len(target.list_projects()) == 3
     finally:
         target.close()
 
 
-def test_install_example_templates_noop_without_examples_dir(tmp_path):
+def test_install_examples_noop_without_examples_dir(tmp_path):
     """A missing examples directory leaves an empty database untouched."""
-    from pinke.storage_portability import install_example_templates
+    from pinke.storage_portability import install_examples
 
     target = Storage(tmp_path / "empty.db")
     try:
-        assert install_example_templates(target, tmp_path / "no-such-dir") == []
+        assert install_examples(target, tmp_path / "no-such-dir") == []
         assert target.list_templates() == []
+        assert target.list_projects() == []
         assert target.list_folders("template") == []
+        assert target.list_folders("project") == []
     finally:
         target.close()
 
 
-def test_install_example_templates_skips_non_template_containers(tmp_path):
-    """Only template-kind .pinke containers are imported; others are skipped."""
+def test_install_examples_skips_wrong_kind_containers(tmp_path):
+    """Each subfolder imports only its own kind; the other kind is skipped."""
+    import shutil
+
     from pinke.portability import write_container
     from pinke.storage_portability import (
         EXAMPLES_FOLDER_NAME,
+        PROJECT_EXAMPLES_SUBDIR,
+        TEMPLATE_EXAMPLES_SUBDIR,
         default_examples_dir,
-        install_example_templates,
+        install_examples,
     )
 
     examples = tmp_path / "examples"
-    examples.mkdir()
-    # a project-kind container must not be imported as a template
+    (examples / TEMPLATE_EXAMPLES_SUBDIR).mkdir(parents=True)
+    (examples / PROJECT_EXAMPLES_SUBDIR).mkdir(parents=True)
+    # a project-kind container in "cbs templates" must be skipped there …
     source = fresh_storage(tmp_path / "source.db")
     project = source.create_project("Example project")
-    write_container(examples / "a-project.pinke", source.build_project_export(project.id, include_template=False))
-    source.close()
-    # the real template example, copied in under another name
-    import shutil
-
+    write_container(
+        examples / TEMPLATE_EXAMPLES_SUBDIR / "a-project.pinke",
+        source.build_project_export(project.id, include_template=False),
+    )
+    # … and a template container in "projects" must be skipped there
     shutil.copyfile(
-        default_examples_dir() / "SIA-BKP.pinke", examples / "z-bkp.pinke"
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
+        examples / PROJECT_EXAMPLES_SUBDIR / "z-bkp.pinke",
+    )
+    source.close()
+    shutil.copyfile(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
+        examples / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke",
     )
     target = Storage(tmp_path / "empty.db")
     try:
-        imported = install_example_templates(target, examples)
-        assert imported == ["SIA BKP"]  # the project container was skipped
+        imported = install_examples(target, examples)
+        assert imported == ["SIA BKP"]  # only the template from its subfolder
         assert not target.list_projects()
         assert [f.name for f in target.list_folders("template")] == [EXAMPLES_FOLDER_NAME]
+        assert target.list_folders("project") == []  # no project folder created
         assert len(target.list_templates()) == 1
     finally:
         target.close()
@@ -910,13 +943,15 @@ def test_import_builtin_archive_installs_missing_builtin(tmp_path):
     """A built-in template archive installs the built-in row when none exists."""
     from pinke.storage_portability import (
         EXAMPLES_FOLDER_NAME,
+        TEMPLATE_EXAMPLES_SUBDIR,
         default_examples_dir,
-        install_example_templates,
     )
     from pinke.portability import read_container
 
     source = fresh_storage(tmp_path / "source.db")
-    package = read_container(default_examples_dir() / "SIA-BKP.pinke")
+    package = read_container(
+        default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR / "SIA-BKP.pinke"
+    )
     source.close()
     target = Storage(tmp_path / "target.db")
     try:

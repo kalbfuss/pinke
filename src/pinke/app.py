@@ -49,7 +49,7 @@ from pinke.i18n import (
 )
 from pinke.models import Project
 from pinke.storage import DatabaseState, Storage
-from pinke.storage_portability import default_examples_dir, install_example_templates
+from pinke.storage_portability import default_examples_dir, install_examples
 from pinke.undo import (
     DEFAULT_MAX_UNDO_STEPS,
     UNDO_STEPS_SETTING_KEY,
@@ -200,10 +200,11 @@ class MainWindow(QMainWindow):
         self.undo_stack = UndoStack(
             self._settings_int(UNDO_STEPS_SETTING_KEY, DEFAULT_MAX_UNDO_STEPS)
         )
-        # on first start with an empty database, import the bundled example
-        # templates from <workspace>/examples into a template folder "Examples"
+        # on first start with an empty database, import the bundled examples
+        # from <workspace>/examples into "Examples" folders (templates first,
+        # then projects)
         storage = Storage(str(db_path))
-        install_example_templates(storage, default_examples_dir())
+        install_examples(storage, default_examples_dir())
         # the facade records every data change made through this object
         self.storage = UndoableStorage(
             storage, self.undo_stack, on_record=self._update_undo_actions

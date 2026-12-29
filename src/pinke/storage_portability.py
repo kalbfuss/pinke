@@ -48,7 +48,13 @@ if TYPE_CHECKING:
     from pinke.storage import Storage
 
 EXAMPLES_FOLDER_NAME = "Examples"
-"""Name of the template folder the bundled example templates are imported into."""
+"""Name of the overview folders the bundled examples are imported into."""
+
+TEMPLATE_EXAMPLES_SUBDIR = "cbs templates"
+"""Subfolder of ``<workspace>/examples`` holding the CBS template containers."""
+
+PROJECT_EXAMPLES_SUBDIR = "projects"
+"""Subfolder of ``<workspace>/examples`` holding the project containers."""
 
 
 def default_examples_dir() -> Path:
@@ -61,15 +67,19 @@ def default_examples_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "examples"
 
 
-def install_example_templates(storage: "Storage", examples_dir: Path) -> list[str]:
-    """Import the bundled example templates into a still-empty database.
+def install_examples(storage: "Storage", examples_dir: Path) -> list[str]:
+    """Import the bundled examples into a still-empty database.
 
     Runs once per database: when the database has no projects, templates, or
-    folders yet, a template folder "Examples" is created and every
-    ``*.pinke`` template container in ``examples_dir`` is imported into it
-    (sorted by filename); non-template containers are skipped. Returns the
-    imported template names. A missing directory or a non-empty database is a
-    no-op and returns an empty list.
+    folders yet, every ``*.pinke`` template container in
+    ``<examples_dir>/cbs templates`` is imported into a template folder
+    "Examples", and then every project container in ``<examples_dir>/projects``
+    into a project folder "Examples" (templates first, so project packages
+    resolve the built-in template by UUID). Within each subfolder the
+    containers are imported sorted by filename; containers of the other kind
+    and missing subfolders are skipped. Returns the imported object names,
+    templates first. A missing examples directory or a non-empty database is
+    a no-op and returns an empty list.
     """
     if (
         storage.list_projects()
@@ -81,17 +91,24 @@ def install_example_templates(storage: "Storage", examples_dir: Path) -> list[st
     if not examples_dir.is_dir():
         return []
     imported: list[str] = []
-    folder_id: int | None = None
-    for path in sorted(examples_dir.glob("*.pinke")):
-        package = read_container(path)
-        if package.manifest.kind != "template" or package.template is None:
+    for subdir, kind, expected in (
+        (TEMPLATE_EXAMPLES_SUBDIR, "template", "template"),
+        (PROJECT_EXAMPLES_SUBDIR, "project", "project"),
+    ):
+        folder = examples_dir / subdir
+        if not folder.is_dir():
             continue
-        if folder_id is None:
-            folder_id = storage.create_folder(EXAMPLES_FOLDER_NAME, kind="template").id
-        inspection = storage.apply_portability_import(
-            package, expected_kind="template", target_folder_id=folder_id
-        )
-        imported.append(inspection.object_name)
+        folder_id: int | None = None
+        for path in sorted(folder.glob("*.pinke")):
+            package = read_container(path)
+            if package.manifest.kind != expected:
+                continue
+            if folder_id is None:
+                folder_id = storage.create_folder(EXAMPLES_FOLDER_NAME, kind=kind).id
+            inspection = storage.apply_portability_import(
+                package, expected_kind=expected, target_folder_id=folder_id
+            )
+            imported.append(inspection.object_name)
     return imported
 
 

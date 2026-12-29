@@ -9,7 +9,11 @@ from PySide6.QtWidgets import QApplication
 from pinke.app import MainWindow
 from pinke.i18n import LANGUAGE_SETTING_KEY
 from pinke.storage import Storage
-from pinke.storage_portability import default_examples_dir, install_example_templates
+from pinke.storage_portability import (
+    TEMPLATE_EXAMPLES_SUBDIR,
+    default_examples_dir,
+    install_examples,
+)
 
 OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "Total"]
 
@@ -17,25 +21,44 @@ OVERVIEW_HEADERS = ["Name", "CBS", "Sponsor", "Project manager", "Location", "To
 TOTAL_COLUMN = 5
 
 _SEEDED_DB_PATH: Path | None = None
+_TEMPLATE_ONLY_EXAMPLES_DIR: Path | None = None
+
+
+def _template_only_examples_dir() -> Path:
+    """A temp examples dir mirroring only ``cbs templates`` (no project examples).
+
+    The seed database represents the app state after the template examples were
+    imported; the full first-start import (templates plus project examples) is
+    covered by dedicated installer and main-window tests.
+    """
+    global _TEMPLATE_ONLY_EXAMPLES_DIR
+    if _TEMPLATE_ONLY_EXAMPLES_DIR is None:
+        directory = Path(tempfile.mkdtemp(prefix="pinke-test-examples-"))
+        shutil.copytree(
+            default_examples_dir() / TEMPLATE_EXAMPLES_SUBDIR,
+            directory / TEMPLATE_EXAMPLES_SUBDIR,
+        )
+        _TEMPLATE_ONLY_EXAMPLES_DIR = directory
+    return _TEMPLATE_ONLY_EXAMPLES_DIR
 
 
 def seeded_db_copy(tmp_path, name="app.db"):
     """Copy a once-initialized database to a fresh per-test path.
 
     The template database is initialized lazily with the real ``Storage``
-    plus the first-start examples import on first use per process, so its
-    initial state is identical to a fresh database after first start: schema,
-    currencies, the "Examples" folder, and the built-in template. Copying
-    avoids repeating the expensive import for every test while keeping each
-    test's database isolated. An existing destination is left untouched so
-    that reopening a persisted database keeps working.
+    plus the first-start template-examples import on first use per process, so
+    its initial state is identical to a fresh database after first start:
+    schema, currencies, the template "Examples" folder, and the built-in
+    template. Copying avoids repeating the expensive import for every test
+    while keeping each test's database isolated. An existing destination is
+    left untouched so that reopening a persisted database keeps working.
     """
     global _SEEDED_DB_PATH
     if _SEEDED_DB_PATH is None:
         directory = Path(tempfile.mkdtemp(prefix="pinke-test-seed-"))
         _SEEDED_DB_PATH = directory / "seed.db"
         seed = Storage(_SEEDED_DB_PATH)
-        install_example_templates(seed, default_examples_dir())
+        install_examples(seed, _template_only_examples_dir())
         seed.close()
     destination = Path(tmp_path) / name
     if not destination.exists():
@@ -47,11 +70,12 @@ def fresh_storage(path):
     """Open a fresh ``Storage`` at ``path`` with the first-start examples import.
 
     Mirrors what the application does on first start with an empty database,
-    so tests see the same initial state: schema, currencies, the "Examples"
-    folder, and the built-in SIA BKP template inside it.
+    so tests see the same initial state: schema, currencies, the template
+    "Examples" folder, and the built-in SIA BKP template inside it (template
+    examples only — the project examples are covered by installer tests).
     """
     storage = Storage(path)
-    install_example_templates(storage, default_examples_dir())
+    install_examples(storage, _template_only_examples_dir())
     return storage
 
 

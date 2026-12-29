@@ -1185,3 +1185,39 @@ def test_message_box_text_wraps_and_stays_visible(window):
     assert box.width() <= screen_width
     assert label.heightForWidth(label.width()) > label.fontMetrics().height()
     box.close()
+
+
+def test_first_start_imports_examples_on_empty_database(tmp_path, qtbot):
+    """A MainWindow on a brand-new empty database imports the bundled examples.
+
+    The template examples from <workspace>/examples/cbs templates land in a
+    template folder "Examples" (the built-in SIA BKP with its fixed UUID), then
+    the project examples from examples/projects land in a project folder
+    "Examples", each referencing the built-in template. The import is initial
+    data and leaves no undo entry.
+    """
+    win = MainWindow(str(tmp_path / "fresh.db"), settings=make_settings(tmp_path))
+    qtbot.addWidget(win)
+    try:
+        builtin = [t for t in win.storage.list_templates() if t.is_builtin][0]
+        assert builtin.name == "SIA BKP"
+        template_folders = win.storage.list_folders("template")
+        assert [f.name for f in template_folders] == ["Examples"]
+        assert builtin.folder_id == template_folders[0].id
+        assert len(win.storage.entries_for_template(builtin.id)) == 917
+
+        project_folders = win.storage.list_folders("project")
+        assert [f.name for f in project_folders] == ["Examples"]
+        projects = win.storage.list_projects()
+        assert [p.name for p in projects] == [
+            "Bürogebäude mit Kantine",
+            "Produktionsgebäude",
+            "Produktionszelle in bestehendem Gebäude",
+        ]
+        assert all(p.folder_id == project_folders[0].id for p in projects)
+        assert all(p.cbs_template_id == builtin.id for p in projects)
+        assert all(win.storage.project_total(p.id) > 0 for p in projects)
+
+        assert not win.undo_stack.can_undo()
+    finally:
+        win.close()
