@@ -252,12 +252,8 @@ tab order follows the visual order.
 - **WHEN** the user navigates the detail panel by keyboard
 - **THEN** the focus order follows the visual order (close symbol, then fields, then buttons)
 
-### Requirement: Menu bar mirrors the active tab's toolbar actions
-The system SHALL show, next to the File/CBS/Help menus, an Actions menu that lists the active tab's toolbar actions (same labels and icons, rebuilt on every tab change) plus Undo and Redo after a separator, and an Edit menu with the usual entries: Undo, Redo, a separator, then Cut, Copy, Paste, Duplicate, and Delete. The clipboard/delete entries of the Edit menu SHALL be the active tab's own actions when the tab provides them (so the menu shows their shortcuts) and disabled otherwise. The toolbar and the menus SHALL share the same QAction objects, so every action appears with one consistent text, icon, and shortcut.
-
-#### Scenario: Actions menu mirrors the toolbar of the active tab
-- **WHEN** a tab is active
-- **THEN** the Actions menu contains exactly that tab's toolbar actions (plus Undo/Redo after a separator) with the same texts and icons
+### Requirement: Edit menu with the usual entries
+The system SHALL show an Edit menu between File and CBS listing Undo, Redo, a separator, then Cut, Copy, Paste, Duplicate, and Delete. The clipboard/delete entries SHALL be the active tab's own toolbar actions when the tab provides them (so the menu shows their shortcuts) and disabled otherwise. The toolbar and the Edit menu SHALL share the same QAction objects for those entries, so every action appears with one consistent text, icon, and shortcut.
 
 #### Scenario: Edit menu shows the clipboard entries for the CBS editor
 - **WHEN** a CBS editor tab is active

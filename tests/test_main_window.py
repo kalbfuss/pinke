@@ -75,18 +75,18 @@ def test_menu_new_project_opens_detail_panel(window):
     assert len(tree_items(window.overview.tree)) == 1
 
 
-def test_actions_menu_mirrors_active_tabs_toolbar(window):
-    """The Actions menu lists the active tab's toolbar actions plus Undo/Redo."""
-    assert [a.text() for a in window.menu_actions.actions()] == action_texts(window)
-    titles = [a.text() for a in window.menu_actions.actions()]
-    assert "Add project" in titles and "Undo" in titles and "Redo" in titles
+def test_no_actions_menu_but_toolbar_keeps_tab_actions(window):
+    """The menu bar has no Actions menu; the toolbar still lists the tab actions."""
+    titles = {a.menu().title() for a in window.menuBar().actions()}
+    assert "Actions" not in titles
+    bar = action_texts(window)
+    assert "Add project" in bar and "Undo" in bar and "Redo" in bar
 
-    # on a CBS editor tab the menu shows the editor's actions
+    # on a CBS editor tab the toolbar shows the editor's actions
     template = window.storage.create_template("T")
     window.open_template(template)
-    titles = [a.text() for a in window.menu_actions.actions()]
-    assert titles == action_texts(window)
-    assert "Duplicate" in titles and "Expand to level…" in titles
+    bar = action_texts(window)
+    assert "Duplicate" in bar and "Expand to level…" in bar
 
 
 def test_edit_menu_usual_entries_and_per_tab_state(window):
@@ -130,7 +130,7 @@ def test_windows_typical_shortcuts(window):
 
     # CBS overview tab: rename/open/new
     window.open_cbs_overview()
-    by_text = {a.text(): a for a in window.menu_actions.actions()}
+    by_text = {a.text(): a for a in window.toolbar.actions()}
     assert "F2" in keys(by_text["Rename"])
     assert "Ctrl+O" in keys(by_text["Open"])
     assert "Ctrl+Shift+N" in keys(by_text["New"])
@@ -138,7 +138,7 @@ def test_windows_typical_shortcuts(window):
     # CBS editor tab: arrow-key reorder actions
     template = window.storage.create_template("T")
     window.open_template(template)
-    by_text = {a.text(): a for a in window.menu_actions.actions()}
+    by_text = {a.text(): a for a in window.toolbar.actions()}
     assert "Alt+Up" in keys(by_text["Up"])
     assert "Alt+Down" in keys(by_text["Down"])
     assert "Alt+Right" in keys(by_text["In"])
@@ -160,8 +160,7 @@ def test_menu_entry_is_same_action_as_toolbar(window):
 
     edit_copy = next(a for a in window.menu_edit.actions() if a.text() == "Copy")
     toolbar_copy = next(a for a in window.toolbar.actions() if a.text() == "Copy")
-    menu_copy = next(a for a in window.menu_actions.actions() if a.text() == "Copy")
-    assert edit_copy is toolbar_copy is menu_copy
+    assert edit_copy is toolbar_copy
     edit_copy.trigger()
     entry_id = item.data(0, Qt.ItemDataRole.UserRole)
     assert screen._clipboard == (entry_id, "copy")
@@ -319,7 +318,7 @@ def test_german_ui_labels(tmp_path, qapp, qtbot):
         "Gesamt",
     ]
     menus = {a.menu().title() for a in win.menuBar().actions()}
-    assert menus == {"Datei", "Bearbeiten", "Aktionen", "CBS", "Hilfe"}
+    assert menus == {"Datei", "Bearbeiten", "CBS", "Hilfe"}
     assert menu_action(win, "File", "Neues Projekt") is not None
     assert menu_action(win, "File", "Einstellungen…") is not None
     assert menu_action(win, "File", "Beenden") is not None

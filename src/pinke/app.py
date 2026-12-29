@@ -5,8 +5,8 @@ in ``pinke.validation``, controller in ``pinke.storage``, and the view modules
 (``pinke.overview``, ``pinke.project_detail``, ``pinke.cbs_screens``,
 ``pinke.panels``, ``pinke.ui_tables``, ``pinke.ui_trees``, ``pinke.ui_columns``,
 ``pinke.ui_helpers``) hold the Qt views. The main window has
-a native menu bar (File/Edit/Actions/CBS/Help — the Actions menu mirrors the
-active tab's toolbar actions), one icon toolbar rebuilt for the active
+a native menu bar (File/Edit/CBS/Help — Edit holds the usual entries with
+Windows-typical shortcuts), one icon toolbar rebuilt for the active
 tab, and a tab widget as the central workspace: a permanent project overview
 tab plus one closable tab per open project or CBS template. Toolbar actions
 act on the selected row. The modal dialogs (currencies, columns, preferences)
@@ -150,9 +150,9 @@ class MainWindow(QMainWindow):
     The central widget is a ``QTabWidget``: a permanent project overview tab
     plus one closable tab per open project or CBS template. The toolbar is
     rebuilt with the active tab's icon actions on every tab change, followed
-    by the universal Undo/Redo actions; the same actions also appear in the
-    Actions menu, and the Edit menu holds the usual entries with the
-    Windows-typical shortcuts. The status bar's right edge holds a
+    by the universal Undo/Redo actions; the Edit menu holds the usual
+    entries (Undo/Redo plus the active tab's clipboard/delete actions) with
+    the Windows-typical shortcuts. The status bar's right edge holds a
     language indicator menu for quick language switching. The window size
     and maximized state are saved on close (QSettings) and restored on
     construction. Every data change made through ``self.storage`` (the
@@ -278,13 +278,14 @@ class MainWindow(QMainWindow):
             self.close_template_tab(template_id)
 
     def _build_menus(self) -> None:
-        """Native menu bar: File, Edit, Actions, CBS, Help.
+        """Native menu bar: File, Edit, CBS, Help.
 
-        File holds New project, Preferences, Quit; Edit and Actions are
-        filled by ``_build_toolbar`` (the active tab's actions); CBS and Help
-        are static. The menus and actions are created without texts;
-        ``retranslate`` sets all visible texts from the active language.
-        Shortcuts are language-independent and set here once.
+        File holds New project, Preferences, Quit; Edit is filled by
+        ``_build_toolbar`` with the usual entries (Undo/Redo plus the active
+        tab's clipboard/delete actions); CBS and Help are static. The menus
+        and actions are created without texts; ``retranslate`` sets all
+        visible texts from the active language. Shortcuts are
+        language-independent and set here once.
         """
         menu_bar = self.menuBar()
         self.menu_file = menu_bar.addMenu("")
@@ -304,7 +305,6 @@ class MainWindow(QMainWindow):
             _deduplicated_shortcuts(QKeySequence.Quit, QKeySequence("Ctrl+Q"))
         )
         self.menu_edit = menu_bar.addMenu("")
-        self.menu_actions = menu_bar.addMenu("")
         self.menu_cbs = menu_bar.addMenu("")
         self.action_cbs_templates = self.menu_cbs.addAction("")
         self.action_cbs_templates.triggered.connect(self.open_cbs_overview)
@@ -318,7 +318,6 @@ class MainWindow(QMainWindow):
         self.menus = {
             "File": self.menu_file,
             "Edit": self.menu_edit,
-            "Actions": self.menu_actions,
             "CBS": self.menu_cbs,
             "Help": self.menu_help,
         }
@@ -376,7 +375,6 @@ class MainWindow(QMainWindow):
         self.action_preferences.setText(tr("Preferences…"))
         self.action_quit.setText(tr("Quit"))
         self.menu_edit.setTitle(tr("Edit"))
-        self.menu_actions.setTitle(tr("Actions"))
         self.menu_cbs.setTitle(tr("CBS"))
         self.action_cbs_templates.setText(tr("CBS templates"))
         self.menu_help.setTitle(tr("Help"))
@@ -536,17 +534,15 @@ class MainWindow(QMainWindow):
         self._build_toolbar()
 
     def _build_toolbar(self) -> None:
-        """Rebuild the toolbar and the Actions/Edit menus with the active tab's actions.
+        """Rebuild the toolbar and the Edit menu with the active tab's actions.
 
-        The same QAction objects are added to the toolbar and to the menus,
-        so each action has one consistent text, icon, and shortcut set (no
-        ambiguous shortcuts). The Undo/Redo actions follow on every tab after
-        a separator — in the toolbar and in both menus. The Edit menu lists
-        the usual entries: Undo/Redo, then the active tab's Cut/Copy/Paste/
-        Duplicate/Delete actions when it provides them, else disabled entries.
+        The Undo/Redo actions follow on every tab after a separator. The Edit
+        menu lists the usual entries: Undo/Redo, then the active tab's
+        Cut/Copy/Paste/Duplicate/Delete actions when it provides them (the
+        same QAction objects as in the toolbar, so one shortcut owner), else
+        disabled entries.
         """
         self.toolbar.clear()
-        self.menu_actions.clear()
         by_key: dict[str, QAction] = {}
         for spec in self._toolbar_actions(self.tabs.currentWidget()):
             action = QAction(self)
@@ -563,18 +559,15 @@ class MainWindow(QMainWindow):
             else:
                 action.triggered.connect(lambda _checked=False, cb=spec.handler: cb())
             self.toolbar.addAction(action)
-            self.menu_actions.addAction(action)
             by_key[spec.key] = action
             if isinstance(spec.handler, LevelMenuAction):
                 button = self.toolbar.widgetForAction(action)
                 if isinstance(button, QToolButton):
                     # a click anywhere on the button opens the menu below it
                     button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        for target in (self.toolbar, self.menu_actions):
-            target.addSeparator()
+        self.toolbar.addSeparator()
         for action in (self.action_undo, self.action_redo):
             self.toolbar.addAction(action)
-            self.menu_actions.addAction(action)
         self.menu_edit.clear()
         self.menu_edit.addAction(self.action_undo)
         self.menu_edit.addAction(self.action_redo)
