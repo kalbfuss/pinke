@@ -208,6 +208,10 @@ class ProjectDetailScreen(QWidget):
         self.title_changed.emit(project.name)
         self.refresh()
 
+    def selected_project_id(self) -> int | None:
+        """Return the open detail project's ID when a project is bound."""
+        return self.project.id if self.project is not None else None
+
     def refresh(self) -> None:
         """Rebuild the cost tree (project root row plus CBS entries) from storage.
 
@@ -218,6 +222,11 @@ class ProjectDetailScreen(QWidget):
         """
         if self.project is None:
             return
+        self.project = self.storage.get_project(self.project.id)
+        if self.project is None:
+            return
+        self.title_label.setText(self.project.name)
+        self.title_changed.emit(self.project.name)
         currency = self._currency()
         currencies = {c.code: c for c in self.storage.list_currencies()}
         template = self.storage.get_template(self.project.cbs_template_id)

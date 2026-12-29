@@ -1578,3 +1578,20 @@ def test_overview_project_panel_lists_existing_subprojects(window):
     assert [(r.text(0), r.text(1)) for r in rows] == [("01", "Part A"), ("02", "Part B")]
 
 
+def test_public_project_selection_and_target_folder_ids(window):
+    """Public providers distinguish projects, folders, and missing selection."""
+    assert window.overview.selected_project_id() is None
+    assert window.target_folder_id() is None
+    folder = make_folder(window, "Folder")
+    project = make_project(window, "Demo")
+
+    select_entry(window, "folder", folder.id)
+    assert window.overview.selected_project_id() is None
+    assert window.overview.target_folder_id() == folder.id
+    assert window.target_folder_id() == folder.id
+
+    select_entry(window, "project", project.id)
+    assert window.overview.selected_project_id() == project.id
+    assert window.target_folder_id() == project.folder_id
+
+

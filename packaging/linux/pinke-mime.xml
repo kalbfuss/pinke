@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.pinke.export">
+    <comment>Pinke export container</comment>
+    <magic priority="80">
+      <match type="string" offset="0" value="PINKE\r\n\x1a"/>
+    </magic>
+    <glob pattern="*.pinke"/>
+  </mime-type>
+</mime-info>
