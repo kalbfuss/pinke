@@ -129,6 +129,25 @@ UUID_INDEXES = (
 """Identity indexes created after backfilling legacy databases."""
 
 
+def _utcnow_iso() -> str:
+    """The current UTC time as an ISO-8601 string (the stored timestamp format)."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    """Parse a stored timestamp into a timezone-aware UTC datetime.
+
+    Naive values (legacy rows written by SQLite's ``datetime('now')``) are
+    assumed to be UTC already.
+    """
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 class ProjectRow(Base):
     """ORM row for the projects table."""
 
@@ -137,9 +156,14 @@ class ProjectRow(Base):
     __table_args__ = (PROJECT_UUID_INDEX,)
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String, nullable=False)
-    created_at = Column(
-        String, nullable=False, default=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    created_at = Column(String, nullable=False, default=_utcnow_iso)
+    last_modified = Column(String, nullable=True, default=_utcnow_iso)
+    """ISO-8601 UTC of the last change to the project or its line items.
+
+    Nullable only so older databases can add the column via ALTER TABLE; new
+    rows always get a value from the Python-side default, and a startup
+    backfill fills legacy rows with ``created_at``.
+    """
     cbs_template_id = Column(Integer, ForeignKey("cbs_templates.id"), nullable=True)
     sponsor = Column(String, nullable=False, server_default="", default="")
     project_manager = Column(String, nullable=False, server_default="", default="")
@@ -345,6 +369,11 @@ class CbsTemplateRow(Base):
     name = Column(String, nullable=False, unique=True)
     is_builtin = Column(Boolean, nullable=False, default=False)
     uuid = Column(String(36), nullable=True, default=generate_uuid4)
+    created_at = Column(String, nullable=True, default=_utcnow_iso)
+    last_modified = Column(String, nullable=True, default=_utcnow_iso)
+    """ISO-8601 UTC timestamps; nullable only for ALTER TABLE on old
+    databases — new rows always get values, legacy rows are backfilled on
+    startup. ``last_modified`` also bumps on entry changes."""
     description = Column(String, nullable=False, server_default="", default="")
     folder_id = Column(Integer, ForeignKey("folders.id"), nullable=True)
     position = Column(Integer, nullable=True)
@@ -477,10 +506,42 @@ class Storage:
         self._backfill_item_positions()
         self._backfill_subproject_positions()
         self._backfill_phase_positions()
+        self._backfill_timestamps()
         self._seed_currencies()
         self._backfill_project_currencies()
         self._backfill_item_currencies()
         self._seed_units()
+
+    def _backfill_timestamps(self) -> None:
+        """Fill missing Created/Last-modified values on legacy rows.
+
+        Runs on every startup but only touches rows with a NULL timestamp:
+        projects get ``last_modified = created_at`` (their creation time is
+        known), templates get both fields from each other or from now when
+        neither is known. New rows always carry values from the column
+        defaults, so user data is never overwritten.
+        """
+        changed = False
+        for row in self._session.execute(select(ProjectRow)).scalars():
+            if row.last_modified is None:
+                row.last_modified = row.created_at or _utcnow_iso()
+                changed = True
+        for row in self._session.execute(select(CbsTemplateRow)).scalars():
+            if row.created_at is None and row.last_modified is None:
+                row.created_at = row.last_modified = _utcnow_iso()
+                changed = True
+            elif row.created_at is None:
+                row.created_at = row.last_modified
+                changed = True
+            elif row.last_modified is None:
+                row.last_modified = row.created_at
+                changed = True
+        if changed:
+            self._session.commit()
+
+    def _touch(self, row) -> None:
+        """Set a row's ``last_modified`` to now (in place, before the commit)."""
+        row.last_modified = _utcnow_iso()
 
     def _backfill_subproject_positions(self) -> None:
         """Assign dense positions to subprojects that have none, in creation order.
@@ -923,8 +984,11 @@ class Storage:
             currency_code = self.default_currency_code()
         else:
             self._require_currency(currency_code)
+        timestamp = _utcnow_iso()
         row = ProjectRow(
             name=name,
+            created_at=timestamp,
+            last_modified=timestamp,
             cbs_template_id=cbs_template_id,
             sponsor=sponsor,
             project_manager=project_manager,
@@ -968,6 +1032,7 @@ class Storage:
             currency_code = self._require_currency(currency_code)
             if currency_code != row.currency_code:
                 self._change_project_currency(row, currency_code)
+        self._touch(row)
         self._session.commit()
         return self._to_project(row)
 
@@ -1148,7 +1213,10 @@ class Storage:
         if row is None:
             return None
         folder_id = self._require_folder_parent(folder_id, kind="project")
+        before = (row.folder_id, row.position)
         self._place_in_group(row, "folder_id", folder_id, index)
+        if (row.folder_id, row.position) != before:  # a real move updates Last modified
+            self._touch(row)
         self._session.commit()
         return self._to_project(row)
 
@@ -1225,8 +1293,11 @@ class Storage:
 
     def _clone_project(self, row: ProjectRow, folder_id: int | None) -> ProjectRow:
         """Insert a copy of a project row with its line items into a folder."""
+        timestamp = _utcnow_iso()  # the copy is a new object with fresh timestamps
         clone = ProjectRow(
             name=row.name,
+            created_at=timestamp,
+            last_modified=timestamp,
             cbs_template_id=row.cbs_template_id,
             sponsor=row.sponsor,
             project_manager=row.project_manager,
@@ -1535,6 +1606,7 @@ class Storage:
             self._ensure_rate_row(project.id, currency_code)
         self._recompute_item_total(row, project)
         self._prune_rate_rows(project)
+        self._touch(self._session.get(ProjectRow, project_id))
         self._session.commit()
         return self._to_line_item(row)
 
@@ -1586,6 +1658,7 @@ class Storage:
             self._ensure_rate_row(project.id, currency_code)
         self._recompute_item_total(row, project)
         self._prune_rate_rows(project)
+        self._touch(self._session.get(ProjectRow, row.project_id))
         self._session.commit()
         return self._to_line_item(row)
 
@@ -1598,6 +1671,7 @@ class Storage:
             self._session.flush()
             if project is not None:
                 self._prune_rate_rows(project)
+                self._touch(self._session.get(ProjectRow, row.project_id))
             self._session.commit()
 
     def line_items_for_project(self, project_id: int) -> list[LineItem]:
@@ -1681,6 +1755,7 @@ class Storage:
             )
         row.quantity = sum(q for _p, _s, q in parsed)
         self._recompute_item_total(row, project)
+        self._touch(self._session.get(ProjectRow, row.project_id))
         self._session.commit()
 
     def project_total(self, project_id: int) -> float:
@@ -2016,9 +2091,12 @@ class Storage:
         self._require_open()
         name = require_template_name(name)
         folder_id = self._require_folder_parent(folder_id, kind="template")
+        timestamp = _utcnow_iso()
         row = CbsTemplateRow(
             name=name,
             is_builtin=False,
+            created_at=timestamp,
+            last_modified=timestamp,
             description=(description or "").strip(),
             folder_id=folder_id,
             position=self._append_position(CbsTemplateRow, CbsTemplateRow.folder_id, folder_id),
@@ -2059,6 +2137,7 @@ class Storage:
             return None
         row.name = require_template_name(name)
         row.description = (description or "").strip()
+        self._touch(row)
         self._commit_unique("template name {name!r} already exists", name=row.name)
         return self._to_template(row)
 
@@ -2071,7 +2150,10 @@ class Storage:
         if row is None:
             return None
         folder_id = self._require_folder_parent(folder_id, kind="template")
+        before = (row.folder_id, row.position)
         self._place_in_group(row, "folder_id", folder_id, index)
+        if (row.folder_id, row.position) != before:  # a real move updates Last modified
+            self._touch(row)
         self._session.commit()
         return self._to_template(row)
 
@@ -2097,9 +2179,12 @@ class Storage:
         if name is None:
             used = {t.name for t in self.list_templates()}
             name = self._unique_template_name(row.name, used)
+        timestamp = _utcnow_iso()  # the copy is a new object with fresh timestamps
         clone = CbsTemplateRow(
             name=name,
             is_builtin=False,
+            created_at=timestamp,
+            last_modified=timestamp,
             description=row.description,
             folder_id=folder_id,
             position=self._append_position(CbsTemplateRow, CbsTemplateRow.folder_id, folder_id),
@@ -2168,6 +2253,7 @@ class Storage:
             position=self._next_position(template_id),
         )
         self._session.add(row)
+        self._touch(template)
         self._commit_unique("code {code!r} already exists in this template", code=code)
         return self._to_entry(row)
 
@@ -2187,6 +2273,7 @@ class Storage:
         row.code = code
         row.description = (description or "").strip()
         row.parent_id = parent_id
+        self._touch(row.template)
         self._commit_unique("code {code!r} already exists in this template", code=code)
         return self._to_entry(row)
 
@@ -2206,6 +2293,7 @@ class Storage:
             for child in children:
                 child.parent_id = None
             self._session.delete(row)
+            self._touch(row.template)
             self._session.commit()
 
     def entries_for_template(self, template_id: int) -> list[CbsEntry]:
@@ -2244,6 +2332,7 @@ class Storage:
             return self._to_entry(row)
         other = self._session.get(CbsEntryRow, ids[target])
         row.position, other.position = other.position, row.position
+        self._touch(row.template)
         self._session.commit()
         return self._to_entry(row)
 
@@ -2272,6 +2361,7 @@ class Storage:
         row.position = (
             max(child_positions) + 1 if child_positions else (previous.position or 0) + 1
         )
+        self._touch(row.template)
         self._session.commit()
         self._renumber_positions(row.template_id)
         self._session.commit()
@@ -2292,6 +2382,7 @@ class Storage:
         template = self._to_template(row.template)
         row.parent_id = require_entry_parent(parent.parent_id, template, self_id=entry_id)
         row.position = (parent.position or 0) + 1
+        self._touch(row.template)
         self._session.commit()
         self._renumber_positions(row.template_id)
         self._session.commit()
@@ -2311,8 +2402,11 @@ class Storage:
         if row is None:
             return None
         template = self._to_template(row.template)
+        before = (row.parent_id, row.position)
         row.parent_id = require_entry_parent(parent_id, template, self_id=entry_id)
         row.position = self._next_position(row.template_id)
+        if (row.parent_id, row.position) != before:  # a real move updates Last modified
+            self._touch(row.template)
         self._session.commit()
         self._renumber_positions(row.template_id)
         self._session.commit()
@@ -2366,6 +2460,7 @@ class Storage:
         id_map = {entry.id: new_row.id for entry, new_row in new_rows}
         for entry, new_row in new_rows:
             new_row.parent_id = parent_id if entry.id == entry_id else id_map[entry.parent_id]
+        self._touch(row.template)
         self._session.commit()
         self._renumber_positions(row.template_id)
         self._session.commit()
@@ -2387,6 +2482,8 @@ class Storage:
         return Project(
             id=row.id,
             name=row.name,
+            created_at=_parse_timestamp(row.created_at),
+            last_modified=_parse_timestamp(row.last_modified),
             cbs_template_id=row.cbs_template_id,
             sponsor=row.sponsor,
             project_manager=row.project_manager,
@@ -2496,6 +2593,8 @@ class Storage:
             is_builtin=bool(row.is_builtin),
             entries=entries,
             uuid=row.uuid,
+            created_at=_parse_timestamp(row.created_at),
+            last_modified=_parse_timestamp(row.last_modified),
             description=row.description,
             folder_id=row.folder_id,
             position=row.position,

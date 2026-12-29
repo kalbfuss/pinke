@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from pinke.i18n import format_number
 
@@ -37,6 +38,10 @@ class Project:
     """Code of the project's primary currency (None = no currency)."""
     uuid: str = field(default_factory=generate_uuid4)
     """Persistent identity assigned at creation and preserved by later edits."""
+    created_at: datetime | None = None
+    """UTC creation time; set once at creation and never changed."""
+    last_modified: datetime | None = None
+    """UTC time of the last change to the project or its line items."""
 
 
 @dataclass

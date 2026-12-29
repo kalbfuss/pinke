@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 import pinke.app as app_module
 from pinke.app import MainWindow
 from pinke.cbs import INDENT
+from pinke.i18n import format_timestamp
 from ui_helpers import (
     OVERVIEW_HEADERS,
     TOTAL_COLUMN,
@@ -114,6 +115,23 @@ def test_clicking_project_row_shows_detail_panel(window):
     assert not panel.isHidden() and not panel.creating
     assert panel.project_id == project.id
     assert panel.name_input.text() == "Demo"
+
+
+def test_project_panel_shows_locale_formatted_timestamps(window):
+    """The detail panel shows read-only Created/Last modified, locale-formatted."""
+    project = make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    assert panel.created_label.text() == "Created"
+    assert panel.modified_label.text() == "Last modified"
+    assert panel.created_value.text() == format_timestamp(project.created_at)
+    assert panel.modified_value.text() == format_timestamp(project.last_modified)
+
+    # create mode (nothing stored yet) shows the placeholder dash
+    window.overview.add_project()
+    assert panel.creating
+    assert panel.created_value.text() == "—"
+    assert panel.modified_value.text() == "—"
 
 
 def test_detail_panel_shows_all_project_fields(window):

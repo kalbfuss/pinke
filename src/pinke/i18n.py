@@ -18,9 +18,10 @@ editing the .po files and recompiling.
 from __future__ import annotations
 
 import gettext
+from datetime import datetime, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QSettings
+from PySide6.QtCore import QDateTime, QLocale, QSettings
 
 SYSTEM = "system"
 """Preference value meaning: follow the operating system's locale."""
@@ -242,6 +243,24 @@ def format_number(value: float) -> str:
     if not point:
         return head
     return head + (dec if dec is not None else point) + tail
+
+
+def format_timestamp(value: datetime | None) -> str:
+    """Format a UTC timestamp as local date and time in the active language.
+
+    The date-time rendering comes from the active interface language's locale
+    in short format (German e.g. "29.12.26 14:05", English e.g. "12/29/26,
+    2:05 PM"), so the date follows the configured locale. ``None`` renders
+    as an empty string (callers show a placeholder dash for objects that are
+    not stored yet). Naive datetimes are assumed to be UTC.
+    """
+    if value is None:
+        return ""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    locale = QLocale(LANGUAGE_LOCALES.get(current_language(), QLocale(QLocale.Language.C)))
+    moment = QDateTime.fromSecsSinceEpoch(int(value.timestamp()))  # UTC epoch
+    return locale.toString(moment.toLocalTime(), QLocale.FormatType.ShortFormat)
 
 
 def tr(text: str) -> str:

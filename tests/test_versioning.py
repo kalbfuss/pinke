@@ -111,7 +111,9 @@ def test_delete_project_versions_its_line_items(storage, tmp_path):
     )
     assert [row.operation_type for row in rows] == [INSERT, DELETE]
     rows = history_rows(storage.path, "projects_version", f"WHERE id = {project.id}")
-    assert [row.operation_type for row in rows] == [INSERT, DELETE]
+    # the line-item insert bumps the project's last_modified, so an UPDATE
+    # version row exists between INSERT and DELETE
+    assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
 
 
 def test_template_and_entry_changes_are_versioned(storage, tmp_path):
@@ -122,7 +124,13 @@ def test_template_and_entry_changes_are_versioned(storage, tmp_path):
     storage.delete_entry(entry.id)
 
     rows = history_rows(storage.path, "cbs_templates_version")
-    assert [row.operation_type for row in rows if row.name == "Mine"] == [INSERT]
+    # each entry change also bumps the template's last_modified (UPDATE)
+    assert [row.operation_type for row in rows if row.name == "Mine"] == [
+        INSERT,
+        UPDATE,
+        UPDATE,
+        UPDATE,
+    ]
     rows = history_rows(storage.path, "cbs_entries_version", f"WHERE id = {entry.id}")
     assert [row.operation_type for row in rows] == [INSERT, UPDATE, DELETE]
     assert rows[1].description == "Alpha v2"
