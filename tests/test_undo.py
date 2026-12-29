@@ -1,7 +1,10 @@
 """Tests for the undo stack and the recording storage facade."""
+import copy
+
 import pytest
 
-from pinke.storage import Storage
+from pinke.cbs import BUILTIN_SIA_BKP_UUID
+from pinke.storage import CbsTemplateRow, Storage
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UndoableStorage, UndoStack
 from pinke.validation import ValidationError
 
@@ -139,6 +142,7 @@ class TestUndoableStorage:
         wrapped, stack = facade
         builtin = [t for t in wrapped.list_templates() if t.is_builtin][0]
         template = wrapped.create_template("Plan")
+        template_uuid = template.uuid
         wrapped.add_entry(template.id, "1", "Entry")
         project = wrapped.create_project("Demo", cbs_template_id=template.id)
         wrapped.delete_template(template.id)
@@ -147,6 +151,7 @@ class TestUndoableStorage:
         wrapped.restore(stack.undo(wrapped.snapshot()))
         restored = wrapped.get_template(template.id)
         assert restored is not None
+        assert restored.uuid == template_uuid
         assert [e.code for e in restored.entries] == ["1"]
         assert wrapped.get_project(project.id).cbs_template_id == template.id
 
@@ -353,3 +358,88 @@ def test_line_item_use_unit_toggle_is_recorded(facade, storage):
     target = stack.undo(wrapped.snapshot())
     storage.restore(target)
     assert storage.line_items_for_project(project.id)[0].use_unit is True
+
+
+def test_uuid_undo_redo_of_edits_preserves_identities(facade):
+    """Undo and redo change metadata without replacing project/template UUIDs."""
+    wrapped, stack = facade
+    project = wrapped.create_project("Project")
+    template = wrapped.create_template("Template")
+    project_uuid = project.uuid
+    template_uuid = template.uuid
+    wrapped.update_project(project.id, "Renamed project", project.cbs_template_id)
+    wrapped.rename_template(template.id, "Renamed template")
+
+    wrapped.restore(stack.undo(wrapped.snapshot()))
+    assert wrapped.get_template(template.id).name == "Template"
+    assert wrapped.get_template(template.id).uuid == template_uuid
+    wrapped.restore(stack.redo(wrapped.snapshot()))
+    assert wrapped.get_template(template.id).name == "Renamed template"
+    assert wrapped.get_template(template.id).uuid == template_uuid
+
+    wrapped.restore(stack.undo(wrapped.snapshot()))
+    wrapped.restore(stack.undo(wrapped.snapshot()))
+    assert wrapped.get_project(project.id).name == "Project"
+    assert wrapped.get_project(project.id).uuid == project_uuid
+    assert wrapped.get_template(template.id).uuid == template_uuid
+
+
+def test_uuid_undo_redo_of_copy_reuses_recorded_identity(facade):
+    """Undo removes a copy; redo reinserts it with its recorded fresh UUID."""
+    wrapped, stack = facade
+    source = wrapped.create_project("Source")
+    clone = wrapped.copy_project(source.id, None)
+    clone_uuid = clone.uuid
+    assert clone_uuid != source.uuid
+
+    wrapped.restore(stack.undo(wrapped.snapshot()))
+    assert wrapped.get_project(clone.id) is None
+    assert wrapped.get_project(source.id).uuid == source.uuid
+    wrapped.restore(stack.redo(wrapped.snapshot()))
+    assert wrapped.get_project(clone.id).uuid == clone_uuid
+    assert wrapped.get_project(source.id).uuid == source.uuid
+
+
+def test_uuid_builtin_snapshot_restore_reuses_fixed_identity(storage):
+    """Reinserting the built-in template reuses its permanent UUID."""
+    target = storage.snapshot()
+    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+    row = storage._session.get(CbsTemplateRow, builtin.id)
+    storage._session.delete(row)
+    storage._session.commit()
+    assert storage.get_template(builtin.id) is None
+
+    storage.restore(target)
+
+    restored = storage.get_template(builtin.id)
+    assert restored.uuid == BUILTIN_SIA_BKP_UUID
+    assert len([t for t in storage.list_templates() if t.is_builtin]) == 1
+
+
+def test_uuid_restore_rejects_invalid_builtin_identities_before_writes(storage):
+    """Conflicting, duplicate, or missing built-in UUIDs leave data untouched."""
+    target = storage.snapshot()
+    before = storage.snapshot()
+    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+    other_uuid = "123e4567-e89b-42d3-a456-426614174000"
+
+    conflicting = copy.deepcopy(target)
+    conflicting["cbs_templates"][builtin.id]["uuid"] = other_uuid
+    with pytest.raises(ValueError, match="UUID conflict"):
+        storage.restore(conflicting)
+    assert storage.snapshot() == before
+
+    duplicate = copy.deepcopy(target)
+    second_id = max(duplicate["cbs_templates"]) + 1
+    second = dict(duplicate["cbs_templates"][builtin.id])
+    second.update(id=second_id, name="Second built-in", uuid=other_uuid)
+    duplicate["cbs_templates"][second_id] = second
+    with pytest.raises(ValueError, match="multiple built-in"):
+        storage.restore(duplicate)
+    assert storage.snapshot() == before
+
+    missing = copy.deepcopy(target)
+    missing["cbs_templates"][builtin.id]["uuid"] = None
+    with pytest.raises(ValueError, match="has no UUID"):
+        storage.restore(missing)
+    assert storage.snapshot() == before

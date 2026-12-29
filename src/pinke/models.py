@@ -1,9 +1,15 @@
 """Domain models for pinke."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 
 from pinke.i18n import format_number
+
+
+def generate_uuid4() -> str:
+    """Return a canonical random UUID version 4 string."""
+    return str(uuid.uuid4())
 
 
 @dataclass
@@ -29,6 +35,8 @@ class Project:
     """Manual order within the containing folder's project group."""
     currency_code: str | None = None
     """Code of the project's primary currency (None = no currency)."""
+    uuid: str = field(default_factory=generate_uuid4)
+    """Persistent identity assigned at creation and preserved by later edits."""
 
 
 @dataclass

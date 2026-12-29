@@ -10,9 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from pinke.i18n import bkp_tr
-from pinke.models import LineItem, converted_total
+from pinke.models import LineItem, converted_total, generate_uuid4
 
 DEFAULT_TEMPLATE_NAME = "SIA BKP"
+BUILTIN_SIA_BKP_UUID = "437799a5-4f6b-4692-8bac-90b16c5961e5"
+"""Permanent cross-installation identity of the built-in SIA BKP template."""
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
 
 
@@ -35,12 +37,21 @@ class CbsEntry:
 
 @dataclass
 class CbsTemplate:
-    """A Cost Breakdown Structure template with its entries."""
+    """A Cost Breakdown Structure template with its entries and identity."""
 
     name: str
     entries: list[CbsEntry] = field(default_factory=list)
     is_builtin: bool = False
     id: int | None = None
+    uuid: str | None = None
+    """Permanent identity: fixed for the built-in template, random for users."""
+
+    def __post_init__(self) -> None:
+        """Assign the fixed built-in UUID or a random user-template UUID."""
+        if not self.uuid:
+            self.uuid = (
+                BUILTIN_SIA_BKP_UUID if self.is_builtin else generate_uuid4()
+            )
 
     def codes(self) -> list[str]:
         """All entry codes of this template."""

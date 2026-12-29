@@ -1,6 +1,9 @@
 """Tests for the CBS model dataclasses, tree helpers, and the BKP seed data."""
+import uuid
+
 from pinke.bkp_seed import BKP_SEED_ENTRIES
 from pinke.cbs import (
+    BUILTIN_SIA_BKP_UUID,
     DEFAULT_TEMPLATE_NAME,
     CbsEntry,
     CbsTemplate,
@@ -31,6 +34,43 @@ def test_bkp_seed_is_the_full_edict_hierarchy():
     assert by_code["21"] == ("Rohbau 1", "2")
     assert by_code["211"] == ("Baumeisterarbeiten", "21")
     assert by_code["211.1"] == ("Gerüste", "211")
+
+
+def test_builtin_template_uuid_is_the_fixed_canonical_uuid4():
+    parsed = uuid.UUID(BUILTIN_SIA_BKP_UUID)
+
+    assert BUILTIN_SIA_BKP_UUID == "437799a5-4f6b-4692-8bac-90b16c5961e5"
+    assert parsed.version == 4
+    assert parsed.variant == uuid.RFC_4122
+    assert str(parsed) == BUILTIN_SIA_BKP_UUID
+    assert CbsTemplate(name="SIA BKP", is_builtin=True).uuid == BUILTIN_SIA_BKP_UUID
+    assert CbsTemplate(name="Renamed", is_builtin=True).uuid == BUILTIN_SIA_BKP_UUID
+
+
+def test_user_template_uuids_are_distinct_uuid4_and_explicit_values_survive():
+    first = CbsTemplate(name="First")
+    second = CbsTemplate(name="Second")
+    explicit = "123e4567-e89b-42d3-a456-426614174000"
+
+    for template in (first, second):
+        parsed = uuid.UUID(template.uuid)
+        assert parsed.version == 4
+        assert parsed.variant == uuid.RFC_4122
+        assert str(parsed) == template.uuid
+    assert first.uuid != second.uuid
+    assert CbsTemplate(name="Explicit", uuid=explicit).uuid == explicit
+
+
+def test_template_uuid_does_not_shift_existing_positional_fields():
+    entries = [CbsEntry(code="2")]
+
+    template = CbsTemplate("Plan", entries, False, 7)
+
+    assert template.name == "Plan"
+    assert template.entries is entries
+    assert template.is_builtin is False
+    assert template.id == 7
+    assert uuid.UUID(template.uuid).version == 4
 
 
 def test_template_codes_entry_by_id_and_defaults():

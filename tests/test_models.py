@@ -1,4 +1,55 @@
-from pinke.models import LineItem, format_amount, line_total, project_total
+import uuid
+
+from pinke.models import LineItem, Project, format_amount, line_total, project_total
+
+
+def test_project_uuid_is_canonical_uuid4_and_distinct():
+    first = Project(name="First")
+    second = Project(name="Second")
+
+    for value in (first.uuid, second.uuid):
+        parsed = uuid.UUID(value)
+        assert parsed.version == 4
+        assert parsed.variant == uuid.RFC_4122
+        assert str(parsed) == value
+    assert first.uuid != second.uuid
+
+
+def test_project_uuid_preserves_an_explicit_value():
+    value = "123e4567-e89b-42d3-a456-426614174000"
+
+    assert Project(name="Explicit", uuid=value).uuid == value
+
+
+def test_project_uuid_does_not_shift_existing_positional_fields():
+    project = Project(
+        "Name", 7, 3, "Sponsor", "Manager", "Location", "Description", 2, 4, "CHF"
+    )
+
+    assert (
+        project.name,
+        project.id,
+        project.cbs_template_id,
+        project.sponsor,
+        project.project_manager,
+        project.location,
+        project.description,
+        project.folder_id,
+        project.position,
+        project.currency_code,
+    ) == (
+        "Name",
+        7,
+        3,
+        "Sponsor",
+        "Manager",
+        "Location",
+        "Description",
+        2,
+        4,
+        "CHF",
+    )
+    assert uuid.UUID(project.uuid).version == 4
 
 
 def test_project_total_matches_spec_scenario():
