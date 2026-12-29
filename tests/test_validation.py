@@ -7,6 +7,7 @@ from pinke.validation import (
     require_cbs_code,
     require_entry_code,
     require_entry_parent,
+    require_entry_type,
     require_non_empty,
     require_positive_rate,
     require_price,
@@ -77,6 +78,17 @@ def test_require_entry_code():
     with pytest.raises(ValidationError):
         require_entry_code(None)
     assert require_entry_code(" 211 ") == "211"
+
+
+@pytest.mark.parametrize("entry_type", [None, "direct", "indirect", "reserves"])
+def test_require_entry_type_accepts_supported_keys_and_unassigned(entry_type):
+    assert require_entry_type(entry_type) == entry_type
+
+
+@pytest.mark.parametrize("entry_type", ["", "Direct", "other", 0, False, [], {}])
+def test_require_entry_type_rejects_unsupported_values(entry_type):
+    with pytest.raises(ValidationError):
+        require_entry_type(entry_type)
 
 
 def test_require_cbs_code():
@@ -152,6 +164,8 @@ def test_german_validation_messages():
             parse_number("abc", "quantity")
         with pytest.raises(ValidationError, match="Der Vorlagenname darf nicht leer sein"):
             require_template_name("")
+        with pytest.raises(ValidationError, match="CBS-Eintragstyp"):
+            require_entry_type("invalid")
     finally:
         set_language("en")
 

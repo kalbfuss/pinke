@@ -252,6 +252,28 @@ def _template_package() -> ExportPackageData:
     )
 
 
+def _typed_template_package() -> ExportPackageData:
+    """Build a template containing every entry type and an unassigned entry."""
+    template = CbsTemplateData(
+        uuid="223e4567-e89b-42d3-a456-426614174000",
+        name="Typed",
+        entries=[
+            CbsEntryData(key=1, code="A", position=0, entry_type="direct"),
+            CbsEntryData(key=2, code="B", position=1, entry_type="indirect"),
+            CbsEntryData(key=3, code="C", position=2, entry_type="reserves"),
+            CbsEntryData(key=4, code="D", position=3),
+        ],
+    )
+    return ExportPackageData(
+        manifest=ManifestData(
+            kind="template",
+            template_uuid=template.uuid,
+            template_included=True,
+        ),
+        template=template,
+    )
+
+
 def _write_documents(
     path,
     items: list[tuple[str, bytes]],
@@ -296,6 +318,81 @@ def test_read_container_round_trip_and_package_kind(tmp_path):
     with pytest.raises(PortabilityError) as caught:
         read_container(project_path, expected_kind="template")
     assert caught.value.message_key == "wrong_package_kind"
+
+
+def test_cbs_entry_types_emit_type_and_round_trip(tmp_path):
+    """Every type and null use the explicit JSON name ``type``."""
+    package = _typed_template_package()
+    path = tmp_path / "typed.pinke"
+    write_container(path, package)
+
+    with zipfile.ZipFile(
+        io.BytesIO(path.read_bytes()[CONTAINER_HEADER_LENGTH:])
+    ) as archive:
+        document = json.loads(archive.read("cbs-template.json"))
+    assert [entry["type"] for entry in document["entries"]] == [
+        "direct",
+        "indirect",
+        "reserves",
+        None,
+    ]
+    assert all("entryType" not in entry for entry in document["entries"])
+    assert read_container(path, expected_kind="template") == package
+
+
+def test_cbs_entry_type_is_optional_when_reading_older_archives(tmp_path):
+    """A version-1 archive without the additive field decodes as unassigned."""
+    documents = package_documents(_typed_template_package())
+
+    def remove_types(value):
+        """Remove the new field from every entry to simulate an old archive."""
+        for entry in value["entries"]:
+            entry.pop("type")
+
+    _update_json(documents, "cbs-template.json", remove_types)
+    path = tmp_path / "older.pinke"
+    _write_documents(path, list(documents.items()))
+
+    package = read_container(path, expected_kind="template")
+    assert [entry.entry_type for entry in package.template.entries] == [None] * 4
+    assert [entry.code for entry in package.template.entries] == ["A", "B", "C", "D"]
+
+
+@pytest.mark.parametrize("entry_type", ["Direct", "", 1, False, [], {}])
+def test_cbs_entry_type_rejects_invalid_portable_values(tmp_path, entry_type):
+    """Unsupported keys and non-string values fail during container decoding."""
+    documents = package_documents(_typed_template_package())
+
+    def mutate(value):
+        """Replace the first entry's type with the invalid test value."""
+        value["entries"][0]["type"] = entry_type
+
+    _update_json(documents, "cbs-template.json", mutate)
+    path = tmp_path / "invalid-type.pinke"
+    _write_documents(path, list(documents.items()))
+
+    with pytest.raises(PortabilityError) as caught:
+        read_container(path, expected_kind="template")
+    assert caught.value.message_key == "invalid_schema"
+    assert caught.value.fields["field"] == "cbsEntry.type"
+
+
+def test_cbs_entry_rejects_unknown_type_aliases_and_fields(tmp_path):
+    """Only the documented optional ``type`` field extends the entry schema."""
+    documents = package_documents(_typed_template_package())
+
+    def mutate(value):
+        """Add an unknown camel-case alias to the first entry."""
+        value["entries"][0]["entryType"] = "direct"
+
+    _update_json(documents, "cbs-template.json", mutate)
+    path = tmp_path / "unknown-type-field.pinke"
+    _write_documents(path, list(documents.items()))
+
+    with pytest.raises(PortabilityError) as caught:
+        read_container(path, expected_kind="template")
+    assert caught.value.message_key == "invalid_schema"
+    assert caught.value.fields["unexpected"] == ["entryType"]
 
 
 @pytest.mark.parametrize(

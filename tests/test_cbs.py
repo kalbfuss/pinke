@@ -1,7 +1,10 @@
 """Tests for the CBS model dataclasses, tree helpers, and the BKP seed data."""
+from collections import Counter
 import uuid
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES
+import pytest
+
+from pinke.bkp_seed import BKP_SEED_ENTRIES, bkp_entry_type
 from pinke.cbs import (
     BUILTIN_SIA_BKP_UUID,
     DEFAULT_TEMPLATE_NAME,
@@ -34,6 +37,75 @@ def test_bkp_seed_is_the_full_edict_hierarchy():
     assert by_code["21"] == ("Rohbau 1", "2")
     assert by_code["211"] == ("Baumeisterarbeiten", "21")
     assert by_code["211.1"] == ("Gerüste", "211")
+
+
+def test_bkp_entry_types_cover_all_seed_entries_with_documented_totals():
+    """Every seed entry has exactly one type with the reviewed aggregate counts."""
+    types = {
+        code: bkp_entry_type(code) for code, _title, _parent in BKP_SEED_ENTRIES
+    }
+
+    assert len(types) == 917
+    assert Counter(types.values()) == Counter(
+        {"direct": 625, "indirect": 286, "reserves": 6}
+    )
+    assert {
+        code for code, entry_type in types.items() if entry_type == "reserves"
+    } == {"58", "580", "581", "582", "583", "589"}
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("0", "indirect"),
+        ("1", "direct"),
+        ("2", "direct"),
+        ("3", "direct"),
+        ("4", "direct"),
+        ("5", "indirect"),
+        ("9", "direct"),
+        ("00", "indirect"),
+        ("05", "direct"),
+        ("050", "direct"),
+        ("06", "direct"),
+        ("060", "direct"),
+        ("09", "indirect"),
+        ("10", "indirect"),
+        ("101.1", "indirect"),
+        ("11", "direct"),
+        ("12", "indirect"),
+        ("123.0", "indirect"),
+        ("13", "indirect"),
+        ("14", "direct"),
+        ("17", "direct"),
+        ("19", "indirect"),
+        ("20", "direct"),
+        ("28", "direct"),
+        ("29", "indirect"),
+        ("30", "direct"),
+        ("38", "direct"),
+        ("39", "indirect"),
+        ("40", "direct"),
+        ("48", "direct"),
+        ("49", "indirect"),
+        ("50", "indirect"),
+        ("57", "indirect"),
+        ("59", "indirect"),
+        ("90", "direct"),
+        ("98", "direct"),
+        ("99", "indirect"),
+        ("991", "indirect"),
+        ("211.1", "direct"),
+    ],
+)
+def test_bkp_entry_type_representative_chapters_groups_and_descendants(code, expected):
+    assert bkp_entry_type(code) == expected
+
+
+@pytest.mark.parametrize("code", ["", "X", "43", "95", "070"])
+def test_bkp_entry_type_rejects_codes_outside_the_seed_mapping(code):
+    with pytest.raises(KeyError):
+        bkp_entry_type(code)
 
 
 def test_builtin_template_uuid_is_the_fixed_canonical_uuid4():
@@ -88,6 +160,21 @@ def test_template_codes_entry_by_id_and_defaults():
     assert template.entry_by_id(99) is None
     assert CbsEntry(code="9").description == ""
     assert CbsEntry(code="9").parent_id is None
+    assert CbsEntry(code="9").entry_type is None
+
+
+def test_entry_type_does_not_shift_existing_positional_fields():
+    """The optional type is appended after all pre-existing entry fields."""
+    entry = CbsEntry("2", "Building", 1, 3, 7, 8)
+
+    assert entry.code == "2"
+    assert entry.description == "Building"
+    assert entry.parent_id == 1
+    assert entry.position == 3
+    assert entry.id == 7
+    assert entry.template_id == 8
+    assert entry.entry_type is None
+    assert CbsEntry(code="2", entry_type="direct").entry_type == "direct"
 
 
 def test_sort_entries_tree_orders_parents_before_children():

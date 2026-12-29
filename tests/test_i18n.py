@@ -61,6 +61,16 @@ def test_tr_uses_the_german_catalog():
     assert tr("Projects") == "Projekte"
 
 
+def test_cbs_entry_type_labels_use_the_german_catalog():
+    set_language(GERMAN)
+    assert [tr(text) for text in ("Type", "Direct", "Indirect", "Reserves")] == [
+        "Typ",
+        "Direkt",
+        "Indirekt",
+        "Reserven",
+    ]
+
+
 def test_tr_falls_back_to_source_for_missing_translation():
     set_language(GERMAN)
     assert tr("untranslated text") == "untranslated text"

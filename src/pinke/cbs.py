@@ -21,6 +21,8 @@ BUILTIN_TEMPLATE_DESCRIPTION = (
 BUILTIN_SIA_BKP_UUID = "437799a5-4f6b-4692-8bac-90b16c5961e5"
 """Permanent cross-installation identity of the built-in SIA BKP template."""
 INDENT = "    "  # one indent step per hierarchy depth in entry tables
+CBS_ENTRY_TYPES = ("direct", "indirect", "reserves")
+"""Stable portable keys for optional CBS entry types, in editor display order."""
 
 
 @dataclass
@@ -30,6 +32,8 @@ class CbsEntry:
     ``parent_id`` references another entry of the same template; ``None``
     marks a top-level entry. ``position`` is the explicit order among the
     siblings (entries with the same parent); ``None`` falls back to code order.
+    ``entry_type`` is an optional stable key from ``CBS_ENTRY_TYPES``; ``None``
+    means that the user has not assigned a cost type.
     """
 
     code: str
@@ -38,6 +42,7 @@ class CbsEntry:
     position: int | None = None
     id: int | None = None
     template_id: int | None = None
+    entry_type: str | None = None
 
 
 @dataclass
