@@ -721,3 +721,18 @@ def test_cbs_templates_tree_sort_and_selection(window):
     tree.setCurrentItem(item)
     assert cbs._selected == ("template", my_plan.id)
     assert cbs.panel.name_input.text() == "My plan"
+
+
+def test_public_template_selection_ids_cover_overview_and_editor(window):
+    """Both CBS screens expose their selected or open template ID publicly."""
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    assert cbs.selected_template_id() is None
+    template = window.storage.create_template("My plan")
+    cbs.refresh()
+    cbs.tree.setCurrentItem(cbs._items[("template", template.id)])
+    assert cbs.selected_template_id() == template.id
+
+    window.open_template(template)
+    editor = window._template_tabs[template.id]
+    assert editor.selected_template_id() == template.id

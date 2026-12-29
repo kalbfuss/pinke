@@ -323,6 +323,16 @@ class CbsManagerScreen(QWidget):
             if template is not None:
                 self.window.open_template(template)
 
+    def selected_template_id(self) -> int | None:
+        """Return the selected tree template's ID, excluding folder selections."""
+        if self._selected is None:
+            return None
+        kind, row_id = self._selected
+        if kind != "template":
+            return None
+        template = self.storage.get_template(row_id)
+        return template.id if template is not None else None
+
     def open_template(self, template) -> None:
         """Ask the main window to open the template's editor tab."""
         self.window.open_template(template)
@@ -804,6 +814,10 @@ class CbsEntriesScreen(QWidget):
         self.error_label.setText("")
         self.collapse_tracker.collapsed.clear()
         self.refresh()
+
+    def selected_template_id(self) -> int | None:
+        """Return the open editor template's ID when a template is bound."""
+        return self.template.id if self.template is not None else None
 
     def _entries(self) -> list:
         """The template's entries in tree order (empty without a template)."""

@@ -4,6 +4,7 @@ import copy
 import pytest
 
 from pinke.cbs import BUILTIN_SIA_BKP_UUID
+from pinke.portability import PortabilityError
 from pinke.storage import CbsTemplateRow, Storage
 from pinke.undo import DEFAULT_MAX_UNDO_STEPS, UndoableStorage, UndoStack
 from pinke.validation import ValidationError
@@ -443,3 +444,87 @@ def test_uuid_restore_rejects_invalid_builtin_identities_before_writes(storage):
     with pytest.raises(ValueError, match="has no UUID"):
         storage.restore(missing)
     assert storage.snapshot() == before
+
+
+def _project_import_package(tmp_path):
+    """Build a project package with template and supporting definitions."""
+    source = Storage(tmp_path / "undo-source.db")
+    try:
+        template = source.create_template("Imported template")
+        parent = source.add_entry(template.id, "P", "Parent")
+        child = source.add_entry(template.id, "C", "Child", parent_id=parent.id)
+        source.create_currency("GBP", "£", "prefix")
+        source.create_unit("day", "Work days")
+        project = source.create_project(
+            "Imported project", cbs_template_id=template.id
+        )
+        source.add_line_item(
+            project.id,
+            "Imported item",
+            1,
+            10,
+            child.code,
+            currency_code="GBP",
+            unit_code="day",
+        )
+        return source.build_project_export(project.id, include_template=True)
+    finally:
+        source.close()
+
+
+def test_import_project_is_one_undo_redo_step(facade, storage, tmp_path):
+    """One aggregate import records exactly one complete undo and redo step."""
+    wrapped, stack = facade
+    package = _project_import_package(tmp_path)
+    project_uuid = package.project.uuid
+    template_uuid = package.template.uuid
+
+    wrapped.apply_portability_import(package, expected_kind="project")
+
+    assert stack.can_undo()
+    assert not stack.can_redo()
+    assert wrapped.get_project_by_uuid(project_uuid) is not None
+    wrapped.restore(stack.undo(wrapped.snapshot()))
+    assert wrapped.get_project_by_uuid(project_uuid) is None
+    assert wrapped.get_template_by_uuid(template_uuid) is None
+    assert wrapped.get_currency("GBP") is None
+    assert wrapped.get_unit("day") is None
+    assert not stack.can_undo()
+    assert stack.can_redo()
+
+    wrapped.restore(stack.redo(wrapped.snapshot()))
+    assert wrapped.get_project_by_uuid(project_uuid).uuid == project_uuid
+    assert wrapped.get_template_by_uuid(template_uuid).uuid == template_uuid
+    assert wrapped.get_currency("GBP") is not None
+    assert wrapped.get_unit("day") is not None
+    assert stack.can_undo()
+    assert not stack.can_redo()
+
+
+def test_failed_import_is_not_recorded(facade, storage, tmp_path):
+    """An import conflict leaves both the database and undo stack unchanged."""
+    wrapped, stack = facade
+    package = _project_import_package(tmp_path)
+    storage.create_template("Imported template")
+    before = storage.snapshot()
+
+    with pytest.raises(PortabilityError):
+        wrapped.apply_portability_import(package, expected_kind="project")
+
+    assert storage.snapshot() == before
+    assert not stack.can_undo()
+    assert not stack.can_redo()
+
+
+def test_noop_builtin_import_is_not_recorded(facade, storage):
+    """An identical built-in import is a successful no-op without an undo step."""
+    wrapped, stack = facade
+    builtin = storage.get_template_by_uuid(BUILTIN_SIA_BKP_UUID)
+    package = storage.build_template_export(builtin.id)
+    before = storage.snapshot()
+
+    inspection = wrapped.apply_portability_import(package, expected_kind="template")
+
+    assert inspection.action == "noop"
+    assert storage.snapshot() == before
+    assert not stack.can_undo()
