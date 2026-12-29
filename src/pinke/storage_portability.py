@@ -40,6 +40,7 @@ from pinke.storage import (
     SubprojectRow,
     UnitRow,
 )
+from pinke.validation import ValidationError, require_entry_type
 
 if TYPE_CHECKING:
     from pinke.storage import Storage
@@ -105,6 +106,7 @@ def _template_data(row: CbsTemplateRow) -> CbsTemplateData:
                 description=entry.description or "",
                 parent_key=entry.parent_id,
                 position=entry.position,
+                entry_type=entry.entry_type,
             )
             for entry in entries
         ],
@@ -327,6 +329,10 @@ def _builtin_additions(
             or local.description != title
             or (archived_parent.code if archived_parent else None) != parent_code
             or (local_parent.code if local_parent else None) != parent_code
+            or (
+                archived.entry_type is not None
+                and archived.entry_type != local.entry_type
+            )
         ):
             raise PortabilityError("builtin_conflict", field="seed", code=code)
     additions: list[CbsEntryData] = []
@@ -343,13 +349,26 @@ def _builtin_additions(
         if (
             local.description != entry.description
             or (local_parent.code if local_parent else None) != parent_code
+            or local.entry_type != entry.entry_type
         ):
             raise PortabilityError("builtin_conflict", field="userEntry", code=entry.code)
     return additions
 
 
+def _validate_portable_entry_types(data: CbsTemplateData) -> None:
+    """Reject invalid neutral type keys before import inspection or writes."""
+    for entry in data.entries:
+        try:
+            require_entry_type(entry.entry_type)
+        except ValidationError as error:
+            raise PortabilityError(
+                "invalid_schema", field="cbsEntry.type"
+            ) from error
+
+
 def _inspect_template(storage: Storage, data: CbsTemplateData) -> ImportInspection:
     """Inspect a user or built-in template without performing any writes."""
+    _validate_portable_entry_types(data)
     row = _template_row(storage, data.uuid)
     if data.is_builtin or data.uuid == BUILTIN_SIA_BKP_UUID:
         if row is None:
@@ -514,6 +533,7 @@ def _replace_template_entries(
             description=entry.description,
             parent_id=None,
             position=entry.position,
+            entry_type=entry.entry_type,
         )
         storage._session.add(row_for_entry)
         rows_by_key[entry.key] = row_for_entry
@@ -542,6 +562,7 @@ def _apply_builtin_template(
             description=entry.description,
             parent_id=None,
             position=entry.position,
+            entry_type=entry.entry_type,
         )
         storage._session.add(row_for_entry)
         rows_by_key[entry.key] = row_for_entry

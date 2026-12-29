@@ -27,7 +27,7 @@ from sqlalchemy.exc import IntegrityError, ResourceClosedError
 from sqlalchemy.orm import Session, configure_mappers, declarative_base, relationship
 from sqlalchemy_history import make_versioned
 
-from pinke.bkp_seed import BKP_SEED_ENTRIES
+from pinke.bkp_seed import BKP_SEED_ENTRIES, bkp_entry_type
 from pinke.cbs import (
     BUILTIN_SIA_BKP_UUID,
     BUILTIN_TEMPLATE_DESCRIPTION,
@@ -60,6 +60,7 @@ from pinke.validation import (
     require_currency_code,
     require_entry_code,
     require_entry_parent,
+    require_entry_type,
     require_non_empty,
     require_positive_quantity,
     require_positive_rate,
@@ -84,6 +85,9 @@ Base = declarative_base()
 
 DatabaseState = dict[str, dict[int, dict[str, object]]]
 """Snapshot of all data tables: table name -> row id -> column values."""
+
+_ENTRY_TYPE_UNSET = object()
+"""Distinguish an omitted entry-type update from an explicit unassigned value."""
 
 DEFAULT_CURRENCY_CODE = "CHF"
 """Currency code new and backfilled projects default to when available."""
@@ -386,7 +390,8 @@ class CbsEntryRow(Base):
     """ORM row for the cbs_entries table: one position of a CBS template.
 
     ``parent_id`` references another entry of the same template (the parent
-    position in the hierarchy); NULL marks a top-level entry.
+    position in the hierarchy); NULL marks a top-level entry. ``entry_type``
+    stores an optional stable cost-type key and is included in version history.
     """
 
     __versioned__ = {}
@@ -400,6 +405,7 @@ class CbsEntryRow(Base):
     description = Column(String, nullable=False, server_default="", default="")
     parent_id = Column(Integer, ForeignKey("cbs_entries.id"), nullable=True)
     position = Column(Integer, nullable=True)
+    entry_type = Column(String, nullable=True)
     template = relationship("CbsTemplateRow", back_populates="entries")
 
 
@@ -735,9 +741,10 @@ class Storage:
 
         Creates the built-in SIA BKP template when missing with its permanent
         UUID, rejects a conflicting identity, inserts seed entries whose code
-        is not yet present, refreshes the official title
-        and parent link of seed entries, and keeps user-added entries.
-        Parent links are set in a second pass once all rows have ids.
+        is not yet present, refreshes the official title and parent link of
+        seed entries, fills only missing seed types, and preserves explicit
+        seed choices and user-added entries. Parent links are set in a second
+        pass once all rows have ids.
         Writes happen only when something actually changed, so opening an
         up-to-date database stays read-only (no version-history rows).
         """
@@ -767,12 +774,20 @@ class Storage:
         for code, title, _parent_code in BKP_SEED_ENTRIES:
             entry = existing.get(code)
             if entry is None:
-                entry = CbsEntryRow(template_id=row.id, code=code, description=title)
+                entry = CbsEntryRow(
+                    template_id=row.id,
+                    code=code,
+                    description=title,
+                    entry_type=bkp_entry_type(code),
+                )
                 self._session.add(entry)
                 existing[code] = entry
                 changed = True
             elif entry.description != title:
                 entry.description = title
+                changed = True
+            if entry.entry_type is None:
+                entry.entry_type = bkp_entry_type(code)
                 changed = True
         if changed:
             self._session.flush()
@@ -2210,6 +2225,7 @@ class Storage:
                 description=entry.description,
                 parent_id=None,  # remapped below, once the ids are assigned
                 position=entry.position,
+                entry_type=entry.entry_type,
             )
             self._session.add(new_row)
             new_rows.append((entry, new_row))
@@ -2254,20 +2270,28 @@ class Storage:
         self._session.commit()
 
     def add_entry(
-        self, template_id: int, code: str, description: str = "", parent_id: int | None = None
+        self,
+        template_id: int,
+        code: str,
+        description: str = "",
+        parent_id: int | None = None,
+        entry_type: str | None = None,
     ) -> CbsEntry:
+        """Create an entry with an optional stable cost-type key."""
         self._require_open()
         template = self._session.get(CbsTemplateRow, template_id)
         if template is None:
             raise ValidationError(tr("template does not exist"))
         code = require_entry_code(code)
         parent_id = require_entry_parent(parent_id, self._to_template(template))
+        entry_type = require_entry_type(entry_type)
         row = CbsEntryRow(
             template_id=template_id,
             code=code,
             description=(description or "").strip(),
             parent_id=parent_id,
             position=self._next_position(template_id),
+            entry_type=entry_type,
         )
         self._session.add(row)
         self._touch(template)
@@ -2280,16 +2304,26 @@ class Storage:
         code: str,
         description: str = "",
         parent_id: int | None = None,
+        entry_type: object = _ENTRY_TYPE_UNSET,
     ) -> CbsEntry | None:
+        """Update an entry, preserving its type unless a new value is supplied.
+
+        Omitting ``entry_type`` preserves the current value; passing ``None``
+        explicitly clears it. All values are validated before any field changes.
+        """
         self._require_open()
         row = self._session.get(CbsEntryRow, entry_id)
         if row is None:
             return None
         code = require_entry_code(code)
         parent_id = require_entry_parent(parent_id, self._to_template(row.template), self_id=entry_id)
+        if entry_type is not _ENTRY_TYPE_UNSET:
+            entry_type = require_entry_type(entry_type)
         row.code = code
         row.description = (description or "").strip()
         row.parent_id = parent_id
+        if entry_type is not _ENTRY_TYPE_UNSET:
+            row.entry_type = entry_type
         self._touch(row.template)
         self._commit_unique("code {code!r} already exists in this template", code=code)
         return self._to_entry(row)
@@ -2468,6 +2502,7 @@ class Storage:
                 description=entry.description,
                 parent_id=None,  # remapped below, once the ids are assigned
                 position=entry.position,
+                entry_type=entry.entry_type,
             )
             self._session.add(new_row)
             new_rows.append((entry, new_row))
@@ -2566,17 +2601,28 @@ class Storage:
             ]
         )
 
+    def _preflight_restore_entry_types(self, state: DatabaseState) -> None:
+        """Validate every snapshotted CBS entry type before restore writes."""
+        for row_id, values in state["cbs_entries"].items():
+            try:
+                require_entry_type(values.get("entry_type"))
+            except ValidationError as error:
+                raise ValueError(
+                    f"cbs_entries row {row_id} has an invalid entry type"
+                ) from error
+
     def restore(self, state: DatabaseState) -> None:
         """Restore a snapshot taken by ``snapshot()``, rewriting only differences.
 
         Deletes run child-first, inserts parent-first with their original ids,
         then column updates; everything goes through the ORM so
         sqlalchemy-history versions exactly the changed rows. Rows present in
-        both states keep their ids and untouched columns. Snapshot UUIDs are
-        validated before any delete, insert, or update.
+        both states keep their ids and untouched columns. Snapshot UUIDs and
+        entry types are validated before any delete, insert, or update.
         """
         self._require_open()
         self._preflight_restore_uuid_identities(state)
+        self._preflight_restore_entry_types(state)
         current = self.snapshot()
         for row_cls in DELETE_ORDER:
             name = row_cls.__table__.name
@@ -2625,6 +2671,7 @@ class Storage:
             description=row.description,
             parent_id=row.parent_id,
             position=row.position,
+            entry_type=row.entry_type,
         )
 
     def _to_line_item(self, row: LineItemRow) -> LineItem:

@@ -1,3 +1,4 @@
+from collections import Counter
 import sqlite3
 import uuid
 
@@ -890,6 +891,13 @@ def test_builtin_template_seeded_with_full_bkp_hierarchy(storage):
     assert roots == ["0", "1", "2", "3", "4", "5", "9"]
     # fresh seed got dense positions in tree order
     assert [e.position for e in entries] == list(range(917))
+    assert Counter(e.entry_type for e in entries) == Counter(
+        {"direct": 625, "indirect": 286, "reserves": 6}
+    )
+    assert by_code["05"].entry_type == "direct"
+    assert by_code["12"].entry_type == "indirect"
+    assert by_code["58"].entry_type == "reserves"
+    assert by_code["99"].entry_type == "indirect"
 
 
 def test_builtin_template_sync_keeps_user_entries(storage):
@@ -902,6 +910,38 @@ def test_builtin_template_sync_keeps_user_entries(storage):
     assert by_code["X9"].description == "Custom"
     assert len(entries) == 918
     assert by_code["2"].description == "Gebäude"
+    assert by_code["X9"].entry_type is None
+
+
+def test_builtin_type_sync_backfills_only_missing_seed_types(storage):
+    builtin = storage.list_templates()[0]
+    by_code = {e.code: e for e in storage.entries_for_template(builtin.id)}
+    missing = by_code["2"]
+    explicit = by_code["21"]
+    storage.update_entry(
+        missing.id,
+        missing.code,
+        missing.description,
+        missing.parent_id,
+        entry_type=None,
+    )
+    storage.update_entry(
+        explicit.id,
+        explicit.code,
+        explicit.description,
+        explicit.parent_id,
+        entry_type="reserves",
+    )
+    typed = storage.add_entry(builtin.id, "X-Typed", entry_type="indirect")
+    unassigned = storage.add_entry(builtin.id, "X-Unassigned")
+
+    storage._sync_builtin_template()
+
+    by_code = {e.code: e for e in storage.entries_for_template(builtin.id)}
+    assert by_code["2"].entry_type == "direct"
+    assert by_code["21"].entry_type == "reserves"
+    assert by_code[typed.code].entry_type == "indirect"
+    assert by_code[unassigned.code].entry_type is None
 
 
 def test_hierarchical_entry_crud(storage):
@@ -1053,8 +1093,8 @@ def test_move_entry_to_reparents_subtree_and_rejects_cycles(storage):
 
 def test_copy_entry_deep_copies_subtree_with_unique_codes(storage):
     t = storage.create_template("T")
-    a = storage.add_entry(t.id, "A", "Alpha")
-    storage.add_entry(t.id, "B", "Beta", parent_id=a.id)
+    a = storage.add_entry(t.id, "A", "Alpha", entry_type="direct")
+    storage.add_entry(t.id, "B", "Beta", parent_id=a.id, entry_type="indirect")
     storage.add_entry(t.id, "C", "Gamma", parent_id=a.id)
     d = storage.add_entry(t.id, "D")
 
@@ -1067,6 +1107,9 @@ def test_copy_entry_deep_copies_subtree_with_unique_codes(storage):
     assert entries["A (copy)"].description == "Alpha"
     assert entries["B (copy)"].parent_id == entries["A (copy)"].id
     assert entries["C (copy)"].parent_id == entries["A (copy)"].id
+    assert entries["A (copy)"].entry_type == "direct"
+    assert entries["B (copy)"].entry_type == "indirect"
+    assert entries["C (copy)"].entry_type is None
     assert [e.code for e in storage.entries_for_template(t.id)] == [
         "A", "B", "C", "D", "A (copy)", "B (copy)", "C (copy)",
     ]
@@ -1274,6 +1317,67 @@ def test_entry_crud_and_unique_code_per_template(storage):
     assert "X2" not in [x.code for x in storage.entries_for_template(builtin.id)]
 
 
+def test_entry_type_crud_preserves_omitted_and_clears_explicit_none(storage):
+    template = storage.create_template("Typed")
+    root = storage.add_entry(template.id, "A", "Alpha", entry_type="direct")
+    child = storage.add_entry(
+        template.id, "B", "Beta", parent_id=root.id, entry_type="indirect"
+    )
+    unassigned = storage.add_entry(template.id, "C")
+
+    assert root.entry_type == "direct"
+    assert child.entry_type == "indirect"
+    assert unassigned.entry_type is None
+
+    updated = storage.update_entry(child.id, "B", "Beta", parent_id=root.id)
+    assert updated.entry_type == "indirect"
+
+    changed = storage.update_entry(
+        child.id, "B", "Beta", parent_id=root.id, entry_type="reserves"
+    )
+    assert changed.entry_type == "reserves"
+
+    cleared = storage.update_entry(
+        child.id, "B", "Beta", parent_id=root.id, entry_type=None
+    )
+    assert cleared.entry_type is None
+
+
+def test_entry_type_rejects_invalid_writes_without_changing_entries(storage):
+    template = storage.create_template("Typed")
+    entry = storage.add_entry(template.id, "A", "Alpha", entry_type="direct")
+
+    with pytest.raises(ValidationError):
+        storage.add_entry(template.id, "Bad", entry_type="invalid")
+    with pytest.raises(ValidationError):
+        storage.update_entry(
+            entry.id, "Changed", "Changed", entry_type="invalid"
+        )
+
+    entries = storage.entries_for_template(template.id)
+    assert [(item.code, item.description, item.entry_type) for item in entries] == [
+        ("A", "Alpha", "direct")
+    ]
+
+
+@pytest.mark.slow
+def test_entry_type_survives_reopen(tmp_path):
+    db = tmp_path / "entry-type.db"
+    first = Storage(db)
+    template = first.create_template("Typed")
+    entry = first.add_entry(template.id, "A", entry_type="reserves")
+    first.close()
+
+    reopened = Storage(db)
+    try:
+        template = next(t for t in reopened.list_templates() if t.name == "Typed")
+        persisted = reopened.entries_for_template(template.id)[0]
+        assert persisted.id == entry.id
+        assert persisted.entry_type == "reserves"
+    finally:
+        reopened.close()
+
+
 def test_line_item_cbs_code_validation_and_shared_codes(storage):
     p = storage.create_project("Demo")
     item = storage.add_line_item(p.id, "a", 1, 10.0, "011")
@@ -1441,6 +1545,38 @@ def test_restore_reverts_entry_reparenting(storage):
     entries = {e.id: e for e in storage.entries_for_template(template.id)}
     assert parent.id in entries
     assert entries[child.id].parent_id == parent.id
+
+
+def test_snapshot_restore_reverts_entry_type(storage):
+    template = storage.create_template("Plan")
+    entry = storage.add_entry(template.id, "A", "Alpha", entry_type="direct")
+    target = storage.snapshot()
+    assert target["cbs_entries"][entry.id]["entry_type"] == "direct"
+
+    storage.update_entry(
+        entry.id,
+        entry.code,
+        entry.description,
+        entry.parent_id,
+        entry_type="reserves",
+    )
+    storage.restore(target)
+
+    restored = storage.entries_for_template(template.id)[0]
+    assert restored.entry_type == "direct"
+
+
+def test_restore_rejects_invalid_entry_type_without_writes(storage):
+    template = storage.create_template("Plan")
+    entry = storage.add_entry(template.id, "A", "Alpha", entry_type="direct")
+    state = storage.snapshot()
+    state["cbs_entries"][entry.id]["entry_type"] = "invalid"
+    before = storage.snapshot()
+
+    with pytest.raises(ValueError, match=f"cbs_entries row {entry.id}"):
+        storage.restore(state)
+
+    assert storage.snapshot() == before
 
 
 # -- folders ------------------------------------------------------------
@@ -1618,8 +1754,10 @@ def test_copy_template_deep_copies_entries_with_unique_name(storage):
     """A template copy includes all entries (parents remapped) and a unique name."""
     folder = storage.create_folder("F", kind="template")
     t = storage.create_template("T", description="d", folder_id=folder.id)
-    parent = storage.add_entry(t.id, "A", "Alpha")
-    storage.add_entry(t.id, "A.1", "Child", parent_id=parent.id)
+    parent = storage.add_entry(t.id, "A", "Alpha", entry_type="direct")
+    storage.add_entry(
+        t.id, "A.1", "Child", parent_id=parent.id, entry_type="reserves"
+    )
 
     clone = storage.copy_template(t.id, None)
     assert clone.id != t.id and clone.folder_id is None
@@ -1628,6 +1766,8 @@ def test_copy_template_deep_copies_entries_with_unique_name(storage):
     assert set(cloned) == {"A", "A.1"}
     assert cloned["A.1"].parent_id == cloned["A"].id  # parents remapped to the copy
     assert cloned["A"].parent_id is None
+    assert cloned["A"].entry_type == "direct"
+    assert cloned["A.1"].entry_type == "reserves"
 
     second = storage.copy_template(t.id, folder.id)
     assert second.name == "T (copy 2)" and second.folder_id == folder.id

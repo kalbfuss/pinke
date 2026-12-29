@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pinke.i18n import tr, trf
-from pinke.cbs import leaf_entry_codes
+from pinke.cbs import CBS_ENTRY_TYPES, leaf_entry_codes
 from pinke.models import PREFIX, SUFFIX
 
 if TYPE_CHECKING:
@@ -103,6 +103,17 @@ def require_entry_code(code: str) -> str:
     if code is None or not code.strip():
         raise ValidationError(tr("CBS code must not be empty"))
     return code.strip()
+
+
+def require_entry_type(entry_type: object) -> str | None:
+    """Return a supported CBS entry type key or None for an unassigned entry."""
+    if entry_type is None:
+        return None
+    if not isinstance(entry_type, str) or entry_type not in CBS_ENTRY_TYPES:
+        raise ValidationError(
+            tr("CBS entry type must be direct, indirect, reserves, or unassigned")
+        )
+    return entry_type
 
 
 def require_currency_code(code: str) -> str:

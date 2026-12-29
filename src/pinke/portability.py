@@ -13,6 +13,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from pinke.cbs import CBS_ENTRY_TYPES
+
 CONTAINER_MAGIC = b"PINKE\r\n\x1a"
 """Eight bytes identifying a Pinke export container."""
 CONTAINER_VERSION = 1
@@ -139,13 +141,14 @@ class ProjectData:
 
 @dataclass
 class CbsEntryData:
-    """Portable CBS entry with file-local parent references."""
+    """Portable CBS entry with file-local parents and an optional type key."""
 
     key: int
     code: str
     description: str = ""
     parent_key: int | None = None
     position: int | None = None
+    entry_type: str | None = None
 
 
 @dataclass
@@ -277,13 +280,24 @@ def _camel_case(name: str) -> str:
     return first + "".join(part[:1].upper() + part[1:] for part in remaining)
 
 
+def _portable_field_name(name: str) -> str:
+    """Return the JSON name, including the CBS entry's explicit ``type`` alias."""
+    if name == "entry_type":
+        return "type"
+    return _camel_case(name)
+
+
 def _portable_value(value: object) -> Any:
     """Convert neutral data to JSON values with camel-case field names."""
     if is_dataclass(value) and not isinstance(value, type):
         value = asdict(value)
     if isinstance(value, dict):
         return {
-            _camel_case(key) if isinstance(key, str) else key: _portable_value(item)
+            (
+                _portable_field_name(key)
+                if isinstance(key, str)
+                else key
+            ): _portable_value(item)
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -378,18 +392,25 @@ def write_container(path: str | Path, package: ExportPackageData) -> None:
 
 
 def _exact_fields(
-    value: object, expected: set[str], *, field_name: str
+    value: object,
+    expected: set[str],
+    *,
+    field_name: str,
+    optional: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Require a JSON object with exactly the schema's field names."""
+    """Require required fields while allowing only declared optional fields."""
     if not isinstance(value, dict):
         raise PortabilityError("invalid_json_type", field=field_name, expected="object")
     actual = set(value)
-    if actual != expected:
+    optional = optional or set()
+    missing = expected - actual
+    unexpected = actual - expected - optional
+    if missing or unexpected:
         raise PortabilityError(
             "invalid_schema",
             field=field_name,
-            missing=sorted(expected - actual),
-            unexpected=sorted(actual - expected),
+            missing=sorted(missing),
+            unexpected=sorted(unexpected),
         )
     return value
 
@@ -916,12 +937,22 @@ def _project_from_json(value: object, manifest: ManifestData) -> ProjectData:
     return project
 
 
+def _entry_type_from_json(value: object) -> str | None:
+    """Decode a nullable CBS type key, rejecting every unsupported value."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in CBS_ENTRY_TYPES:
+        raise PortabilityError("invalid_schema", field="cbsEntry.type")
+    return value
+
+
 def _entry_from_json(value: object) -> CbsEntryData:
-    """Decode one portable CBS entry."""
+    """Decode one portable CBS entry with an optional additive type field."""
     data = _exact_fields(
         value,
         {"key", "code", "description", "parentKey", "position"},
         field_name="cbsEntry",
+        optional={"type"},
     )
     return CbsEntryData(
         key=_integer(data["key"], field_name="cbsEntry.key", minimum=1),
@@ -931,6 +962,7 @@ def _entry_from_json(value: object) -> CbsEntryData:
             data["parentKey"], field_name="cbsEntry.parentKey", minimum=1
         ),
         position=_position(data["position"], field_name="cbsEntry.position"),
+        entry_type=_entry_type_from_json(data.get("type")),
     )
 
 
