@@ -148,6 +148,13 @@ re-logging into the host, re-run `.devcontainer/xauth-setup.sh` (or restart
 the container). Tests need no display: they run Qt offscreen
 (`QT_QPA_PLATFORM=offscreen` in `tests/conftest.py`).
 
+The devcontainer installs `direnv` (`postCreateCommand`) and appends its bash
+hook to `~/.bashrc` plus runs `direnv allow` for the workspace on every start
+(`postStartCommand` via `.devcontainer/direnv-setup.sh`). The git-ignored
+`.envrc` in the repo root sets `PYTEST_XDIST_AUTO_NUM_WORKERS` machine-locally,
+so pytest-xdist's `-n auto` resolves to that value only where the `.envrc`
+exists; everywhere else it stays CPU-based.
+
 ## OpenSpec workflow
 
 This project uses OpenSpec (spec-driven). Skills are available project-local

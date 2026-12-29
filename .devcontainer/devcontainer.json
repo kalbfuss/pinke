@@ -75,9 +75,10 @@
     },
 
     // Verlinkt die persistenten Anwendungsdaten im Workspace und richtet
-    // danach Display :77, X-Cookie und Shell-Umgebung ein (Details siehe
-    // .devcontainer/workspace-data-setup.sh und xauth-setup.sh).
-    "postStartCommand": "bash ${containerWorkspaceFolder}/.devcontainer/workspace-data-setup.sh && bash ${containerWorkspaceFolder}/.devcontainer/xauth-setup.sh",
+    // danach Display :77, X-Cookie, direnv-Hook und Shell-Umgebung ein
+    // (Details siehe .devcontainer/workspace-data-setup.sh, xauth-setup.sh
+    // und direnv-setup.sh).
+    "postStartCommand": "bash ${containerWorkspaceFolder}/.devcontainer/workspace-data-setup.sh && bash ${containerWorkspaceFolder}/.devcontainer/xauth-setup.sh && bash ${containerWorkspaceFolder}/.devcontainer/direnv-setup.sh",
 
     // apt benoetigt root (sudo). npm nicht: Der Node-Feature installiert
     // Node ueber nvm nach /usr/local/share/nvm (gehört vscode), ein
@@ -95,7 +96,9 @@
     // Wayland-Plugin (sonst Warnung "Could not load the Qt platform
     // plugin wayland" beim Start). libmtdev1: Multitouch-Input. xauth:
     // wird von xauth-setup.sh fuer das X-Cookie benoetigt. xclip:
-    // Zwischenablage.
-    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 libxkbcommon0 libxkbcommon-x11-0 libwayland-cursor0 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xauth xclip && npm install -g @fission-ai/openspec@latest"
+    // Zwischenablage. direnv: laedt .envrc-Dateien pro Verzeichnis (z. B.
+    // die .envrc im Workspace-Root fuer PYTEST_XDIST_AUTO_NUM_WORKERS);
+    // Hook und Allow siehe direnv-setup.sh im postStartCommand.
+    "postCreateCommand": "sudo env -u LD_LIBRARY_PATH apt-get update && sudo env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pulseaudio-utils libgl1 libegl1 libgl1-mesa-dri libmtdev1 libxkbcommon0 libxkbcommon-x11-0 libwayland-cursor0 libfontconfig1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 xauth xclip direnv && npm install -g @fission-ai/openspec@latest"
 }
 
