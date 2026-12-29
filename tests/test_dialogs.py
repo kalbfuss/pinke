@@ -137,7 +137,7 @@ def test_currencies_tab_lists_the_configured_currencies(storage, qapp):
     rows = [
         [tab.table.item(r, c).text() for c in range(3)] for r in range(3)
     ]
-    assert rows[0] == ["CHF", "", "After the amount"]
+    assert rows[0] == ["CHF", "SFr.", "Before the amount"]
     assert rows[1] == ["EUR", "€", "After the amount"]
     assert rows[2] == ["USD", "$", "Before the amount"]
 

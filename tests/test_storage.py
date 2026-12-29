@@ -1913,12 +1913,56 @@ def test_currencies_are_seeded_on_first_start(storage):
     """A fresh database starts with CHF, EUR, and USD."""
     currencies = {c.code: c for c in storage.list_currencies()}
     assert set(currencies) == {"CHF", "EUR", "USD"}
-    assert currencies["CHF"].symbol == ""
-    assert currencies["CHF"].symbol_position == "suffix"
+    assert currencies["CHF"].symbol == "SFr."
+    assert currencies["CHF"].symbol_position == "prefix"
     assert currencies["EUR"].symbol == "€"
     assert currencies["EUR"].symbol_position == "suffix"
     assert currencies["USD"].symbol == "$"
     assert currencies["USD"].symbol_position == "prefix"
+
+
+def test_chf_symbol_upgraded_on_startup_for_old_databases(tmp_path):
+    """An existing CHF row in the old seed state becomes "SFr." before the amount."""
+    import sqlite3
+
+    db = tmp_path / "old_chf.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE currencies (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " code TEXT NOT NULL UNIQUE, symbol TEXT NOT NULL DEFAULT '',"
+        " symbol_position TEXT NOT NULL DEFAULT 'suffix');"
+        "INSERT INTO currencies (code) VALUES ('CHF');"
+    )
+    conn.commit()
+    conn.close()
+
+    s = Storage(db)
+    try:
+        chf = s.get_currency("CHF")
+        assert chf.symbol == "SFr."
+        assert chf.symbol_position == "prefix"
+    finally:
+        s.close()
+
+    # a custom user-set symbol/position is user data and stays untouched
+    db2 = tmp_path / "custom_chf.db"
+    conn = sqlite3.connect(db2)
+    conn.executescript(
+        "CREATE TABLE currencies (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " code TEXT NOT NULL UNIQUE, symbol TEXT NOT NULL DEFAULT '',"
+        " symbol_position TEXT NOT NULL DEFAULT 'suffix');"
+        "INSERT INTO currencies (code, symbol, symbol_position)"
+        " VALUES ('CHF', 'Fr.', 'suffix');"
+    )
+    conn.commit()
+    conn.close()
+    s2 = Storage(db2)
+    try:
+        chf2 = s2.get_currency("CHF")
+        assert chf2.symbol == "Fr."
+        assert chf2.symbol_position == "suffix"
+    finally:
+        s2.close()
 
 
 def test_new_projects_default_to_chf(storage):
