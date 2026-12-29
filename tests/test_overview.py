@@ -288,6 +288,7 @@ def test_additional_fields_available_as_columns(window):
     assert row[4] == "Bern"
 
 
+@pytest.mark.slow
 def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted description height is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -311,6 +312,7 @@ def test_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     assert abs(win2.overview.panel.description.height() - saved) <= 4
 
 
+@pytest.mark.slow
 def test_panel_width_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted panel width is saved and restored on restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -633,6 +635,7 @@ def test_folder_operations_are_undoable(window, qapp):
     assert [f.name for f in window.storage.list_folders()] == ["Phase 1"]
 
 
+@pytest.mark.slow
 def test_folder_description_height_persists_across_restarts(tmp_path, qtbot, qapp):
     """A user-adjusted folder description height is saved and restored."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -777,6 +780,7 @@ def test_undo_of_a_drop(window):
     assert window.storage.get_project(project.id).folder_id == folder.id
 
 
+@pytest.mark.slow
 def test_manual_order_survives_restart(tmp_path, qtbot, qapp):
     """The drag'n'drop order is persisted and displayed after a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
@@ -1139,6 +1143,7 @@ def test_column_drag_clamps_at_content_minimum_and_still_persists(window, qapp):
     assert "sponsor:333" in str(window.settings.value("columns/overview"))
 
 
+@pytest.mark.slow
 def test_column_width_persists_across_restart_by_key(tmp_path, qtbot, qapp):
     """A dragged overview column width is persisted by column key and restored
     with the column on the next start."""

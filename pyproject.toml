@@ -39,7 +39,9 @@ pinke = ["locale/*.pot", "locale/*/LC_MESSAGES/*.po", "locale/*/LC_MESSAGES/*.mo
 testpaths = ["tests"]
 # The suite parallelizes across cores via pytest-xdist (~40 s instead of
 # ~160 s sequential); use -n 0 when debugging a single test.
-addopts = "-n auto"
+# --dist loadfile keeps tests of the same file on the same worker so the
+# per-process seeded database is shared within each file.
+addopts = "-n auto --dist loadfile"
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
 ]

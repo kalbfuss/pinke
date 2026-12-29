@@ -774,6 +774,7 @@ def test_items_tree_drag_resizes_clamps_and_persists(window, qapp):
     assert "description:" in saved  # registry columns persisted by key
 
 
+@pytest.mark.slow
 def test_items_tree_dragged_width_survives_restart(tmp_path, qtbot, qapp):
     """A column width dragged in the items tree is restored after a restart."""
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
