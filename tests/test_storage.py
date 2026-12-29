@@ -2548,3 +2548,26 @@ def test_migration_backfills_timestamps_on_legacy_database(tmp_path):
         assert t.created_at == t.last_modified
     finally:
         s.close()
+
+
+def test_update_project_template_change_guarded_by_line_items(storage):
+    """Switching the CBS template is allowed only while the project has no line items."""
+    builtin = [t for t in storage.list_templates() if t.is_builtin][0]
+    other = storage.create_template("Other")
+
+    # empty project: switching the template is allowed
+    empty = storage.create_project("Empty", cbs_template_id=builtin.id)
+    updated = storage.update_project(empty.id, "Empty", other.id)
+    assert updated.cbs_template_id == other.id
+
+    # project with a line item: switching is rejected, template unchanged
+    p = storage.create_project("Demo", cbs_template_id=builtin.id)
+    storage.add_line_item(p.id, "a", 1, 10.0, "011")
+    with pytest.raises(ValidationError):
+        storage.update_project(p.id, "Demo", other.id)
+    assert storage.get_project(p.id).cbs_template_id == builtin.id
+
+    # saving with the unchanged template still works with items present
+    updated = storage.update_project(p.id, "Demo2", builtin.id)
+    assert updated.name == "Demo2"
+    assert updated.cbs_template_id == builtin.id

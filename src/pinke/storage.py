@@ -1017,11 +1017,21 @@ class Storage:
 
         ``currency_code`` None leaves the project's primary currency
         unchanged; any other value must be the code of an existing currency.
+        Changing ``cbs_template_id`` is rejected once the project has line
+        items (their CBS codes belong to the current template).
         """
         self._require_open()
         row = self._session.get(ProjectRow, project_id)
         if row is None:
             return None
+        if cbs_template_id != row.cbs_template_id:
+            line_item_count = self._session.execute(
+                select(func.count(LineItemRow.id)).where(LineItemRow.project_id == row.id)
+            ).scalar_one()
+            if line_item_count:
+                raise ValidationError(
+                    tr("CBS template cannot be changed while the project has line items")
+                )
         row.name = require_non_empty(name, "project name")
         row.cbs_template_id = cbs_template_id
         row.sponsor = sponsor
