@@ -172,19 +172,21 @@ def test_format_timestamp_follows_the_language_locale(monkeypatch):
 
     set_language(ENGLISH)
     # Qt renders a narrow no-break space ( ) before the AM/PM marker
-    assert format_timestamp(moment) == "12/29/26 1:05 PM"
+    assert format_timestamp(moment) == "12/29/26 1:05 PM UTC"
 
     set_language(GERMAN)
-    assert format_timestamp(moment) == "29.12.26 13:05"
+    assert format_timestamp(moment) == "29.12.26 13:05 UTC"
 
 
 def test_format_timestamp_converts_utc_to_local_time(monkeypatch):
-    """A UTC timestamp is shown in the system's local timezone."""
+    """A UTC timestamp is shown in the system's local timezone, with the zone."""
     monkeypatch.setenv("TZ", "Europe/Zurich")  # CET = UTC+1 in December
     time.tzset()
     moment = datetime(2026, 12, 29, 13, 5, tzinfo=timezone.utc)
     set_language(GERMAN)
-    assert format_timestamp(moment) == "29.12.26 14:05"
+    assert format_timestamp(moment) == "29.12.26 14:05 CET"
+    set_language(ENGLISH)
+    assert format_timestamp(moment) == "12/29/26 2:05 PM CET"
 
 
 def test_amount_locale_omits_group_separator_when_disabled():

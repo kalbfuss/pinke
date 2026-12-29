@@ -183,19 +183,25 @@ parsing numeric input.
 - **THEN** the parsed value equals the original price
 
 ### Requirement: Format timestamps for the active language
-The system SHALL format date-and-time values (Created, Last modified) with
-the locale of the active interface language (short date-time format), showing
-local time: German renders e.g. "29.12.26 14:05", English renders e.g.
-"12/29/26, 2:05 PM". A missing timestamp SHALL render as an empty string (the
-panels show a dash).
+The system SHALL format date-and-time values (Created, Last modified) in the
+local timezone — converted with the operating system's timezone rules — and
+SHALL show the local timezone abbreviation together with the time, using the
+locale of the active interface language for the date-time part: German
+renders e.g. "29.12.26 14:05 CET", English renders e.g. "12/29/26 2:05 PM
+CET". A missing timestamp SHALL render as an empty string (the panels show a
+dash). Stored timestamps remain UTC.
 
 #### Scenario: Timestamp in German
-- **WHEN** the active language is German and a timestamp of 2026-12-29 13:05 UTC is displayed in a CET (UTC+1) timezone
-- **THEN** the field shows the German short date-time format of 14:05 local time, e.g. "29.12.26 14:05"
+- **WHEN** the active language is German, the system timezone is Europe/Zurich (CET, UTC+1 in December), and a timestamp of 2026-12-29 13:05 UTC is displayed
+- **THEN** the field shows "29.12.26 14:05 CET"
 
 #### Scenario: Timestamp in English
-- **WHEN** the active language is English and the same timestamp is displayed in a CET (UTC+1) timezone
-- **THEN** the field shows the English short date-time format of 14:05 local time, e.g. "12/29/26, 2:05 PM"
+- **WHEN** the active language is English, the system timezone is Europe/Zurich (CET, UTC+1 in December), and the same timestamp is displayed
+- **THEN** the field shows "12/29/26 2:05 PM CET"
+
+#### Scenario: Timestamp on a UTC system
+- **WHEN** the system timezone is UTC and a timestamp of 2026-12-29 13:05 UTC is displayed
+- **THEN** the field shows the UTC time with the UTC zone, e.g. "29.12.26 13:05 UTC" in German
 
 ### Requirement: Configure the cost number format in Preferences
 The system SHALL offer a "Decimal places" setting (0-6, default 0), a

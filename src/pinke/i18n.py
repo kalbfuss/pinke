@@ -248,19 +248,28 @@ def format_number(value: float) -> str:
 def format_timestamp(value: datetime | None) -> str:
     """Format a UTC timestamp as local date and time in the active language.
 
-    The date-time rendering comes from the active interface language's locale
-    in short format (German e.g. "29.12.26 14:05", English e.g. "12/29/26,
-    2:05 PM"), so the date follows the configured locale. ``None`` renders
-    as an empty string (callers show a placeholder dash for objects that are
-    not stored yet). Naive datetimes are assumed to be UTC.
+    The timestamp is converted to the local timezone with the operating
+    system's rules (``astimezone()`` uses the C library, so the OS ``TZ`` is
+    honored regardless of Qt's timezone cache) and rendered with the active
+    interface language's locale in short format (German e.g. "29.12.26
+    14:05", English e.g. "12/29/26, 2:05 PM"), followed by the local
+    timezone abbreviation of that moment ("CET", "CEST", "UTC", ...) so the
+    zone is visible. ``None`` renders as an empty string (callers show a
+    placeholder dash for objects that are not stored yet). Naive datetimes
+    are assumed to be UTC.
     """
     if value is None:
         return ""
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     locale = QLocale(LANGUAGE_LOCALES.get(current_language(), QLocale(QLocale.Language.C)))
-    moment = QDateTime.fromSecsSinceEpoch(int(value.timestamp()))  # UTC epoch
-    return locale.toString(moment.toLocalTime(), QLocale.FormatType.ShortFormat)
+    local = value.astimezone()  # local wall time via the OS timezone rules
+    moment = QDateTime(
+        local.year, local.month, local.day, local.hour, local.minute, local.second
+    )
+    zone = local.tzname() or ""
+    text = locale.toString(moment, QLocale.FormatType.ShortFormat)
+    return f"{text} {zone}" if zone else text
 
 
 def tr(text: str) -> str:
