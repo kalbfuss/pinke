@@ -134,6 +134,25 @@ def test_project_panel_shows_locale_formatted_timestamps(window):
     assert panel.modified_value.text() == "—"
 
 
+def test_project_panel_timestamps_reformat_on_language_change(window):
+    """Switching the language reformats the open panel's timestamps immediately."""
+    from pinke.i18n import GERMAN, set_language
+
+    project = make_project(window)
+    select_tree_row(window.overview.tree, 0)
+    panel = window.overview.panel
+    english_text = panel.created_value.text()
+    assert english_text == format_timestamp(project.created_at)
+
+    set_language(GERMAN)
+    window.apply_language()
+    assert panel.created_label.text() == "Erstellt"
+    assert panel.modified_label.text() == "Zuletzt geändert"
+    assert panel.created_value.text() == format_timestamp(project.created_at)
+    assert panel.created_value.text() != english_text  # German date order
+    assert panel.modified_value.text() == format_timestamp(project.last_modified)
+
+
 def test_detail_panel_shows_all_project_fields(window):
     """The panel edits name, template, sponsor, manager, location, description."""
     project = make_project(window)

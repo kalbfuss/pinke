@@ -198,6 +198,8 @@ class ProjectEditorPanel(EditorPanelBase):
         """Subproject ids in the drag'n'drop order, not yet stored."""
         self._pending_phase_order: list[int] | None = None
         """Phase ids in the drag'n'drop order, not yet stored."""
+        self._shown_timestamps: tuple = (None, None)
+        """The (created_at, last_modified) currently shown; reformatted on retranslate."""
 
         self._build_fields()
         self.description = DescriptionField(
@@ -388,6 +390,9 @@ class ProjectEditorPanel(EditorPanelBase):
         self.location_label.setText(tr("Location"))
         self.created_label.setText(tr("Created"))
         self.modified_label.setText(tr("Last modified"))
+        created, modified = self._shown_timestamps
+        self.created_value.setText(timestamp_text(created))
+        self.modified_value.setText(timestamp_text(modified))
         self.description_label.setText(tr("Short description"))
         self.subprojects_label.setText(tr("Subprojects"))
         retranslate_tree(self.subprojects_tree)
@@ -482,6 +487,7 @@ class ProjectEditorPanel(EditorPanelBase):
         self.delete_button.setVisible(False)
         self._set_subprojects_visible(False)
         self._set_phases_visible(False)
+        self._shown_timestamps = (None, None)
         self.created_value.setText(TIMESTAMP_PLACEHOLDER)
         self.modified_value.setText(TIMESTAMP_PLACEHOLDER)
         self.set_error("")
@@ -506,6 +512,7 @@ class ProjectEditorPanel(EditorPanelBase):
             self.currency_combo.setCurrentIndex(index)
         self._load_folders()
         self._select_folder(project.folder_id)
+        self._shown_timestamps = (project.created_at, project.last_modified)
         self.created_value.setText(timestamp_text(project.created_at))
         self.modified_value.setText(timestamp_text(project.last_modified))
         self.delete_button.setVisible(True)
@@ -752,6 +759,8 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         """The edited template's id in edit mode, None in create mode."""
         self.folder_id: int | None = None
         """The target folder in create mode; the template's folder in edit mode."""
+        self._shown_timestamps: tuple = (None, None)
+        """The (created_at, last_modified) currently shown; reformatted on retranslate."""
 
         self.name_label = QLabel()
         self.name_label.setWordWrap(True)  # longer translations wrap, not clip
@@ -797,6 +806,9 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.name_label.setText(tr("Name"))
         self.created_label.setText(tr("Created"))
         self.modified_label.setText(tr("Last modified"))
+        created, modified = self._shown_timestamps
+        self.created_value.setText(timestamp_text(created))
+        self.modified_value.setText(timestamp_text(modified))
         self.description_label.setText(tr("Description"))
         self.name_input.setPlaceholderText(tr("Template name"))
         self.save_button.setText(tr("Save"))
@@ -810,6 +822,7 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.folder_id = folder_id
         self.name_input.clear()
         self.description_edit.clear()
+        self._shown_timestamps = (None, None)
         self.created_value.setText(TIMESTAMP_PLACEHOLDER)
         self.modified_value.setText(TIMESTAMP_PLACEHOLDER)
         self.delete_button.setVisible(False)
@@ -822,6 +835,7 @@ class CbsTemplateEditorPanel(EditorPanelBase):
         self.folder_id = template.folder_id
         self.name_input.setText(template.name)
         self.description_edit.setPlainText(template.description)
+        self._shown_timestamps = (template.created_at, template.last_modified)
         self.created_value.setText(timestamp_text(template.created_at))
         self.modified_value.setText(timestamp_text(template.last_modified))
         self.delete_button.setVisible(True)

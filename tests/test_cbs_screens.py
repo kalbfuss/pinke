@@ -148,6 +148,26 @@ def test_cbs_template_panel_shows_locale_formatted_timestamps(window):
     assert cbs.panel.modified_value.text() == "—"
 
 
+def test_cbs_template_panel_timestamps_reformat_on_language_change(window):
+    """Switching the language reformats the open template panel's timestamps."""
+    from pinke.i18n import GERMAN, set_language
+
+    window.open_cbs_overview()
+    cbs = window.cbs_overview
+    template = window.storage.create_template("T")
+    cbs.refresh()
+    _cbs_select(cbs, "template", template.id)
+    english_text = cbs.panel.created_value.text()
+    assert english_text == format_timestamp(template.created_at)
+
+    set_language(GERMAN)
+    window.apply_language()
+    assert cbs.panel.created_label.text() == "Erstellt"
+    assert cbs.panel.created_value.text() == format_timestamp(template.created_at)
+    assert cbs.panel.created_value.text() != english_text
+    assert cbs.panel.modified_value.text() == format_timestamp(template.last_modified)
+
+
 def test_cbs_template_folders_organize_the_tree(window, qapp):
     """Template folders nest templates in the tree, separate from project folders."""
     window.show()
