@@ -880,8 +880,11 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
         by_code = {e.code: e for e in entries}
         assert by_code["21"].parent_id == by_code["2"].id
         assert by_code["58"].entry_type == "reserves"
+        parent_ids = {e.parent_id for e in entries if e.parent_id is not None}
         # every example project sits in the project "Examples" folder and
         # references the built-in template; each has line items with BKP codes
+        # that resolve to lowest-level entries, so no example row carries the
+        # legacy warning
         projects = target.list_projects()
         assert len(projects) == 3
         for project in projects:
@@ -889,6 +892,8 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
             assert project.cbs_template_id == builtin.id
             items = target.line_items_for_project(project.id)
             assert items and all(i.cbs_code for i in items)
+            for item in items:
+                assert by_code[item.cbs_code].id not in parent_ids
             assert target.project_total(project.id) > 0
         # the office building example demonstrates phases, subprojects, and
         # allocations; every allocation names both a phase and a subproject,

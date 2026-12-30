@@ -216,6 +216,10 @@ The system SHALL ship the built-in CBS templates as `.pinke` template containers
 - **WHEN** the application starts with a fresh, empty database and the examples subfolders exist
 - **THEN** the imported office building example project contains the phases "Planung" and "Ausführung", the subprojects "Grundausbau", "Büros", "Kantine", and "Auditorium", and line items whose quantities are allocated across phase/subproject combinations, each allocation naming both a phase and a subproject, with the "Planung" phase carrying only indirect costs
 
+#### Scenario: Example line items reference lowest-level CBS entries
+- **WHEN** the bundled example projects are imported into an empty database
+- **THEN** every line item's CBS code resolves to an existing entry of the referenced template that has no child entries, so no example row carries the legacy warning ("CBS code is not a lowest-level entry")
+
 #### Scenario: Second start does not re-import
 - **WHEN** the application starts again on the now non-empty database
 - **THEN** no additional folder, template, or project is created and the existing "Examples" folders and their contents are unchanged
