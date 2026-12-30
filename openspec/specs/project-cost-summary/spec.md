@@ -118,7 +118,7 @@ The system SHALL show an interactive group band above the summary header with a 
 - **THEN** the phase's detail columns reappear with their amounts
 
 ### Requirement: Copy the summary table to the clipboard
-The system SHALL provide a Copy action (toolbar, Edit menu, copy shortcut) placing the pivot table on the clipboard as HTML (phase header row with spanning cells, all rows in display order) and as tab-separated plain text. Amount cells SHALL transfer as numbers (locale decimal separator, no grouping, no currency symbol in the text) with the currency carried in an HTML format annotation (`sdval`/`sdnum`, `mso-number-format`/`x:num`), so pasted cells stay numeric.
+The system SHALL provide a Copy action (toolbar, Edit menu, copy shortcut) placing the pivot table on the clipboard as HTML (phase header row with spanning cells, all rows in display order) and as tab-separated plain text. The cost-summary Copy action SHALL use a dedicated table icon. Amount cells SHALL transfer as numbers (locale decimal separator, no grouping, no currency symbol in the text) with the currency carried in an HTML format annotation (`sdval`/`sdnum`, `mso-number-format`/`x:num`), so pasted cells stay numeric.
 
 #### Scenario: Copying with visible phase groups
 - **WHEN** the user activates Copy while phase groups are shown
@@ -131,6 +131,10 @@ The system SHALL provide a Copy action (toolbar, Edit menu, copy shortcut) placi
 #### Scenario: Copying with hidden phase level
 - **WHEN** the user activates Copy while the phase level is hidden
 - **THEN** the copied table has a single header row of column labels followed by the data rows
+
+#### Scenario: Summary Copy action shows the table icon
+- **WHEN** the cost summary toolbar is displayed
+- **THEN** its Copy action shows a table-grid icon with a two-pages copy badge signaling the spreadsheet target, and the Copy actions of other views show the generic two-pages icon
 
 ### Requirement: Round reported amounts to a configurable multiple
 The system SHALL provide a "Round amounts" option in the cost summary (session state like the level switches). When active, each base fact — one detail cell of the fully expanded view — SHALL be rounded once to the nearest multiple of the rounding amount, with halves rounded away from zero, before any level aggregation; every aggregated cell (hidden levels, cost-type groups) SHALL sum the rounded base facts it combines. The rounding amount SHALL be configurable in the preferences (default 5000, one plain number independent of currency, values below 1 or malformed settings falling back to the default). Rounding SHALL be robust to binary float noise: a true half multiple arriving with conversion or product noise just below the boundary SHALL still round away from zero.
@@ -165,3 +169,10 @@ When the rounding option is active, the system SHALL compute every total (phase 
 #### Scenario: Unrounded display is unaffected
 - **WHEN** the rounding option is inactive
 - **THEN** all amounts and totals are exact as before
+
+### Requirement: Refresh the summary from storage
+The system SHALL provide a Refresh action in the cost-summary toolbar that reloads the pivot from the current storage state, shown with a circular-arrow icon whose head sits on the upper-right arc end pointing clockwise.
+
+#### Scenario: Refreshing the summary
+- **WHEN** the user activates Refresh in the cost summary
+- **THEN** the pivot is rebuilt from current storage while the switch states are preserved, and the toolbar shows the circular-arrow refresh icon

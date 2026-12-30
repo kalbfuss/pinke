@@ -69,6 +69,7 @@ from pinke.ui_helpers import (
     make_page_with_plus_icon,
     make_pages_icon,
     make_refresh_icon,
+    make_table_copy_icon,
 )
 from pinke.uistyle import MessageBoxWrapFilter
 
@@ -777,7 +778,7 @@ class MainWindow(QMainWindow):
         if isinstance(widget, ProjectCostSummaryScreen):
             return [
                 ActionSpec("refresh", tr("Refresh"), make_refresh_icon(), lambda w=widget: w.refresh()),
-                ActionSpec("copy", tr("Copy"), make_pages_icon(), widget.copy_table, (QKeySequence.Copy,)),
+                ActionSpec("copy", tr("Copy"), make_table_copy_icon(), widget.copy_table, (QKeySequence.Copy,)),
             ]
         if widget is self.cbs_overview:
             return [

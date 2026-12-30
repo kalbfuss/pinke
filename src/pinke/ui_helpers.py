@@ -7,10 +7,11 @@ in ``ui_trees``, the column machinery in ``ui_columns`` (split out of this
 module in change ``ui-code-reuse``).
 """
 from __future__ import annotations
+import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtCore import QObject, QPointF, QRectF, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPainter, QPalette, QPen, QPolygonF, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -77,26 +78,47 @@ def make_cost_summary_icon(size: int = 32) -> QIcon:
 
 
 def make_refresh_icon(size: int = 32) -> QIcon:
-    """Icon of a circular refresh arrow painted with the active palette."""
+    """Icon of a circular refresh arrow painted with the active palette.
+
+    A 300-degree arc whose filled arrowhead sits on the upper-right arc
+    end, aligned to the tangent and pointing clockwise — the classic
+    reload glyph. Drawn with QPainter like the other icons: QStyle has
+    no refresh standard icon and no Unicode glyph renders reliably on
+    every platform.
+    """
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    palette = QApplication.palette()
-    pen = QPen(palette.color(QPalette.ColorRole.Text), max(2, size // 12))
+    color = QApplication.palette().color(QPalette.ColorRole.Text)
+    pen = QPen(color, max(1.5, size / 16))
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     painter.setPen(pen)
-    margin = max(3, size // 7)
-    painter.drawArc(
-        QRectF(margin, margin, size - 2 * margin, size - 2 * margin),
-        90 * 16,
-        270 * 16,
+
+    margin = size / 5.5
+    rect = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
+    radius = rect.width() / 2
+    center = rect.center()
+    painter.drawArc(rect, 60 * 16, 300 * 16)
+
+    # filled arrowhead on the arc end at 60 degrees (upper right),
+    # aligned to the tangent and pointing clockwise into the gap
+    theta = math.radians(60)
+    end = QPointF(
+        center.x() + radius * math.cos(theta),
+        center.y() - radius * math.sin(theta),
     )
-    tip_x = size - margin
-    center_y = size // 2
-    painter.drawLine(tip_x, center_y, size * 7 // 10, size * 3 // 10)
-    painter.drawLine(tip_x, center_y, size * 7 // 10, size * 7 // 10)
+    direction = QPointF(math.sin(theta), math.cos(theta))
+    normal = QPointF(-direction.y(), direction.x())
+    head_length = size / 6
+    head_width = size / 5
+    base = end - direction * head_length * 0.2
+    tip = end + direction * head_length * 0.8
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    painter.drawPolygon(
+        QPolygonF([tip, base + normal * head_width / 2, base - normal * head_width / 2])
+    )
     painter.end()
     return QIcon(pixmap)
 
@@ -200,6 +222,50 @@ def make_pages_icon(with_plus: bool = False, size: int = 32) -> QIcon:
         center_y = top + badge // 2
         painter.drawLine(center_x - badge // 4, center_y, center_x + badge // 4, center_y)
         painter.drawLine(center_x, center_y - badge // 4, center_x, center_y + badge // 4)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def make_table_copy_icon(size: int = 32) -> QIcon:
+    """Icon of a table grid with a two-pages copy badge at the bottom right.
+
+    Used for the cost-summary Copy action: the grid signals the table being
+    copied toward spreadsheet applications, the badge the copy itself.
+    Drawn with QPainter like ``make_pages_icon`` — no standard icon and no
+    reliably rendering Unicode glyph exists for a table copy.
+    """
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    palette = QApplication.palette()
+    pen = QPen(palette.color(QPalette.ColorRole.Text), max(1, size // 16))
+    painter.setPen(pen)
+    margin = max(2, size // 8)
+    badge = size // 2
+    grid = QRectF(
+        margin,
+        margin,
+        size - 2 * margin - badge // 2,
+        size - 2 * margin - badge // 2,
+    )
+    painter.setBrush(Qt.GlobalColor.white)
+    painter.drawRect(grid)
+    for index in (1, 2):
+        x = grid.left() + grid.width() * index / 3
+        y = grid.top() + grid.height() * index / 3
+        painter.drawLine(QPointF(x, grid.top()), QPointF(x, grid.bottom()))
+        painter.drawLine(QPointF(grid.left(), y), QPointF(grid.right(), y))
+    # opaque backing so no grid line shows through the badge
+    left = size - badge - margin // 2
+    top = size - badge - margin // 2
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawRect(QRectF(left - 1, top - 1, badge + 2, badge + 2))
+    painter.setPen(pen)
+    mini = badge // 2
+    step = badge // 4
+    painter.drawRect(QRectF(left + step, top, mini, mini))  # back page
+    painter.drawRect(QRectF(left, top + step, mini, mini))  # front page
     painter.end()
     return QIcon(pixmap)
 
