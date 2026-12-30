@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections.abc import Container
+from html import escape
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QMimeData, Qt, Signal
+from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -57,6 +58,12 @@ class ProjectCostSummaryScreen(QWidget):
         self._detail_column_indices: dict[SummaryColumnKey, int] = {}
         self._phase_total_columns: dict[int | None, int] = {}
         self._grand_total_column = 0
+        self._collapsed_phases: set[int | None] = set()
+        """Phase IDs (None = unassigned) whose detail columns are collapsed."""
+        self._band_phase_ids: list[int | None] = []
+        """The phase ID of each band span, in band order."""
+        self._band_groups: list[tuple[str, int, int]] = []
+        """The current band spans as (label, first column, last column)."""
 
         self.title_label = QLabel("")
         apply_title_role(self.title_label)
@@ -79,9 +86,8 @@ class ProjectCostSummaryScreen(QWidget):
         tree_layout = QVBoxLayout(self.tree_container)
         tree_layout.setContentsMargins(0, 0, 0, 0)
         tree_layout.setSpacing(0)
-        self.group_band = GroupHeaderBand(
-            self.tree, self.tree_container, interactive=False
-        )
+        self.group_band = GroupHeaderBand(self.tree, self.tree_container)
+        self.group_band.group_clicked.connect(self._on_group_clicked)
         self.group_band.hide()
         tree_layout.addWidget(self.group_band)
         tree_layout.addWidget(self.tree, 1)
@@ -98,6 +104,7 @@ class ProjectCostSummaryScreen(QWidget):
     def open_project(self, project: Project) -> None:
         """Bind a project, load current storage data, and show its pivot."""
         self.project = project
+        self._collapsed_phases.clear()
         self.title_label.setText(project.name)
         self.title_changed.emit(project.name)
         self.model = self._load_model()
@@ -160,6 +167,22 @@ class ProjectCostSummaryScreen(QWidget):
         if self.model is not None:
             self._rebuild()
 
+    def _on_group_clicked(self, index: int) -> None:
+        """Toggle the clicked phase group's detail columns and rebuild.
+
+        A collapsed phase keeps only its Total column; the columns are
+        rebuilt (not hidden), so no gap appears in the table. The state is
+        session-only and cleared when another project is opened.
+        """
+        if index >= len(self._band_phase_ids):
+            return
+        phase_id = self._band_phase_ids[index]
+        if phase_id in self._collapsed_phases:
+            self._collapsed_phases.discard(phase_id)
+        else:
+            self._collapsed_phases.add(phase_id)
+        self._rebuild()
+
     def _rebuild(self) -> None:
         """Rebuild the visible projection while preserving width identities."""
         if self.model is None or self.project is None:
@@ -188,6 +211,7 @@ class ProjectCostSummaryScreen(QWidget):
                 self.window.settings,
                 f"cost-summary-{self.project.id}",
                 column_keys=self._column_keys,
+                stretch_last=False,  # content-fitted columns, no stretch
             )
 
     def _append_column(
@@ -232,6 +256,8 @@ class ProjectCostSummaryScreen(QWidget):
         self._value_columns = []
         self._detail_column_indices = {}
         self._phase_total_columns = {}
+        self._band_phase_ids = []
+        self._band_groups = []
         band_groups: list[tuple[str, int, int]] = []
 
         if projection.hide_phases:
@@ -248,16 +274,17 @@ class ProjectCostSummaryScreen(QWidget):
         else:
             for phase_id in model.phase_ids:
                 first = self.tree.columnCount()
-                for column_key in projection.columns:
-                    if column_key.phase_id != phase_id:
-                        continue
-                    index = self._append_column(
-                        self._subproject_label(column_key.subproject_id),
-                        self._detail_key(column_key),
-                        "detail",
-                        column_key,
-                    )
-                    self._detail_column_indices[column_key] = index
+                if phase_id not in self._collapsed_phases:
+                    for column_key in projection.columns:
+                        if column_key.phase_id != phase_id:
+                            continue
+                        index = self._append_column(
+                            self._subproject_label(column_key.subproject_id),
+                            self._detail_key(column_key),
+                            "detail",
+                            column_key,
+                        )
+                        self._detail_column_indices[column_key] = index
                 total_column = self._append_column(
                     tr("Total"),
                     f"phase-total:{self._id_key(phase_id)}",
@@ -269,7 +296,16 @@ class ProjectCostSummaryScreen(QWidget):
                 band_groups.append(
                     (self._phase_label(phase_id), first, total_column)
                 )
-            self.group_band.set_groups(band_groups)
+                self._band_phase_ids.append(phase_id)
+            self._band_groups = band_groups
+            self.group_band.set_groups(
+                band_groups,
+                collapsed={
+                    index
+                    for index, phase_id in enumerate(self._band_phase_ids)
+                    if phase_id in self._collapsed_phases
+                },
+            )
             self.group_band.setVisible(bool(band_groups))
 
         self._grand_total_column = self._append_column(
@@ -428,3 +464,117 @@ class ProjectCostSummaryScreen(QWidget):
         """Return the stable width key of a projected detail column."""
         phase = "all" if self.projection.hide_phases else self._id_key(column.phase_id)
         return f"detail:{phase}:{self._id_key(column.subproject_id)}"
+
+    def copy_table(self) -> None:
+        """Copy the whole pivot table to the system clipboard.
+
+        The clipboard carries two formats of the same grid: an HTML table
+        (whose header row reproduces the phase group band with spanning
+        cells) that pastes as cells into Excel and LibreOffice Calc, and a
+        tab-separated plain-text fallback. Cell texts are copied as
+        displayed, with every row in display order.
+        """
+        mime = QMimeData()
+        mime.setHtml(self._table_html())
+        mime.setText(self._table_tsv())
+        QGuiApplication.clipboard().setMimeData(mime)
+
+    def _copy_grid(
+        self,
+    ) -> tuple[list[str], list[str], list[list[str]]]:
+        """Return (column labels, phase labels per column, body rows).
+
+        Column labels are the visible header labels in visual order. Phase
+        labels hold the band group's label for each column it covers and ""
+        for uncovered columns (the row-label and Grand total columns), so a
+        phase header row is emitted exactly when phase groups are shown.
+        Body rows hold the displayed cell texts of every row in display
+        order.
+        """
+        header = self.tree.header()
+        columns = sorted(
+            (
+                column
+                for column in range(header.count())
+                if not header.isSectionHidden(column)
+            ),
+            key=header.visualIndex,
+        )
+        labels = [self.tree.headerItem().text(column) for column in columns]
+        span_labels: dict[int, str] = {}
+        for label, first, last in self._band_groups:
+            for column in range(first, last + 1):
+                span_labels[column] = label
+        phase_labels = [span_labels.get(column, "") for column in columns]
+        rows: list[list[str]] = []
+
+        def walk(item: QTreeWidgetItem) -> None:
+            """Append one row and its children in display order."""
+            rows.append([item.text(column) for column in columns])
+            for index in range(item.childCount()):
+                walk(item.child(index))
+
+        for index in range(self.tree.topLevelItemCount()):
+            walk(self.tree.topLevelItem(index))
+        return labels, phase_labels, rows
+
+    def _table_tsv(self) -> str:
+        """Render the current grid as tab-separated plain text.
+
+        The phase header row carries each group's label in the first column
+        of its span and empty filler cells elsewhere, the way spreadsheet
+        applications copy merged header cells as text.
+        """
+        labels, phase_labels, rows = self._copy_grid()
+        lines: list[str] = []
+        if any(phase_labels):
+            phase_row: list[str] = []
+            previous: str | None = None
+            for label in phase_labels:
+                phase_row.append(label if label != previous else "")
+                previous = label
+            lines.append("\t".join(phase_row))
+        lines.append("\t".join(labels))
+        lines.extend("\t".join(row) for row in rows)
+        return "\n".join(lines) + "\n"
+
+    def _table_html(self) -> str:
+        """Render the current grid as an HTML table with spanning headers."""
+        labels, phase_labels, rows = self._copy_grid()
+        parts = ["<table>"]
+        if any(phase_labels):
+            # the row-label column spans both header rows; each run of
+            # equal phase labels becomes one colspan cell (uncovered
+            # columns like the Grand total get an empty cell)
+            header_cells = [f'<th rowspan="2">{escape(labels[0])}</th>']
+            run_label = phase_labels[1]
+            run_width = 0
+            for label in phase_labels[1:]:
+                if label == run_label:
+                    run_width += 1
+                    continue
+                header_cells.append(
+                    f'<th colspan="{run_width}">{escape(run_label)}</th>'
+                )
+                run_label, run_width = label, 1
+            header_cells.append(
+                f'<th colspan="{run_width}">{escape(run_label)}</th>'
+            )
+            parts.append("<tr>" + "".join(header_cells) + "</tr>")
+            parts.append(
+                "<tr>"
+                + "".join(f"<th>{escape(label)}</th>" for label in labels[1:])
+                + "</tr>"
+            )
+        else:
+            parts.append(
+                "<tr>"
+                + "".join(f"<th>{escape(label)}</th>" for label in labels)
+                + "</tr>"
+            )
+        for row in rows:
+            parts.append(
+                "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
+            )
+        parts.append("</table>")
+        return "".join(parts)

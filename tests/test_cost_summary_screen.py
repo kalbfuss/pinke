@@ -1,12 +1,15 @@
 """Offscreen tests for project cost-summary widgets and integration."""
 from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QHeaderView,
     QMessageBox,
     QTreeWidget,
     QTreeWidgetItem,
+    QTreeWidgetItemIterator,
 )
 
 from pinke.cost_summary import SummaryColumnKey, SummaryRowKey
@@ -582,3 +585,137 @@ def test_summary_tab_closes_when_project_is_deleted(window):
     assert project.id not in window._summary_tabs
     assert window.tabs.indexOf(detail) == -1
     assert window.tabs.indexOf(summary) == -1
+
+
+def _column_content_width(tree, column):
+    """The content minimum of a column: widest cell or header plus padding."""
+    metrics = tree.fontMetrics()
+    width = metrics.horizontalAdvance(tree.headerItem().text(column))
+    iterator = QTreeWidgetItemIterator(tree)
+    while iterator.value() is not None:
+        width = max(width, metrics.horizontalAdvance(iterator.value().text(column)))
+        iterator += 1
+    return width + ColumnWidths.CELL_PADDING
+
+
+def _tree_row_count(tree):
+    """The number of all rows in the tree, including children."""
+    count = 0
+    iterator = QTreeWidgetItemIterator(tree)
+    while iterator.value() is not None:
+        count += 1
+        iterator += 1
+    return count
+
+
+def test_summary_columns_are_content_fitted_and_do_not_stretch(window, qtbot, qapp):
+    """Columns fit their content plus padding; extra window width stays empty."""
+    screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+    screen.show()
+    screen.column_widths.refresh_layout()
+    qapp.processEvents()
+    header = screen.tree.header()
+
+    assert header.sectionResizeMode(0) == QHeaderView.Interactive
+    for column in range(header.count()):
+        assert header.sectionSize(column) >= _column_content_width(
+            screen.tree, column
+        )
+
+    grand_column = header.count() - 1
+    fitted = header.sectionSize(grand_column)
+    screen.resize(2400, 900)
+    qapp.processEvents()
+
+    # no column absorbs the extra width; the right side stays empty
+    assert header.sectionSize(grand_column) == fitted
+    assert sum(header.sectionSize(c) for c in range(header.count())) < header.width()
+
+    # a dragged width survives a projection rebuild
+    header.resizeSection(1, header.sectionSize(1) + 80)
+    qapp.processEvents()
+    dragged = header.sectionSize(1)
+    screen.hide_cost_types_switch.setChecked(True)
+    qapp.processEvents()
+    assert header.sectionSize(1) >= dragged
+
+
+def test_summary_phase_collapse_removes_detail_columns_and_restores(window, qtbot):
+    """A band toggle collapses a phase to its Total column and back."""
+    screen, direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+    before = _stored_costs(window, screen.project)
+    full_headers = tree_headers(screen.tree)
+    assert full_headers == [
+        "Cost type / CBS element", "A", "Total", "A", "Total", "Grand total",
+    ]
+
+    screen.group_band.group_clicked.emit(0)
+
+    assert tree_headers(screen.tree) == [
+        "Cost type / CBS element", "Total", "A", "Total", "Grand total",
+    ]
+    direct_group = screen._row_items[("cost-type", "direct")]
+    assert direct_group.text(1) == "SFr. 10"  # the collapsed phase's Total
+    assert direct_group.text(2) == "-"
+    assert screen._row_items[("grand-total", None)].text(4) == "SFr. 30"
+    assert _stored_costs(window, screen.project) == before
+
+    screen.group_band.group_clicked.emit(0)
+
+    assert tree_headers(screen.tree) == full_headers
+    assert screen._row_items[("cbs", direct_row)].text(5) == "SFr. 10"
+
+    # opening a project resets the session-only collapse state
+    screen.group_band.group_clicked.emit(0)
+    assert len(tree_headers(screen.tree)) == 5
+    screen.open_project(screen.project)
+    assert tree_headers(screen.tree) == full_headers
+
+
+def test_summary_copy_places_html_and_tsv_on_the_clipboard(window, qtbot, qapp):
+    """Copy puts a spreadsheet-pasteable HTML table and TSV on the clipboard."""
+    screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+
+    screen.copy_table()
+
+    clipboard = QGuiApplication.clipboard()
+    lines = clipboard.text().rstrip("\n").split("\n")
+    assert lines[0].split("\t") == ["", "Planning", "", "Execution", "", ""]
+    assert lines[1].split("\t") == tree_headers(screen.tree)
+    assert len(lines) == 2 + _tree_row_count(screen.tree)
+    assert lines[-1].split("\t") == [
+        "Grand total", "SFr. 10", "SFr. 10", "SFr. 20", "SFr. 20", "SFr. 30",
+    ]
+
+    html = clipboard.mimeData().html()
+    assert html.startswith("<table>") and html.endswith("</table>")
+    assert '<th rowspan="2">Cost type / CBS element</th>' in html
+    assert '<th colspan="2">Planning</th>' in html
+    assert '<th colspan="2">Execution</th>' in html
+    assert '<th colspan="1"></th>' in html  # the uncovered Grand total column
+    assert "<td>SFr. 30</td>" in html
+
+    # with the phase level hidden the copy has a single header row
+    screen.hide_phases_switch.setChecked(True)
+    screen.copy_table()
+    lines = QGuiApplication.clipboard().text().rstrip("\n").split("\n")
+    assert lines[0].split("\t") == ["Cost type / CBS element", "A", "Grand total"]
+    assert len(lines) == 1 + _tree_row_count(screen.tree)
+    assert "rowspan" not in QGuiApplication.clipboard().mimeData().html()
+
+
+def test_summary_copy_action_is_wired_in_toolbar_and_edit_menu(window, qtbot):
+    """The summary tab offers Copy in the toolbar, Edit menu, and shortcut."""
+    project = _make_summary_project(window)
+    window.open_cost_summary(project.id)
+
+    action = toolbar_action(window, "Copy")
+    assert QKeySequence(QKeySequence.StandardKey.Copy) in action.shortcuts()
+    assert any(
+        candidate is action and candidate.isEnabled()
+        for candidate in window.menu_edit.actions()
+    )
+
+    trigger_action(window, "Copy")
+
+    assert "Grand total" in QGuiApplication.clipboard().text()

@@ -777,6 +777,7 @@ class MainWindow(QMainWindow):
         if isinstance(widget, ProjectCostSummaryScreen):
             return [
                 ActionSpec("refresh", tr("Refresh"), make_refresh_icon(), lambda w=widget: w.refresh()),
+                ActionSpec("copy", tr("Copy"), make_pages_icon(), widget.copy_table, (QKeySequence.Copy,)),
             ]
         if widget is self.cbs_overview:
             return [
