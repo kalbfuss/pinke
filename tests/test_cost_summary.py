@@ -321,16 +321,91 @@ def test_rounding_totals_sum_the_rounded_cells():
     assert projection.total([row]) == 10000  # 5000 + 5000, not round(5200) == 5000
 
 
-def test_rounding_aggregates_hidden_levels_before_rounding():
+def test_rounding_hidden_levels_sum_the_rounded_base_facts():
     model = _phase_amount_model({100: 2600, 200: 2600})
     row = SummaryRowKey(entry_type="direct", top_level_code="1")
     column = SummaryColumnKey(phase_id=None, subproject_id=None)
 
     projection = model.project(hide_phases=True, rounding=5000)
 
-    # the two phase facts combine into one cell: 5200 rounds once to 5000
-    assert projection.value(row, column) == 5000
+    # the two phase facts combine into one cell: 5000 + 5000, not round(5200)
+    assert projection.value(row, column) == 10000
+    assert projection.total() == 10000
+
+
+def test_rounding_ignores_float_noise_at_half_multiples():
+    """Noise just below a half multiple still rounds away from zero."""
+    model = _phase_amount_model(
+        {100: 7499.9999999925, 200: 2499.9999999975003, 300: -7499.9999999925}
+    )
+    row = SummaryRowKey(entry_type="direct", top_level_code="1")
+
+    projection = model.project(rounding=5000)
+
+    values = {
+        column.phase_id: projection.value(row, column)
+        for column in projection.columns
+    }
+    assert values == {100: 10000, 200: 5000, 300: -10000}
+
+    # a genuine cent value below the boundary still rounds to the nearer multiple
+    projection = _phase_amount_model({100: 7499.99}).project(rounding=5000)
     assert projection.total() == 5000
+
+
+def test_rounding_totals_are_invariant_across_level_switches():
+    """Toggling level switches never changes totals while rounding is active."""
+    root = CbsEntry(code="1", id=1, entry_type="direct")
+    direct = CbsEntry(code="11", id=2, parent_id=1, entry_type="direct")
+    indirect = CbsEntry(code="12", id=3, parent_id=1, entry_type="indirect")
+    phases = [
+        Phase(project_id=1, name=f"P{phase_id}", id=phase_id)
+        for phase_id in (100, 200)
+    ]
+    items = [
+        LineItem(
+            project_id=1,
+            description=description,
+            quantity=1,
+            unit_price=2600,
+            cbs_code=code,
+            id=index,
+        )
+        for index, (description, code) in enumerate(
+            (("d100", "11"), ("d200", "11"), ("i100", "12"), ("i200", "12")),
+            start=10,
+        )
+    ]
+    allocations = {
+        item.id: [
+            LineItemAllocation(
+                line_item_id=item.id,
+                quantity=1,
+                phase_id=100 if "100" in item.description else 200,
+            )
+        ]
+        for item in items
+    }
+    model = build_cost_summary(
+        [root, direct, indirect],
+        items,
+        allocations,
+        lambda _currency, amount: amount,
+        phases=phases,
+    )
+
+    totals = {
+        (hide_cost_types, hide_phases): model.project(
+            hide_cost_types=hide_cost_types,
+            hide_phases=hide_phases,
+            rounding=5000,
+        ).total()
+        for hide_cost_types in (False, True)
+        for hide_phases in (False, True)
+    }
+
+    # every fact rounds to 5000; all four views report the same grand total
+    assert set(totals.values()) == {20000}
 
 
 def test_project_without_rounding_keeps_exact_values_and_rejects_invalid_amounts():

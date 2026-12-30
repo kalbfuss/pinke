@@ -798,3 +798,39 @@ def test_summary_rounding_option_rounds_to_preference_multiple(window, qtbot):
     # unchecking restores the exact values
     screen.rounding_switch.setChecked(False)
     assert screen._row_items[("cost-type", "direct")].text(1) == "SFr. 12,310"
+
+
+def test_summary_rounding_totals_survive_level_switch_toggles(window, qtbot):
+    """Hiding levels sums rounded cells; totals stay put while rounding."""
+    screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+    phases = window.storage.list_phases(screen.project.id)
+    subproject = window.storage.list_subprojects(screen.project.id)[0]
+    extra = (
+        ("direct planning", 2600, "11", phases[0].id),
+        ("direct execution", 2600, "11", phases[1].id),
+        ("indirect planning", 2600, "12", phases[0].id),
+    )
+    for description, price, code, phase_id in extra:
+        item = window.storage.add_line_item(
+            screen.project.id, description, 1, price, code
+        )
+        window.storage.set_allocations(item.id, [(phase_id, subproject.id, 1)])
+    screen.refresh()
+    screen.rounding_switch.setChecked(True)
+
+    def grand_total() -> str:
+        return screen._row_items[("grand-total", None)].text(
+            screen._grand_total_column
+        )
+
+    # facts: 2610 -> 5000, 2600 -> 5000, 2600 -> 5000, 20 -> 0
+    assert grand_total() == "SFr. 15,000"
+
+    screen.hide_phases_switch.setChecked(True)
+    assert grand_total() == "SFr. 15,000"
+    screen.hide_phases_switch.setChecked(False)
+
+    screen.hide_cost_types_switch.setChecked(True)
+    assert grand_total() == "SFr. 15,000"
+    screen.hide_phases_switch.setChecked(True)
+    assert grand_total() == "SFr. 15,000"
