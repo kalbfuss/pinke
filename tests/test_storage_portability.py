@@ -919,6 +919,41 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
                 assert row.subproject_id is not None
                 if phase_names[row.phase_id] == "Planung":
                     assert by_code[item.cbs_code].entry_type == "indirect"
+        # the production building example demonstrates three phases and four
+        # subprojects; every allocation names both a phase and a subproject,
+        # and its planning and bridging phases carry only indirect costs
+        production = [p for p in projects if p.name == "Produktionsgebäude"][0]
+        production_phases = target.list_phases(production.id)
+        assert [p.name for p in production_phases] == [
+            "Planung",
+            "Überbrückung",
+            "Ausführung",
+        ]
+        assert [s.name for s in target.list_subprojects(production.id)] == [
+            "Grundausbau",
+            "Synthese",
+            "Aufreinigung",
+            "Isolation",
+        ]
+        production_phase_names = {p.id: p.name for p in production_phases}
+        production_items = target.line_items_for_project(production.id)
+        production_allocs = target.allocations_for_project(production.id)
+        for item in production_items:
+            rows = production_allocs.get(item.id, [])
+            assert rows
+            assert sum(r.quantity for r in rows) == pytest.approx(item.quantity)
+            pairs = set()
+            for row in rows:
+                assert row.phase_id is not None
+                assert row.subproject_id is not None
+                pair = (row.phase_id, row.subproject_id)
+                assert pair not in pairs
+                pairs.add(pair)
+                if production_phase_names[row.phase_id] in (
+                    "Planung",
+                    "Überbrückung",
+                ):
+                    assert by_code[item.cbs_code].entry_type == "indirect"
         # a second run on the now non-empty database is a no-op
         assert install_examples(target, default_examples_dir()) == []
         assert len(target.list_folders("template")) == 1
