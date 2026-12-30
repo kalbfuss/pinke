@@ -891,7 +891,8 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
             assert items and all(i.cbs_code for i in items)
             assert target.project_total(project.id) > 0
         # the office building example demonstrates phases, subprojects, and
-        # allocations; its planning phase carries only indirect costs
+        # allocations; every allocation names both a phase and a subproject,
+        # and its planning phase carries only indirect costs
         office = [p for p in projects if p.name == "Bürogebäude"][0]
         phases = target.list_phases(office.id)
         assert [p.name for p in phases] == ["Planung", "Ausführung"]
@@ -909,7 +910,9 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
             assert rows
             assert sum(r.quantity for r in rows) == pytest.approx(item.quantity)
             for row in rows:
-                if row.phase_id and phase_names[row.phase_id] == "Planung":
+                assert row.phase_id is not None
+                assert row.subproject_id is not None
+                if phase_names[row.phase_id] == "Planung":
                     assert by_code[item.cbs_code].entry_type == "indirect"
         # a second run on the now non-empty database is a no-op
         assert install_examples(target, default_examples_dir()) == []

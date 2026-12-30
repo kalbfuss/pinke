@@ -214,7 +214,7 @@ The system SHALL ship the built-in CBS templates as `.pinke` template containers
 
 #### Scenario: Office building example shows phases and subprojects
 - **WHEN** the application starts with a fresh, empty database and the examples subfolders exist
-- **THEN** the imported office building example project contains the phases "Planung" and "Ausführung", the subprojects "Grundausbau", "Büros", "Kantine", and "Auditorium", and line items whose quantities are allocated across phase/subproject combinations, with the "Planung" phase carrying only indirect costs
+- **THEN** the imported office building example project contains the phases "Planung" and "Ausführung", the subprojects "Grundausbau", "Büros", "Kantine", and "Auditorium", and line items whose quantities are allocated across phase/subproject combinations, each allocation naming both a phase and a subproject, with the "Planung" phase carrying only indirect costs
 
 #### Scenario: Second start does not re-import
 - **WHEN** the application starts again on the now non-empty database
