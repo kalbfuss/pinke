@@ -359,7 +359,7 @@ def test_first_start_imports_examples_on_empty_database(tmp_path, qtbot):
         assert [f.name for f in project_folders] == ["Examples"]
         projects = win.storage.list_projects()
         assert [p.name for p in projects] == [
-            "Bürogebäude mit Kantine",
+            "Bürogebäude",
             "Produktionsgebäude",
             "Produktionszelle in bestehendem Gebäude",
         ]

@@ -862,7 +862,7 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
         imported = install_examples(target, default_examples_dir())
         assert imported[0] == "SIA BKP"  # templates first …
         assert imported[1:] == [  # … then the project examples, sorted by file
-            "Bürogebäude mit Kantine",
+            "Bürogebäude",
             "Produktionsgebäude",
             "Produktionszelle in bestehendem Gebäude",
         ]
@@ -890,6 +890,27 @@ def test_install_examples_imports_into_examples_folders(tmp_path):
             items = target.line_items_for_project(project.id)
             assert items and all(i.cbs_code for i in items)
             assert target.project_total(project.id) > 0
+        # the office building example demonstrates phases, subprojects, and
+        # allocations; its planning phase carries only indirect costs
+        office = [p for p in projects if p.name == "Bürogebäude"][0]
+        phases = target.list_phases(office.id)
+        assert [p.name for p in phases] == ["Planung", "Ausführung"]
+        assert [s.name for s in target.list_subprojects(office.id)] == [
+            "Grundausbau",
+            "Büros",
+            "Kantine",
+            "Auditorium",
+        ]
+        phase_names = {p.id: p.name for p in phases}
+        office_items = target.line_items_for_project(office.id)
+        office_allocs = target.allocations_for_project(office.id)
+        for item in office_items:
+            rows = office_allocs.get(item.id, [])
+            assert rows
+            assert sum(r.quantity for r in rows) == pytest.approx(item.quantity)
+            for row in rows:
+                if row.phase_id and phase_names[row.phase_id] == "Planung":
+                    assert by_code[item.cbs_code].entry_type == "indirect"
         # a second run on the now non-empty database is a no-op
         assert install_examples(target, default_examples_dir()) == []
         assert len(target.list_folders("template")) == 1
