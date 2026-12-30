@@ -33,6 +33,7 @@ from pinke.i18n import (
     current_language,
     current_thousands_separator,
     decimal_separator_override,
+    resolve_rounding_amount,
     tr,
 )
 from pinke.models import PREFIX, Currency, Project
@@ -94,8 +95,10 @@ class ProjectCostSummaryScreen(QWidget):
         apply_title_role(self.title_label)
         self.hide_cost_types_switch = QCheckBox(tr("Hide cost-type level"))
         self.hide_phases_switch = QCheckBox(tr("Hide phase level"))
+        self.rounding_switch = QCheckBox(tr("Round amounts"))
         self.hide_cost_types_switch.toggled.connect(self._on_switch_toggled)
         self.hide_phases_switch.toggled.connect(self._on_switch_toggled)
+        self.rounding_switch.toggled.connect(self._on_switch_toggled)
 
         self.tree = ConfiguredTree([tr("Cost type / CBS element")])
         self.tree.header().setSectionsClickable(False)
@@ -120,6 +123,7 @@ class ProjectCostSummaryScreen(QWidget):
         switch_layout = QHBoxLayout()
         switch_layout.addWidget(self.hide_cost_types_switch)
         switch_layout.addWidget(self.hide_phases_switch)
+        switch_layout.addWidget(self.rounding_switch)
         switch_layout.addStretch(1)
         layout = QVBoxLayout(self)
         layout.addWidget(self.title_label)
@@ -152,6 +156,7 @@ class ProjectCostSummaryScreen(QWidget):
         """Retranslate cached content without reloading or changing its facts."""
         self.hide_cost_types_switch.setText(tr("Hide cost-type level"))
         self.hide_phases_switch.setText(tr("Hide phase level"))
+        self.rounding_switch.setText(tr("Round amounts"))
         if self.project is not None:
             self.title_label.setText(self.project.name)
         self._rebuild()
@@ -212,9 +217,15 @@ class ProjectCostSummaryScreen(QWidget):
         """Rebuild the visible projection while preserving width identities."""
         if self.model is None or self.project is None:
             return
+        rounding = (
+            resolve_rounding_amount(self.window.settings)
+            if self.rounding_switch.isChecked()
+            else None
+        )
         self.projection = self.model.project(
             hide_cost_types=self.hide_cost_types_switch.isChecked(),
             hide_phases=self.hide_phases_switch.isChecked(),
+            rounding=rounding,
         )
         widths = self.column_widths
         if widths is not None:

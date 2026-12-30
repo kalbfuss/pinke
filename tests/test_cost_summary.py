@@ -270,3 +270,76 @@ def test_zero_net_fact_keeps_its_row_and_reconciles_to_zero():
     assert projection.value(row, column) == 0
     assert projection.total([row]) == 0
     assert projection.total() == 0
+
+
+def _phase_amount_model(amounts: dict[int, float]):
+    """A model whose single row holds one fact per phase with the given amount."""
+    root = CbsEntry(code="1", id=1, entry_type="direct")
+    leaf = CbsEntry(code="11", id=2, parent_id=1, entry_type="direct")
+    phases = [Phase(project_id=1, name=f"P{phase_id}", id=phase_id) for phase_id in amounts]
+    items = []
+    allocations = {}
+    for index, (phase_id, amount) in enumerate(amounts.items(), start=10):
+        items.append(
+            LineItem(
+                project_id=1,
+                description=f"item {index}",
+                quantity=1,
+                unit_price=amount,
+                cbs_code="11",
+                id=index,
+            )
+        )
+        allocations[index] = [
+            LineItemAllocation(line_item_id=index, quantity=1, phase_id=phase_id)
+        ]
+    return build_cost_summary(
+        [root, leaf], items, allocations, lambda _currency, amount: amount, phases=phases
+    )
+
+
+def test_rounding_rounds_cells_to_nearest_multiple_halves_away_from_zero():
+    model = _phase_amount_model({100: 2300, 200: 2600, 300: 2500, 400: -2500, 500: 2400})
+    row = SummaryRowKey(entry_type="direct", top_level_code="1")
+
+    projection = model.project(rounding=5000)
+
+    values = {
+        column.phase_id: projection.value(row, column)
+        for column in projection.columns
+    }
+    assert values == {100: 0, 200: 5000, 300: 5000, 400: -5000, 500: 0}
+
+
+def test_rounding_totals_sum_the_rounded_cells():
+    row = SummaryRowKey(entry_type="direct", top_level_code="1")
+
+    projection = _phase_amount_model({100: 2400, 200: 2400}).project(rounding=5000)
+    assert projection.total([row]) == 0  # 0 + 0, not round(4800) == 5000
+
+    projection = _phase_amount_model({100: 2600, 200: 2600}).project(rounding=5000)
+    assert projection.total([row]) == 10000  # 5000 + 5000, not round(5200) == 5000
+
+
+def test_rounding_aggregates_hidden_levels_before_rounding():
+    model = _phase_amount_model({100: 2600, 200: 2600})
+    row = SummaryRowKey(entry_type="direct", top_level_code="1")
+    column = SummaryColumnKey(phase_id=None, subproject_id=None)
+
+    projection = model.project(hide_phases=True, rounding=5000)
+
+    # the two phase facts combine into one cell: 5200 rounds once to 5000
+    assert projection.value(row, column) == 5000
+    assert projection.total() == 5000
+
+
+def test_project_without_rounding_keeps_exact_values_and_rejects_invalid_amounts():
+    model = _phase_amount_model({100: 2300})
+    row = SummaryRowKey(entry_type="direct", top_level_code="1")
+    column = SummaryColumnKey(phase_id=100, subproject_id=None)
+
+    assert model.project().value(row, column) == 2300
+    with pytest.raises(ValueError):
+        model.project(rounding=0)
+    with pytest.raises(ValueError):
+        model.project(rounding=True)

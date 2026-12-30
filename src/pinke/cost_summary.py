@@ -1,6 +1,7 @@
 """Qt-free pivot calculations for project cost summaries."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 
@@ -38,6 +39,16 @@ class SummaryColumnKey:
 
     phase_id: int | None
     subproject_id: int | None
+
+
+def _round_to_multiple(value: float, step: int) -> float:
+    """Round ``value`` to the nearest multiple of ``step``, halves away from zero.
+
+    Commercial rounding: 2500 rounds to 5000 and -2500 to -5000 for a step
+    of 5000. The result is always an exact multiple of ``step``.
+    """
+    rounded = math.floor(abs(value) / step + 0.5) * step
+    return rounded if value >= 0 else -rounded
 
 
 @dataclass
@@ -89,14 +100,25 @@ class CostSummaryModel:
     columns: list[SummaryColumnKey]
 
     def project(
-        self, hide_cost_types: bool = False, hide_phases: bool = False
+        self,
+        hide_cost_types: bool = False,
+        hide_phases: bool = False,
+        rounding: int | None = None,
     ) -> PivotProjection:
         """Project base facts with either first level hidden independently.
 
         Hidden cost types combine rows with the same top-level CBS code.
         Hidden phases combine columns with the same subproject ID. Synthetic
         unassigned members participate in the same aggregation rules.
+        ``rounding`` optionally rounds every aggregated cell value to the
+        nearest multiple of that amount (halves away from zero) AFTER level
+        aggregation; totals keep summing the projection values, so they
+        always equal the sums of the rounded cells.
         """
+        if rounding is not None and (
+            isinstance(rounding, bool) or not isinstance(rounding, int) or rounding < 1
+        ):
+            raise ValueError(f"Invalid rounding amount: {rounding!r}")
         row_map = {
             row: (
                 SummaryRowKey(entry_type=None, top_level_code=row.top_level_code)
@@ -147,6 +169,11 @@ class CostSummaryModel:
         for (row, column), amount in self.facts.items():
             key = (row_map[row], column_map[column])
             values[key] = values.get(key, 0.0) + amount
+        if rounding is not None:
+            values = {
+                key: _round_to_multiple(amount, rounding)
+                for key, amount in values.items()
+            }
         return PivotProjection(
             rows=rows,
             columns=columns,

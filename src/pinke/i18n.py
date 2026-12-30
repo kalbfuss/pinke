@@ -48,11 +48,17 @@ DECIMAL_SEPARATOR_SETTING_KEY = "format/decimal_separator"
 GROUP_SEPARATOR_SETTING_KEY = "format/group_separator"
 """QSettings key of the custom group separator (empty = follow the locale)."""
 
+ROUNDING_SETTING_KEY = "format/rounding"
+"""QSettings key of the persisted cost-summary rounding amount."""
+
 DEFAULT_DECIMALS = 0
 """Default number of decimal places for displayed cost amounts."""
 
 DEFAULT_THOUSANDS_SEPARATOR = True
 """Default: displayed cost amounts use a group separator."""
+
+DEFAULT_ROUNDING = 5000
+"""Default rounding amount for the cost summary (currency-independent)."""
 
 MAX_DECIMALS = 6
 """Upper bound for the decimal places (matches the Preferences spin box)."""
@@ -203,6 +209,20 @@ def resolve_number_format(settings: QSettings) -> tuple[int, bool, str | None, s
         _settings_str(settings, DECIMAL_SEPARATOR_SETTING_KEY),
         _settings_str(settings, GROUP_SEPARATOR_SETTING_KEY),
     )
+
+
+def resolve_rounding_amount(settings: QSettings) -> int:
+    """Read the persisted cost-summary rounding amount from QSettings.
+
+    Returns an int ≥ 1; missing, malformed, or below-1 values fall back to
+    ``DEFAULT_ROUNDING``. The amount is one plain number, independent of
+    any currency.
+    """
+    try:
+        amount = int(settings.value(ROUNDING_SETTING_KEY, DEFAULT_ROUNDING))
+    except (TypeError, ValueError):
+        return DEFAULT_ROUNDING
+    return amount if amount >= 1 else DEFAULT_ROUNDING
 
 
 def amount_locale() -> QLocale:

@@ -395,3 +395,21 @@ def test_units_tab_delete_in_use_shows_error(storage, qapp, monkeypatch):
     tab._delete()
     assert storage.get_unit("h") is not None
     assert "cannot be deleted" in tab.error_label.text()
+
+
+def test_preferences_dialog_rounding_amount_default_and_persistence(tmp_path, storage, qapp):
+    """The rounding amount defaults to 5000, persists, and is preselected."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.dialogs import PreferencesDialog
+    from pinke.i18n import DEFAULT_ROUNDING, ROUNDING_SETTING_KEY
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    dialog = PreferencesDialog(settings, storage)
+    assert dialog.selected_rounding_amount() == DEFAULT_ROUNDING == 5000
+    assert dialog.rounding_spin.minimum() == 1
+
+    dialog.rounding_spin.setValue(2500)
+    dialog.accept()
+    assert int(settings.value(ROUNDING_SETTING_KEY)) == 2500
+    assert PreferencesDialog(settings, storage).selected_rounding_amount() == 2500

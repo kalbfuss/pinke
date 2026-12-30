@@ -40,11 +40,13 @@ from pinke.i18n import (
     GROUP_SEPARATOR_SETTING_KEY,
     LANGUAGE_SETTING_KEY,
     MAX_DECIMALS,
+    ROUNDING_SETTING_KEY,
     SYSTEM,
     THOUSANDS_SEPARATOR_SETTING_KEY,
     amount_locale,
     language_choices,
     resolve_number_format,
+    resolve_rounding_amount,
     tr,
     trf,
 )
@@ -575,20 +577,20 @@ class PreferencesDialog(QDialog):
     """Tabbed dialog for application preferences.
 
     The "General" tab offers the language picker ("System language" the
-    default, English, German), the maximum undo steps, and the number format
-    for displayed cost amounts: decimal places, thousands separator, and an
-    optional custom-separator override (when "Custom separators" is checked,
-    the entered decimal and group separator characters replace the locale's;
-    otherwise the separators follow the selected language). Accepting
+    default, English, German), the maximum undo steps, the number format
+    for displayed cost amounts (decimal places, thousands separator, and an
+    optional custom-separator override), and the cost-summary rounding
+    amount (default 5000, currency-independent). Accepting
     validates the separators (single characters, distinct), persists
     everything to QSettings (``i18n/language``, ``undo/max_steps``,
     ``format/decimals``, ``format/thousands_separator``,
     ``format/custom_separators``, ``format/decimal_separator``,
-    ``format/group_separator``), and the caller applies the settings to the
-    running application; on invalid separators the dialog stays open with an
-    error message. The "Currencies" tab manages the configured currencies
-    directly in the storage (see ``CurrenciesTab``); the "Units of measure"
-    tab manages the configured units of measure the same way (see ``UnitsTab``).
+    ``format/group_separator``, ``format/rounding``), and the caller applies
+    the settings to the running application; on invalid separators the
+    dialog stays open with an error message. The "Currencies" tab manages
+    the configured currencies directly in the storage (see ``CurrenciesTab``);
+    the "Units of measure" tab manages the configured units of measure the
+    same way (see ``UnitsTab``).
     """
 
     def __init__(
@@ -632,6 +634,10 @@ class PreferencesDialog(QDialog):
         self.group_separator_edit.setText(
             saved_grp if saved_grp is not None else locale.groupSeparator()
         )
+
+        self.rounding_spin = QSpinBox()
+        self.rounding_spin.setRange(1, 1_000_000_000)
+        self.rounding_spin.setValue(resolve_rounding_amount(self.settings))
         custom = self.settings.value(CUSTOM_SEPARATORS_SETTING_KEY, False)
         if isinstance(custom, str):
             custom = custom.strip().lower() == "true"
@@ -651,6 +657,7 @@ class PreferencesDialog(QDialog):
         form.addRow(self.custom_separators_check)
         form.addRow(tr("Decimal separator"), self.decimal_separator_edit)
         form.addRow(tr("Group separator"), self.group_separator_edit)
+        form.addRow(tr("Rounding amount"), self.rounding_spin)
         form.addRow(self.format_hint)
         form.addRow(self.error_label)
 
@@ -713,6 +720,10 @@ class PreferencesDialog(QDialog):
             return ""
         return self.group_separator_edit.text()
 
+    def selected_rounding_amount(self) -> int:
+        """The picked cost-summary rounding amount (currency-independent)."""
+        return self.rounding_spin.value()
+
     def _update_separator_fields(self) -> None:
         """Enable the separator fields exactly when custom separators are on."""
         enabled = self.custom_separators_check.isChecked()
@@ -750,6 +761,7 @@ class PreferencesDialog(QDialog):
         )
         self.settings.setValue(DECIMAL_SEPARATOR_SETTING_KEY, decimal)
         self.settings.setValue(GROUP_SEPARATOR_SETTING_KEY, group)
+        self.settings.setValue(ROUNDING_SETTING_KEY, self.selected_rounding_amount())
         self.settings.sync()
         self.error_label.setText("")
         return True

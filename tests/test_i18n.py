@@ -316,3 +316,26 @@ def test_every_source_msgid_is_translated_in_the_german_catalog():
     assert not catalog.obsolete, "obsolete msgids are dropped from the .mo"
     assert extracted == translated
     assert all(message.string for message in catalog if message.id)
+
+
+def test_resolve_rounding_amount_defaults_and_fallbacks(tmp_path):
+    """The rounding resolver defaults to 5000 and falls back on bad values."""
+    from PySide6.QtCore import QSettings
+
+    from pinke.i18n import (
+        DEFAULT_ROUNDING,
+        ROUNDING_SETTING_KEY,
+        resolve_rounding_amount,
+    )
+
+    settings = QSettings(str(tmp_path / "settings.ini"), QSettings.IniFormat)
+    assert resolve_rounding_amount(settings) == DEFAULT_ROUNDING == 5000
+
+    settings.setValue(ROUNDING_SETTING_KEY, 2500)
+    assert resolve_rounding_amount(settings) == 2500
+
+    settings.setValue(ROUNDING_SETTING_KEY, "abc")
+    assert resolve_rounding_amount(settings) == DEFAULT_ROUNDING
+
+    settings.setValue(ROUNDING_SETTING_KEY, 0)
+    assert resolve_rounding_amount(settings) == DEFAULT_ROUNDING

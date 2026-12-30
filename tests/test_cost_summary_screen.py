@@ -356,7 +356,7 @@ def test_summary_screen_preserves_unassigned_and_zero_net_cells(window, qtbot):
 
 
 def test_summary_switches_and_tree_follow_keyboard_tab_order(window, qtbot, qapp):
-    """Users can reach both switches and the tree without a pointer."""
+    """Users can reach all switches and the tree without a pointer."""
     screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
     screen.show()
     screen.activateWindow()
@@ -366,6 +366,9 @@ def test_summary_switches_and_tree_follow_keyboard_tab_order(window, qtbot, qapp
 
     QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
     assert screen.hide_phases_switch.hasFocus()
+
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
+    assert screen.rounding_switch.hasFocus()
 
     QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
     assert screen.tree.hasFocus()
@@ -757,3 +760,41 @@ def test_summary_copy_follows_the_active_locale(window, qtbot, qapp):
     assert "SFr." not in text
     assert 'sdval="20.5"' in html  # locale-independent value
     assert 'sdnum="1031;0;' in html  # German MS locale id
+
+
+def test_summary_rounding_option_rounds_to_preference_multiple(window, qtbot):
+    """The option rounds cells to the preference multiple; totals sum them."""
+    from pinke.i18n import ROUNDING_SETTING_KEY
+
+    screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+    item = window.storage.add_line_item(screen.project.id, "big", 1, 12300, "11")
+    phase = window.storage.list_phases(screen.project.id)[0]
+    subproject = window.storage.list_subprojects(screen.project.id)[0]
+    window.storage.set_allocations(item.id, [(phase.id, subproject.id, 1)])
+    screen.refresh()
+
+    screen.rounding_switch.setChecked(True)
+
+    direct_group = screen._row_items[("cost-type", "direct")]
+    # Planning/A detail: 10 + 12300 = 12310 rounds to 10000; Execution/A: 20 -> 0
+    assert direct_group.text(1) == "SFr. 10,000"
+    assert direct_group.text(2) == "SFr. 10,000"  # Planning total
+    assert direct_group.text(3) == "-"
+    assert direct_group.text(4) == "SFr. 0"  # Execution total
+    assert screen._row_items[("grand-total", None)].text(5) == "SFr. 10,000"
+
+    # the copy carries the rounded values
+    screen.copy_table()
+    text = QGuiApplication.clipboard().text()
+    assert "10000" in text
+    assert "12310" not in text
+
+    # a changed preference amount applies on the next rebuild
+    window.settings.setValue(ROUNDING_SETTING_KEY, 100)
+    screen.rounding_switch.setChecked(False)
+    screen.rounding_switch.setChecked(True)
+    assert screen._row_items[("cost-type", "direct")].text(1) == "SFr. 12,300"
+
+    # unchecking restores the exact values
+    screen.rounding_switch.setChecked(False)
+    assert screen._row_items[("cost-type", "direct")].text(1) == "SFr. 12,310"

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 19:32+0000\n"
+"POT-Creation-Date: 2026-12-30 09:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -25,7 +25,7 @@ msgstr ""
 msgid "Projects"
 msgstr ""
 
-#: src/pinke/app.py:438 src/pinke/dialogs.py:647
+#: src/pinke/app.py:438 src/pinke/dialogs.py:653
 msgid "Language"
 msgstr ""
 
@@ -136,45 +136,46 @@ msgstr ""
 msgid "Add project"
 msgstr ""
 
-#: src/pinke/app.py:755 src/pinke/app.py:784
+#: src/pinke/app.py:755 src/pinke/app.py:785
 msgid "New folder"
 msgstr ""
 
-#: src/pinke/app.py:756 src/pinke/app.py:770 src/pinke/app.py:785
-#: src/pinke/app.py:801 src/pinke/panels.py:402 src/pinke/panels.py:407
+#: src/pinke/app.py:756 src/pinke/app.py:770 src/pinke/app.py:786
+#: src/pinke/app.py:802 src/pinke/panels.py:402 src/pinke/panels.py:407
 #: src/pinke/panels.py:410 src/pinke/panels.py:711 src/pinke/panels.py:816
 #: src/pinke/panels.py:924 src/pinke/panels.py:1582
 msgid "Delete"
 msgstr ""
 
-#: src/pinke/app.py:757 src/pinke/app.py:786 src/pinke/app.py:802
+#: src/pinke/app.py:757 src/pinke/app.py:780 src/pinke/app.py:787
+#: src/pinke/app.py:803
 msgid "Copy"
 msgstr ""
 
-#: src/pinke/app.py:758 src/pinke/app.py:787 src/pinke/app.py:803
+#: src/pinke/app.py:758 src/pinke/app.py:788 src/pinke/app.py:804
 msgid "Cut"
 msgstr ""
 
-#: src/pinke/app.py:759 src/pinke/app.py:788 src/pinke/app.py:804
+#: src/pinke/app.py:759 src/pinke/app.py:789 src/pinke/app.py:805
 msgid "Paste"
 msgstr ""
 
-#: src/pinke/app.py:760 src/pinke/app.py:789 src/pinke/app.py:805
+#: src/pinke/app.py:760 src/pinke/app.py:790 src/pinke/app.py:806
 msgid "Duplicate"
 msgstr ""
 
-#: src/pinke/app.py:761 src/pinke/app.py:771 src/pinke/app.py:790
-#: src/pinke/app.py:806
+#: src/pinke/app.py:761 src/pinke/app.py:771 src/pinke/app.py:791
+#: src/pinke/app.py:807
 msgid "Expand all"
 msgstr ""
 
-#: src/pinke/app.py:762 src/pinke/app.py:772 src/pinke/app.py:791
-#: src/pinke/app.py:807
+#: src/pinke/app.py:762 src/pinke/app.py:772 src/pinke/app.py:792
+#: src/pinke/app.py:808
 msgid "Collapse all"
 msgstr ""
 
-#: src/pinke/app.py:763 src/pinke/app.py:773 src/pinke/app.py:792
-#: src/pinke/app.py:808
+#: src/pinke/app.py:763 src/pinke/app.py:773 src/pinke/app.py:793
+#: src/pinke/app.py:809
 msgid "Expand to level…"
 msgstr ""
 
@@ -182,7 +183,7 @@ msgstr ""
 msgid "Add item"
 msgstr ""
 
-#: src/pinke/app.py:774 src/pinke/dialogs.py:794
+#: src/pinke/app.py:774 src/pinke/dialogs.py:806
 msgid "Exchange rates"
 msgstr ""
 
@@ -190,44 +191,44 @@ msgstr ""
 msgid "Refresh"
 msgstr ""
 
-#: src/pinke/app.py:783
+#: src/pinke/app.py:784
 msgid "Add template"
 msgstr ""
 
-#: src/pinke/app.py:796 src/pinke/panels.py:400 src/pinke/panels.py:405
+#: src/pinke/app.py:797 src/pinke/panels.py:400 src/pinke/panels.py:405
 msgid "Add"
 msgstr ""
 
-#: src/pinke/app.py:797
+#: src/pinke/app.py:798
 msgid "Up"
 msgstr ""
 
-#: src/pinke/app.py:798
+#: src/pinke/app.py:799
 msgid "Down"
 msgstr ""
 
-#: src/pinke/app.py:799
+#: src/pinke/app.py:800
 msgid "In"
 msgstr ""
 
-#: src/pinke/app.py:800
+#: src/pinke/app.py:801
 msgid "Out"
 msgstr ""
 
-#: src/pinke/app.py:830
+#: src/pinke/app.py:831
 #, python-brace-format
 msgid "Level {level}"
 msgstr ""
 
 #: src/pinke/cbs_screens.py:396 src/pinke/cbs_screens.py:555
-#: src/pinke/cbs_screens.py:582 src/pinke/storage.py:2226
+#: src/pinke/cbs_screens.py:582 src/pinke/storage.py:2241
 msgid "template does not exist"
 msgstr ""
 
 #: src/pinke/cbs_screens.py:422 src/pinke/cbs_screens.py:553
 #: src/pinke/cbs_screens.py:576 src/pinke/overview.py:633
 #: src/pinke/overview.py:757 src/pinke/overview.py:780
-#: src/pinke/storage.py:1341
+#: src/pinke/storage.py:1356
 msgid "folder does not exist"
 msgstr ""
 
@@ -267,7 +268,7 @@ msgid "select an entry first"
 msgstr ""
 
 #: src/pinke/cbs_screens.py:948 src/pinke/cbs_screens.py:1059
-#: src/pinke/storage.py:2304
+#: src/pinke/storage.py:2319
 msgid "entry does not exist"
 msgstr ""
 
@@ -289,338 +290,346 @@ msgstr ""
 msgid "Usage: pinke [--import PATH]"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:63 src/pinke/cost_summary_screen.py:121
+#: src/pinke/cost_summary_screen.py:96 src/pinke/cost_summary_screen.py:157
 msgid "Hide cost-type level"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:64 src/pinke/cost_summary_screen.py:122
+#: src/pinke/cost_summary_screen.py:97 src/pinke/cost_summary_screen.py:158
 msgid "Hide phase level"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:68 src/pinke/cost_summary_screen.py:224
+#: src/pinke/cost_summary_screen.py:98 src/pinke/cost_summary_screen.py:159
+msgid "Round amounts"
+msgstr ""
+
+#: src/pinke/cost_summary_screen.py:103 src/pinke/cost_summary_screen.py:284
 msgid "Cost type / CBS element"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:222
+#: src/pinke/cost_summary_screen.py:282
 msgid "CBS element"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:262 src/pinke/i18n.py:350
+#: src/pinke/cost_summary_screen.py:325 src/pinke/i18n.py:370
 #: src/pinke/panels.py:1519 src/pinke/panels.py:1522 src/pinke/panels.py:1529
 #: src/pinke/project_detail.py:428
 msgid "Total"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:276 src/pinke/cost_summary_screen.py:315
+#: src/pinke/cost_summary_screen.py:348 src/pinke/cost_summary_screen.py:387
 #: src/pinke/panels.py:1579 src/pinke/panels.py:1694
 #: src/pinke/project_detail.py:435
 msgid "Grand total"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:382
+#: src/pinke/cost_summary_screen.py:453
 msgid "Unknown"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:399 src/pinke/panels.py:916
+#: src/pinke/cost_summary_screen.py:470 src/pinke/panels.py:916
 msgid "Direct"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:400 src/pinke/panels.py:917
+#: src/pinke/cost_summary_screen.py:471 src/pinke/panels.py:917
 msgid "Indirect"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:401 src/pinke/panels.py:918
+#: src/pinke/cost_summary_screen.py:472 src/pinke/panels.py:918
 msgid "Reserves"
 msgstr ""
 
-#: src/pinke/cost_summary_screen.py:402 src/pinke/cost_summary_screen.py:408
-#: src/pinke/cost_summary_screen.py:416
+#: src/pinke/cost_summary_screen.py:473 src/pinke/cost_summary_screen.py:479
+#: src/pinke/cost_summary_screen.py:487
 msgid "Not assigned"
 msgstr ""
 
-#: src/pinke/dialogs.py:70 src/pinke/dialogs.py:101
+#: src/pinke/dialogs.py:72 src/pinke/dialogs.py:103
 msgid "Before the amount"
 msgstr ""
 
-#: src/pinke/dialogs.py:70 src/pinke/dialogs.py:102
+#: src/pinke/dialogs.py:72 src/pinke/dialogs.py:104
 msgid "After the amount"
 msgstr ""
 
-#: src/pinke/dialogs.py:95 src/pinke/dialogs.py:337
+#: src/pinke/dialogs.py:97 src/pinke/dialogs.py:339
 msgid "Edit currency"
 msgstr ""
 
-#: src/pinke/dialogs.py:95 src/pinke/dialogs.py:336
+#: src/pinke/dialogs.py:97 src/pinke/dialogs.py:338
 msgid "Add currency"
 msgstr ""
 
-#: src/pinke/dialogs.py:98 src/pinke/dialogs.py:110 src/pinke/dialogs.py:436
-#: src/pinke/dialogs.py:445 src/pinke/panels.py:907
+#: src/pinke/dialogs.py:100 src/pinke/dialogs.py:112 src/pinke/dialogs.py:438
+#: src/pinke/dialogs.py:447 src/pinke/panels.py:907
 msgid "Code"
 msgstr ""
 
-#: src/pinke/dialogs.py:99 src/pinke/dialogs.py:111
+#: src/pinke/dialogs.py:101 src/pinke/dialogs.py:113
 msgid "Symbol"
 msgstr ""
 
-#: src/pinke/dialogs.py:112
+#: src/pinke/dialogs.py:114
 msgid "Symbol position"
 msgstr ""
 
-#: src/pinke/dialogs.py:179
+#: src/pinke/dialogs.py:181
 msgid "Edit subproject"
 msgstr ""
 
-#: src/pinke/dialogs.py:179
+#: src/pinke/dialogs.py:181
 msgid "Add subproject"
 msgstr ""
 
-#: src/pinke/dialogs.py:183
+#: src/pinke/dialogs.py:185
 msgid "Subproject name"
 msgstr ""
 
-#: src/pinke/dialogs.py:184 src/pinke/dialogs.py:265 src/pinke/i18n.py:356
+#: src/pinke/dialogs.py:186 src/pinke/dialogs.py:267 src/pinke/i18n.py:376
 #: src/pinke/panels.py:813 src/pinke/panels.py:908 src/pinke/panels.py:912
 #: src/pinke/panels.py:1569
 msgid "Description"
 msgstr ""
 
-#: src/pinke/dialogs.py:196 src/pinke/dialogs.py:277 src/pinke/panels.py:385
+#: src/pinke/dialogs.py:198 src/pinke/dialogs.py:279 src/pinke/panels.py:385
 #: src/pinke/panels.py:707 src/pinke/panels.py:807
 msgid "Name"
 msgstr ""
 
-#: src/pinke/dialogs.py:226
+#: src/pinke/dialogs.py:228
 msgid "subproject does not exist"
 msgstr ""
 
-#: src/pinke/dialogs.py:260
+#: src/pinke/dialogs.py:262
 msgid "Edit phase"
 msgstr ""
 
-#: src/pinke/dialogs.py:260
+#: src/pinke/dialogs.py:262
 msgid "Add phase"
 msgstr ""
 
-#: src/pinke/dialogs.py:264
+#: src/pinke/dialogs.py:266
 msgid "Phase name"
 msgstr ""
 
-#: src/pinke/dialogs.py:307
+#: src/pinke/dialogs.py:309
 msgid "phase does not exist"
 msgstr ""
 
-#: src/pinke/dialogs.py:338 src/pinke/dialogs.py:399
+#: src/pinke/dialogs.py:340 src/pinke/dialogs.py:401
 msgid "Delete currency"
 msgstr ""
 
-#: src/pinke/dialogs.py:385 src/pinke/dialogs.py:395
+#: src/pinke/dialogs.py:387 src/pinke/dialogs.py:397
 msgid "select a currency first"
 msgstr ""
 
-#: src/pinke/dialogs.py:400
+#: src/pinke/dialogs.py:402
 #, python-brace-format
 msgid "Delete currency \"{code}\"?"
 msgstr ""
 
-#: src/pinke/dialogs.py:433 src/pinke/dialogs.py:503
+#: src/pinke/dialogs.py:435 src/pinke/dialogs.py:505
 msgid "Edit unit"
 msgstr ""
 
-#: src/pinke/dialogs.py:433 src/pinke/dialogs.py:502
+#: src/pinke/dialogs.py:435 src/pinke/dialogs.py:504
 msgid "Add unit"
 msgstr ""
 
-#: src/pinke/dialogs.py:437 src/pinke/dialogs.py:446
+#: src/pinke/dialogs.py:439 src/pinke/dialogs.py:448
 msgid "Label"
 msgstr ""
 
-#: src/pinke/dialogs.py:473 src/pinke/storage.py:1447
+#: src/pinke/dialogs.py:475 src/pinke/storage.py:1462
 msgid "unit of measure does not exist"
 msgstr ""
 
-#: src/pinke/dialogs.py:504 src/pinke/dialogs.py:562
+#: src/pinke/dialogs.py:506 src/pinke/dialogs.py:564
 msgid "Delete unit"
 msgstr ""
 
-#: src/pinke/dialogs.py:548 src/pinke/dialogs.py:558
+#: src/pinke/dialogs.py:550 src/pinke/dialogs.py:560
 msgid "select a unit first"
 msgstr ""
 
-#: src/pinke/dialogs.py:563
+#: src/pinke/dialogs.py:565
 #, python-brace-format
 msgid "Delete unit \"{code}\"?"
 msgstr ""
 
-#: src/pinke/dialogs.py:600
+#: src/pinke/dialogs.py:602
 msgid "Preferences"
 msgstr ""
 
-#: src/pinke/dialogs.py:621
+#: src/pinke/dialogs.py:623
 msgid "The separators follow the selected language."
 msgstr ""
 
-#: src/pinke/dialogs.py:624
+#: src/pinke/dialogs.py:626
 msgid "Custom separators"
 msgstr ""
 
-#: src/pinke/dialogs.py:648
+#: src/pinke/dialogs.py:654
 msgid "Maximum undo steps"
 msgstr ""
 
-#: src/pinke/dialogs.py:649
+#: src/pinke/dialogs.py:655
 msgid "Decimal places"
 msgstr ""
 
-#: src/pinke/dialogs.py:650
+#: src/pinke/dialogs.py:656
 msgid "Thousands separator"
 msgstr ""
 
-#: src/pinke/dialogs.py:652
+#: src/pinke/dialogs.py:658
 msgid "Decimal separator"
 msgstr ""
 
-#: src/pinke/dialogs.py:653
+#: src/pinke/dialogs.py:659
 msgid "Group separator"
 msgstr ""
 
-#: src/pinke/dialogs.py:661
+#: src/pinke/dialogs.py:660
+msgid "Rounding amount"
+msgstr ""
+
+#: src/pinke/dialogs.py:668
 msgid "General"
 msgstr ""
 
-#: src/pinke/dialogs.py:662
+#: src/pinke/dialogs.py:669
 msgid "Currencies"
 msgstr ""
 
-#: src/pinke/dialogs.py:663
+#: src/pinke/dialogs.py:670
 msgid "Units of measure"
 msgstr ""
 
-#: src/pinke/dialogs.py:841
+#: src/pinke/dialogs.py:853
 #, python-brace-format
 msgid "Buy/sell price of 1 unit of each currency in {currency}"
 msgstr ""
 
-#: src/pinke/i18n.py:326
+#: src/pinke/i18n.py:346
 msgid "System language"
 msgstr ""
 
-#: src/pinke/i18n.py:342
+#: src/pinke/i18n.py:362
 msgid "top level"
 msgstr ""
 
-#: src/pinke/i18n.py:343
+#: src/pinke/i18n.py:363
 msgid "project name"
 msgstr ""
 
-#: src/pinke/i18n.py:344
+#: src/pinke/i18n.py:364
 msgid "folder name"
 msgstr ""
 
-#: src/pinke/i18n.py:345
+#: src/pinke/i18n.py:365
 msgid "subproject name"
 msgstr ""
 
-#: src/pinke/i18n.py:346
+#: src/pinke/i18n.py:366
 msgid "phase name"
 msgstr ""
 
-#: src/pinke/i18n.py:347
+#: src/pinke/i18n.py:367
 msgid "quantity"
 msgstr ""
 
-#: src/pinke/i18n.py:348
+#: src/pinke/i18n.py:368
 msgid "unit price"
 msgstr ""
 
-#: src/pinke/i18n.py:349 src/pinke/project_detail.py:262
+#: src/pinke/i18n.py:369 src/pinke/project_detail.py:262
 msgid "Project"
 msgstr ""
 
-#: src/pinke/i18n.py:351
+#: src/pinke/i18n.py:371
 msgid "Template"
 msgstr ""
 
-#: src/pinke/i18n.py:353
+#: src/pinke/i18n.py:373
 msgid "Pos."
 msgstr ""
 
-#: src/pinke/i18n.py:355 src/pinke/panels.py:911 src/pinke/panels.py:1568
+#: src/pinke/i18n.py:375 src/pinke/panels.py:911 src/pinke/panels.py:1568
 msgid "CBS code"
 msgstr ""
 
-#: src/pinke/i18n.py:357
+#: src/pinke/i18n.py:377
 msgid "Qty"
 msgstr ""
 
-#: src/pinke/i18n.py:358 src/pinke/panels.py:1572
+#: src/pinke/i18n.py:378 src/pinke/panels.py:1572
 msgid "Unit price"
 msgstr ""
 
-#: src/pinke/i18n.py:359 src/pinke/panels.py:388 src/pinke/panels.py:1573
+#: src/pinke/i18n.py:379 src/pinke/panels.py:388 src/pinke/panels.py:1573
 #: src/pinke/portability_controller.py:90
 msgid "Currency"
 msgstr ""
 
-#: src/pinke/i18n.py:360 src/pinke/panels.py:1521 src/pinke/panels.py:1522
+#: src/pinke/i18n.py:380 src/pinke/panels.py:1521 src/pinke/panels.py:1522
 msgid "Local total"
 msgstr ""
 
-#: src/pinke/i18n.py:361
+#: src/pinke/i18n.py:381
 msgid "buy price"
 msgstr ""
 
-#: src/pinke/i18n.py:362
+#: src/pinke/i18n.py:382
 msgid "sell price"
 msgstr ""
 
-#: src/pinke/i18n.py:363
+#: src/pinke/i18n.py:383
 msgid "decimal separator"
 msgstr ""
 
-#: src/pinke/i18n.py:364
+#: src/pinke/i18n.py:384
 msgid "group separator"
 msgstr ""
 
-#: src/pinke/i18n.py:366
+#: src/pinke/i18n.py:386
 msgid "Buy price"
 msgstr ""
 
-#: src/pinke/i18n.py:367
+#: src/pinke/i18n.py:387
 msgid "Sell price"
 msgstr ""
 
-#: src/pinke/i18n.py:369
+#: src/pinke/i18n.py:389
 #, python-brace-format
 msgid "template name {name!r} already exists"
 msgstr ""
 
-#: src/pinke/i18n.py:370
+#: src/pinke/i18n.py:390
 #, python-brace-format
 msgid "code {code!r} already exists in this template"
 msgstr ""
 
-#: src/pinke/i18n.py:372
+#: src/pinke/i18n.py:392
 msgid "Work hours"
 msgstr ""
 
-#: src/pinke/i18n.py:373
+#: src/pinke/i18n.py:393
 msgid "Pieces"
 msgstr ""
 
-#: src/pinke/i18n.py:374
+#: src/pinke/i18n.py:394
 msgid "Volume"
 msgstr ""
 
-#: src/pinke/i18n.py:375
+#: src/pinke/i18n.py:395
 msgid "Area"
 msgstr ""
 
-#: src/pinke/i18n.py:376
+#: src/pinke/i18n.py:396
 msgid "Length"
 msgstr ""
 
-#: src/pinke/i18n.py:377
+#: src/pinke/i18n.py:397
 msgid "Mass"
 msgstr ""
 
@@ -661,11 +670,11 @@ msgid "Delete the phase \"{label}\"?"
 msgstr ""
 
 #: src/pinke/overview.py:608 src/pinke/overview.py:759
-#: src/pinke/overview.py:786 src/pinke/storage.py:1542
-#: src/pinke/storage.py:1694 src/pinke/storage.py:1741
-#: src/pinke/storage.py:1801 src/pinke/storage.py:1832
-#: src/pinke/storage.py:1887 src/pinke/storage.py:2010
-#: src/pinke/storage.py:2029
+#: src/pinke/overview.py:786 src/pinke/storage.py:1557
+#: src/pinke/storage.py:1709 src/pinke/storage.py:1756
+#: src/pinke/storage.py:1816 src/pinke/storage.py:1847
+#: src/pinke/storage.py:1902 src/pinke/storage.py:2025
+#: src/pinke/storage.py:2044
 msgid "project does not exist"
 msgstr ""
 
@@ -895,7 +904,7 @@ msgstr ""
 msgid "CBS code is not a lowest-level entry"
 msgstr ""
 
-#: src/pinke/project_detail.py:748 src/pinke/storage.py:1691
+#: src/pinke/project_detail.py:748 src/pinke/storage.py:1706
 msgid "line item does not exist"
 msgstr ""
 
@@ -912,118 +921,118 @@ msgstr ""
 msgid "select a line item first"
 msgstr ""
 
-#: src/pinke/storage.py:897
+#: src/pinke/storage.py:912
 msgid "built-in CBS template is missing"
 msgstr ""
 
-#: src/pinke/storage.py:990
+#: src/pinke/storage.py:1005
 msgid "CBS template cannot be changed while the project has line items"
 msgstr ""
 
-#: src/pinke/storage.py:1091
+#: src/pinke/storage.py:1106
 msgid "unknown folder kind"
 msgstr ""
 
-#: src/pinke/storage.py:1338
+#: src/pinke/storage.py:1353
 msgid "folder cannot be its own parent"
 msgstr ""
 
-#: src/pinke/storage.py:1343
+#: src/pinke/storage.py:1358
 msgid "folder parent reference would create a cycle"
 msgstr ""
 
-#: src/pinke/storage.py:1352
+#: src/pinke/storage.py:1367
 msgid "currency does not exist"
 msgstr ""
 
-#: src/pinke/storage.py:1389
+#: src/pinke/storage.py:1404
 #, python-brace-format
 msgid "currency code {code!r} already exists"
 msgstr ""
 
-#: src/pinke/storage.py:1437
+#: src/pinke/storage.py:1452
 msgid "currency is still in use and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1476
+#: src/pinke/storage.py:1491
 #, python-brace-format
 msgid "unit code {code!r} already exists"
 msgstr ""
 
-#: src/pinke/storage.py:1512
+#: src/pinke/storage.py:1527
 msgid "unit of measure is still in use and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:1700
+#: src/pinke/storage.py:1715
 msgid "phase does not belong to the project"
 msgstr ""
 
-#: src/pinke/storage.py:1702
+#: src/pinke/storage.py:1717
 msgid "subproject does not belong to the project"
 msgstr ""
 
-#: src/pinke/storage.py:1809
+#: src/pinke/storage.py:1824
 msgid "invalid subproject order"
 msgstr ""
 
-#: src/pinke/storage.py:1895
+#: src/pinke/storage.py:1910
 msgid "invalid phase order"
 msgstr ""
 
-#: src/pinke/storage.py:2032
+#: src/pinke/storage.py:2047
 msgid "currency is the project's primary currency"
 msgstr ""
 
-#: src/pinke/storage.py:2034
+#: src/pinke/storage.py:2049
 msgid "currency is not used by line items of this project"
 msgstr ""
 
-#: src/pinke/storage.py:2203
+#: src/pinke/storage.py:2218
 msgid "built-in CBS template cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:2209
+#: src/pinke/storage.py:2224
 msgid "CBS template is used by projects and cannot be deleted"
 msgstr ""
 
-#: src/pinke/storage.py:2709
+#: src/pinke/storage.py:2724
 msgid "project has no CBS template"
 msgstr ""
 
-#: src/pinke/storage.py:2712
+#: src/pinke/storage.py:2727
 msgid "project's CBS template does not exist"
 msgstr ""
 
-#: src/pinke/storage_portability.py:467
+#: src/pinke/storage_portability.py:455
 #, python-brace-format
 msgid "Install the built-in CBS template '{name}'."
 msgstr ""
 
-#: src/pinke/storage_portability.py:479
+#: src/pinke/storage_portability.py:467
 #, python-brace-format
 msgid "Add {count} user entries to the built-in SIA BKP template."
 msgstr ""
 
-#: src/pinke/storage_portability.py:489
+#: src/pinke/storage_portability.py:477
 msgid "The built-in SIA BKP template is already up to date."
 msgstr ""
 
-#: src/pinke/storage_portability.py:504
+#: src/pinke/storage_portability.py:492
 #, python-brace-format
 msgid "Replace CBS template '{name}' with the imported data."
 msgstr ""
 
-#: src/pinke/storage_portability.py:514
+#: src/pinke/storage_portability.py:502
 #, python-brace-format
 msgid "Import CBS template '{name}' as a new template."
 msgstr ""
 
-#: src/pinke/storage_portability.py:571
+#: src/pinke/storage_portability.py:559
 #, python-brace-format
 msgid "Replace project '{name}' with the imported data."
 msgstr ""
 
-#: src/pinke/storage_portability.py:576
+#: src/pinke/storage_portability.py:564
 #, python-brace-format
 msgid "Import project '{name}' as a new project."
 msgstr ""
