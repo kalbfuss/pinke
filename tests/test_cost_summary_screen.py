@@ -673,27 +673,42 @@ def test_summary_phase_collapse_removes_detail_columns_and_restores(window, qtbo
 
 
 def test_summary_copy_places_html_and_tsv_on_the_clipboard(window, qtbot, qapp):
-    """Copy puts a spreadsheet-pasteable HTML table and TSV on the clipboard."""
+    """Copy puts numeric cells with format attributes and TSV on the clipboard."""
     screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
 
     screen.copy_table()
 
     clipboard = QGuiApplication.clipboard()
-    lines = clipboard.text().rstrip("\n").split("\n")
+    text = clipboard.text()
+    lines = text.rstrip("\n").split("\n")
     assert lines[0].split("\t") == ["", "Planning", "", "Execution", "", ""]
     assert lines[1].split("\t") == tree_headers(screen.tree)
     assert len(lines) == 2 + _tree_row_count(screen.tree)
+    # amounts transfer as symbol-free numbers, dashes stay text
     assert lines[-1].split("\t") == [
-        "Grand total", "SFr. 10", "SFr. 10", "SFr. 20", "SFr. 20", "SFr. 30",
+        "Grand total", "10", "10", "20", "20", "30",
     ]
+    assert "SFr." not in text
+    assert "-" in lines[2].split("\t")
 
     html = clipboard.mimeData().html()
-    assert html.startswith("<table>") and html.endswith("</table>")
+    assert html.startswith(
+        '<table xmlns:x="urn:schemas-microsoft-com:office:excel">'
+    )
+    assert html.endswith("</table>")
     assert '<th rowspan="2">Cost type / CBS element</th>' in html
     assert '<th colspan="2">Planning</th>' in html
     assert '<th colspan="2">Execution</th>' in html
     assert '<th colspan="1"></th>' in html  # the uncovered Grand total column
-    assert "<td>SFr. 30</td>" in html
+    # amount cells carry the invariant value and the format attributes;
+    # the currency lives in the format code, not in the cell text
+    assert 'sdval="30"' in html
+    assert 'x:num="30"' in html
+    assert 'sdnum="1033;0;&quot;SFr. &quot;#,##0"' in html
+    assert "style='mso-number-format:\"\\\"SFr. \\\"#,##0\"'" in html
+    assert ">30</td>" in html
+    assert "<td>SFr." not in html
+    assert "<td>-</td>" in html  # dash cells stay text
 
     # with the phase level hidden the copy has a single header row
     screen.hide_phases_switch.setChecked(True)
@@ -719,3 +734,26 @@ def test_summary_copy_action_is_wired_in_toolbar_and_edit_menu(window, qtbot):
     trigger_action(window, "Copy")
 
     assert "Grand total" in QGuiApplication.clipboard().text()
+
+
+def test_summary_copy_follows_the_active_locale(window, qtbot, qapp):
+    """Copy uses the active language's decimal separator and locale id."""
+    from pinke.i18n import GERMAN, set_language
+
+    screen, _direct_row, _indirect_row = _make_summary_screen(window, qtbot)
+    item = window.storage.add_line_item(screen.project.id, "frac", 1, 10.5, "11")
+    phase = window.storage.list_phases(screen.project.id)[0]
+    subproject = window.storage.list_subprojects(screen.project.id)[0]
+    window.storage.set_allocations(item.id, [(phase.id, subproject.id, 1)])
+    screen.refresh()
+
+    set_language(GERMAN)
+    screen.copy_table()
+
+    text = QGuiApplication.clipboard().text()
+    html = QGuiApplication.clipboard().mimeData().html()
+    # the fractional item sums with the existing direct item to 20.5
+    assert "20,5" in text  # German decimal separator, no grouping, no symbol
+    assert "SFr." not in text
+    assert 'sdval="20.5"' in html  # locale-independent value
+    assert 'sdnum="1031;0;' in html  # German MS locale id

@@ -25,14 +25,39 @@ from pinke.cost_summary import (
     SummaryRowKey,
     build_cost_summary,
 )
-from pinke.i18n import tr
-from pinke.models import Currency, Project
+from pinke.i18n import (
+    ENGLISH,
+    GERMAN,
+    amount_locale,
+    current_decimals,
+    current_language,
+    current_thousands_separator,
+    decimal_separator_override,
+    tr,
+)
+from pinke.models import PREFIX, Currency, Project
 from pinke.ui_columns import ColumnWidths
 from pinke.ui_trees import ConfiguredTree, GroupHeaderBand, set_tree_cells
 from pinke.uistyle import apply_title_role
 
 if TYPE_CHECKING:
     from pinke.app import MainWindow
+
+AMOUNT_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+"""Item data role holding a cell's raw float amount for the clipboard copy."""
+
+_SPREADSHEET_LOCALE_IDS = {GERMAN: 1031, ENGLISH: 1033}
+"""MS locale ids for the ``sdnum`` attribute, keyed by interface language."""
+
+
+def _invariant_number(value: float) -> str:
+    """The value as a locale-independent decimal string (dot, no grouping)."""
+    text = repr(float(value))
+    if "e" in text or "E" in text:
+        text = f"{value:.6f}".rstrip("0").rstrip(".")
+    elif text.endswith(".0"):
+        text = text[:-2]
+    return text
 
 
 class ProjectCostSummaryScreen(QWidget):
@@ -367,12 +392,11 @@ class ProjectCostSummaryScreen(QWidget):
     ) -> QTreeWidgetItem:
         """Add one row whose amounts all come from the current projection."""
         item = QTreeWidgetItem()
-        set_tree_cells(
-            self.tree,
-            item,
-            (label, *self._amounts(rows, dash_details)),
-            self.currency,
-        )
+        amounts = self._amounts(rows, dash_details)
+        set_tree_cells(self.tree, item, (label, *amounts), self.currency)
+        for column, value in enumerate(amounts, start=1):
+            if isinstance(value, float):
+                item.setData(column, AMOUNT_ROLE, value)
         item.setData(0, Qt.ItemDataRole.UserRole, role)
         if parent is None:
             self.tree.addTopLevelItem(item)
@@ -481,15 +505,15 @@ class ProjectCostSummaryScreen(QWidget):
 
     def _copy_grid(
         self,
-    ) -> tuple[list[str], list[str], list[list[str]]]:
+    ) -> tuple[list[str], list[str], list[list[str | float]]]:
         """Return (column labels, phase labels per column, body rows).
 
         Column labels are the visible header labels in visual order. Phase
         labels hold the band group's label for each column it covers and ""
         for uncovered columns (the row-label and Grand total columns), so a
         phase header row is emitted exactly when phase groups are shown.
-        Body rows hold the displayed cell texts of every row in display
-        order.
+        Body rows hold every row in display order: the raw float for amount
+        cells (stored under ``AMOUNT_ROLE``), the displayed text otherwise.
         """
         header = self.tree.header()
         columns = sorted(
@@ -506,11 +530,15 @@ class ProjectCostSummaryScreen(QWidget):
             for column in range(first, last + 1):
                 span_labels[column] = label
         phase_labels = [span_labels.get(column, "") for column in columns]
-        rows: list[list[str]] = []
+        rows: list[list[str | float]] = []
 
         def walk(item: QTreeWidgetItem) -> None:
             """Append one row and its children in display order."""
-            rows.append([item.text(column) for column in columns])
+            row: list[str | float] = []
+            for column in columns:
+                value = item.data(column, AMOUNT_ROLE)
+                row.append(value if isinstance(value, float) else item.text(column))
+            rows.append(row)
             for index in range(item.childCount()):
                 walk(item.child(index))
 
@@ -518,12 +546,64 @@ class ProjectCostSummaryScreen(QWidget):
             walk(self.tree.topLevelItem(index))
         return labels, phase_labels, rows
 
+    def _locale_number(self, value: float) -> str:
+        """The value with the active decimal separator, no grouping, full precision.
+
+        Spreadsheet number recognition on text paste is locale-based, so the
+        locale's decimal separator lets a matching target application parse
+        the cell as a number; omitting grouping avoids separator ambiguity.
+        """
+        text = _invariant_number(value)
+        point = decimal_separator_override() or amount_locale().decimalPoint()
+        return text.replace(".", point) if point != "." else text
+
+    def _amount_format_code(self) -> str:
+        """The spreadsheet number format code mirroring the displayed amounts.
+
+        The code uses the locale-independent (en-US) separator style both
+        applications expect in format codes; the currency token becomes a
+        quoted literal so pasted cells display it while staying numeric.
+        """
+        number = "#,##0" if current_thousands_separator() else "0"
+        decimals = current_decimals()
+        if decimals:
+            number += "." + "0" * decimals
+        currency = self.currency
+        if currency is None:
+            return number
+        token = (currency.symbol or currency.code).replace('"', '""')
+        if currency.symbol_position == PREFIX:
+            return f'"{token} "{number}'
+        return f'{number}" {token}"'
+
+    def _amount_cell_html(self, value: float) -> str:
+        """One numeric HTML cell with value and format attributes.
+
+        ``sdval``/``sdnum`` are the attributes LibreOffice Calc and Excel
+        write and read for numeric cells in their HTML exports
+        (locale-independent value plus format code); ``mso-number-format``
+        and ``x:num`` are Excel's dialect. The currency lives in the format
+        code, so the cell value stays numeric.
+        """
+        invariant = _invariant_number(value)
+        code = self._amount_format_code()
+        locale_id = _SPREADSHEET_LOCALE_IDS.get(current_language(), 1033)
+        css_code = code.replace("\\", "\\\\").replace('"', '\\"')
+        return (
+            f'<td sdval="{invariant}"'
+            f' sdnum="{locale_id};0;{escape(code)}"'
+            f" style='mso-number-format:\"{css_code}\"'"
+            f' x:num="{invariant}">'
+            f"{escape(self._locale_number(value))}</td>"
+        )
+
     def _table_tsv(self) -> str:
         """Render the current grid as tab-separated plain text.
 
         The phase header row carries each group's label in the first column
         of its span and empty filler cells elsewhere, the way spreadsheet
-        applications copy merged header cells as text.
+        applications copy merged header cells as text. Amount cells carry
+        the symbol-free locale number.
         """
         labels, phase_labels, rows = self._copy_grid()
         lines: list[str] = []
@@ -535,13 +615,19 @@ class ProjectCostSummaryScreen(QWidget):
                 previous = label
             lines.append("\t".join(phase_row))
         lines.append("\t".join(labels))
-        lines.extend("\t".join(row) for row in rows)
+        lines.extend(
+            "\t".join(
+                self._locale_number(cell) if isinstance(cell, float) else cell
+                for cell in row
+            )
+            for row in rows
+        )
         return "\n".join(lines) + "\n"
 
     def _table_html(self) -> str:
         """Render the current grid as an HTML table with spanning headers."""
         labels, phase_labels, rows = self._copy_grid()
-        parts = ["<table>"]
+        parts = ['<table xmlns:x="urn:schemas-microsoft-com:office:excel">']
         if any(phase_labels):
             # the row-label column spans both header rows; each run of
             # equal phase labels becomes one colspan cell (uncovered
@@ -573,8 +659,14 @@ class ProjectCostSummaryScreen(QWidget):
                 + "</tr>"
             )
         for row in rows:
-            parts.append(
-                "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>"
-            )
+            cells = [
+                (
+                    self._amount_cell_html(cell)
+                    if isinstance(cell, float)
+                    else f"<td>{escape(cell)}</td>"
+                )
+                for cell in row
+            ]
+            parts.append("<tr>" + "".join(cells) + "</tr>")
         parts.append("</table>")
         return "".join(parts)
