@@ -168,6 +168,7 @@ def test_windows_workflow_builds_and_uploads_the_installer():
         "actions/setup-python@v5",
         'architecture: "x64"',
         "choco install innosetup",
+        "--allow-downgrade",
         ".\\packaging\\windows\\build.ps1",
         ".\\packaging\\windows\\smoke.ps1",
         "actions/upload-artifact@v4",

@@ -51,7 +51,7 @@ jobs:
           cache: pip
 
       - name: Install Inno Setup
-        run: choco install innosetup --version=$env:INNO_SETUP_VERSION --yes --no-progress
+        run: choco install innosetup --version=$env:INNO_SETUP_VERSION --yes --no-progress --allow-downgrade
 
       - name: Build installer
         run: .\packaging\windows\build.ps1
