@@ -95,7 +95,7 @@ try {
     if (Test-Path (Join-Path $InstallDir "pinke.exe")) {
         throw "Uninstall left pinke.exe behind"
     }
-    if (Test-Path $ShortcutPath -or Test-Path $UninstallShortcutPath) {
+    if ((Test-Path $ShortcutPath) -or (Test-Path $UninstallShortcutPath)) {
         throw "Uninstall left Start menu shortcuts behind"
     }
     if (-not (Test-Path (Join-Path $ProfileDir "pinke.db"))) {

@@ -190,6 +190,7 @@ def test_smoke_driver_reinstalls_and_reuses_the_profile():
         '"--self-test"',
         '"--profile"',
         '"unins000.exe"',
+        "if ((Test-Path $ShortcutPath) -or (Test-Path $UninstallShortcutPath))",
         '"pinke.db"',
         "ConvertFrom-Json",
         "Install-Pinke",
