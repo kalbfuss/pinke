@@ -159,6 +159,8 @@ def test_windows_workflow_builds_and_uploads_the_installer():
         "branches: [main]",
         "workflow_dispatch:",
         "runs-on: windows-latest",
+        "GIT_CONFIG_KEY_0: init.defaultObjectFormat",
+        "GIT_CONFIG_VALUE_0: sha256",
         "repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}",
         "ref: ${{ github.event.pull_request.head.ref || github.ref_name }}",
         "fetch-depth: 0",
