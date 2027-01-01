@@ -1,0 +1,96 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      INNO_SETUP_VERSION: 6.4.0
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Check out the event commit
+        run: git checkout --detach "${{ github.sha }}"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+          cache: pip
+
+      - name: Validate the release tag
+        run: python .\packaging\windows\check_release_tag.py "$env:RELEASE_TAG"
+
+      - name: Install Inno Setup
+        run: choco install innosetup --version=$env:INNO_SETUP_VERSION --yes --no-progress --allow-downgrade
+
+      - name: Build installer
+        run: .\packaging\windows\build.ps1
+
+      - name: Validate the installer version
+        id: installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="dist/installer/PinkeSetup-${RELEASE_TAG#v}-x64.exe"
+          mapfile -t installers < <(find dist/installer -maxdepth 1 -type f -name 'PinkeSetup-*-x64.exe' -print)
+          if [ "${#installers[@]}" -ne 1 ] || [ "${installers[0]}" != "$expected" ]; then
+            echo "Expected exactly one installer at $expected" >&2
+            exit 1
+          fi
+          echo "path=$expected" >> "$GITHUB_OUTPUT"
+
+      - name: Test installed artifact
+        run: .\packaging\windows\smoke.ps1
+
+      - name: Write the SHA-256 checksum
+        shell: bash
+        env:
+          INSTALLER_PATH: ${{ steps.installer.outputs.path }}
+        run: |
+          set -euo pipefail
+          installer="$INSTALLER_PATH"
+          test -f "$installer"
+          (
+            cd "$(dirname "$installer")"
+            sha256sum "$(basename "$installer")" > "$(basename "$installer").sha256"
+          )
+
+      - name: Publish unsigned release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INSTALLER_PATH: ${{ steps.installer.outputs.path }}
+        run: |
+          set -euo pipefail
+          installer="$INSTALLER_PATH"
+          checksum="${installer}.sha256"
+          test -f "$checksum"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$installer" "$checksum" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$installer" "$checksum" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "pinke ${RELEASE_TAG#v}" \
+              --verify-tag \
+              --generate-notes
+          fi

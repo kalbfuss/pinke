@@ -20,6 +20,39 @@ def _load_packaging_script(filename: str):
     return module
 
 
+def _write_pyproject(tmp_path: Path, version: str = "0.1.0") -> Path:
+    """Create a minimal project file for release-tag validation tests."""
+    path = tmp_path / "pyproject.toml"
+    path.write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
+    return path
+
+
+def test_release_tag_accepts_the_exact_project_version(tmp_path):
+    """A matching tag returns the version and succeeds through the CLI."""
+    helper = _load_packaging_script("check_release_tag.py")
+    pyproject = _write_pyproject(tmp_path)
+    assert helper.validate_release_tag("v0.1.0", pyproject) == "0.1.0"
+    assert helper.main(["v0.1.0", "--pyproject", str(pyproject)]) == 0
+
+
+def test_release_tag_rejects_a_different_project_version(tmp_path):
+    """A tag for another version cannot produce an official release."""
+    helper = _load_packaging_script("check_release_tag.py")
+    pyproject = _write_pyproject(tmp_path)
+    with pytest.raises(helper.ReleaseTagError, match="does not match expected"):
+        helper.validate_release_tag("v0.2.0", pyproject)
+    assert helper.main(["v0.2.0", "--pyproject", str(pyproject)]) == 1
+
+
+@pytest.mark.parametrize("tag", ["0.1.0", "v1.0", "vv0.1.0", "v0.1.0 ", ""])
+def test_release_tag_rejects_malformed_tags(tmp_path, tag):
+    """Missing prefixes, partial versions, and extra characters are invalid."""
+    helper = _load_packaging_script("check_release_tag.py")
+    pyproject = _write_pyproject(tmp_path)
+    with pytest.raises(helper.ReleaseTagError, match="does not match expected"):
+        helper.validate_release_tag(tag, pyproject)
+
+
 def test_manifest_contains_every_compiled_catalog_and_example(tmp_path):
     """The generated manifest exactly covers all current runtime resource files."""
     generator = _load_packaging_script("generate_manifest.py")
@@ -144,6 +177,12 @@ def test_packaging_readme_matches_build_and_smoke_commands():
         "--profile",
         "SmartScreen",
         "Clean-Windows release checklist",
+        "Official GitHub releases",
+        "windows-release.yml",
+        "git push origin v0.2.0",
+        "sha256sum -c PinkeSetup-<version>-x64.exe.sha256",
+        "Before a release is announced",
+        "14 days",
         "unins000.exe",
     ]
     for fragment in required:
@@ -151,13 +190,14 @@ def test_packaging_readme_matches_build_and_smoke_commands():
 
 
 def test_windows_workflow_builds_and_uploads_the_installer():
-    """The CI workflow contains every approved trigger and packaging stage."""
+    """The read-only CI workflow uploads only a short-lived test artifact."""
     workflow = (ROOT / ".github" / "workflows" / "windows-installer.yml").read_text(encoding="utf-8")
     required = [
         "pull_request:",
         "push:",
         "branches: [main]",
         "workflow_dispatch:",
+        "contents: read",
         "runs-on: windows-latest",
         "INNO_SETUP_VERSION: 6.4.0",
         "GIT_CONFIG_KEY_0: init.defaultObjectFormat",
@@ -173,11 +213,72 @@ def test_windows_workflow_builds_and_uploads_the_installer():
         ".\\packaging\\windows\\build.ps1",
         ".\\packaging\\windows\\smoke.ps1",
         "actions/upload-artifact@v4",
+        "name: pinke-windows-installer-unsigned",
         "retention-days: 14",
         "if-no-files-found: error",
     ]
     for fragment in required:
         assert fragment in workflow
+    assert "contents: write" not in workflow
+    assert "gh release" not in workflow
+
+
+def test_windows_release_workflow_validates_the_tag_before_building():
+    """The release workflow uses write permissions and validates before packaging."""
+    workflow = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text(encoding="utf-8")
+    required = [
+        "name: Windows release",
+        "tags:",
+        '- "v*"',
+        "contents: write",
+        "runs-on: windows-latest",
+        "RELEASE_TAG: ${{ github.ref_name }}",
+        "GIT_CONFIG_KEY_0: init.defaultObjectFormat",
+        "GIT_CONFIG_VALUE_0: sha256",
+        "ref: ${{ github.ref }}",
+        'run: git checkout --detach "${{ github.sha }}"',
+        'architecture: "x64"',
+        'python .\\packaging\\windows\\check_release_tag.py "$env:RELEASE_TAG"',
+        "choco install innosetup",
+        ".\\packaging\\windows\\build.ps1",
+        ".\\packaging\\windows\\smoke.ps1",
+    ]
+    for fragment in required:
+        assert fragment in workflow
+    assert "contents: read" not in workflow
+    assert workflow.index("Validate the release tag") < workflow.index("Build installer")
+    assert workflow.index("Build installer") < workflow.index("Test installed artifact")
+
+
+def test_windows_release_publishes_checksum_only_after_smoke_tests():
+    """Release assets are limited to the installer and checksum after validation."""
+    workflow = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text(encoding="utf-8")
+    required = [
+        "- name: Validate the installer version",
+        'expected="dist/installer/PinkeSetup-${RELEASE_TAG#v}-x64.exe"',
+        'echo "path=$expected" >> "$GITHUB_OUTPUT"',
+        "INSTALLER_PATH: ${{ steps.installer.outputs.path }}",
+        "- name: Write the SHA-256 checksum",
+        'sha256sum "$(basename "$installer")" > "$(basename "$installer").sha256"',
+        "- name: Publish unsigned release assets",
+        "GH_TOKEN: ${{ github.token }}",
+        'checksum="${installer}.sha256"',
+        'gh release view "$RELEASE_TAG"',
+        'gh release upload "$RELEASE_TAG" "$installer" "$checksum"',
+        "--clobber",
+        'gh release create "$RELEASE_TAG" "$installer" "$checksum"',
+        "--verify-tag",
+        "--generate-notes",
+    ]
+    for fragment in required:
+        assert fragment in workflow
+    build = workflow.index("- name: Build installer")
+    asset = workflow.index("- name: Validate the installer version")
+    smoke = workflow.index("- name: Test installed artifact")
+    checksum = workflow.index("- name: Write the SHA-256 checksum")
+    publish = workflow.index("- name: Publish unsigned release assets")
+    tag = workflow.index("- name: Validate the release tag")
+    assert tag < build < asset < smoke < checksum < publish
 
 
 def test_smoke_driver_reinstalls_and_reuses_the_profile():

@@ -29,6 +29,25 @@ The script generates the resource manifest and third-party notices, builds the o
 dist\installer\PinkeSetup-<version>-x64.exe
 ```
 
+## Official GitHub releases
+
+The development workflow in `.github/workflows/windows-installer.yml` creates an unsigned test artifact for 14 days. It does not create a tag or GitHub Release. Official installers are published by `.github/workflows/windows-release.yml` for every `v*` tag.
+
+The tag must be exactly `v` followed by the project version in `pyproject.toml`. For example, after committing version `0.2.0`:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Use protected tags and review the tag before pushing it. The release workflow stops before building when the tag and project version differ. After a successful build and installed-application smoke test, it creates the matching GitHub Release or updates its managed assets. A failed build or smoke test publishes nothing.
+
+Download official installers from the GitHub Release, not from a development run. Each release contains `PinkeSetup-<version>-x64.exe` and `PinkeSetup-<version>-x64.exe.sha256`. Verify the downloaded files in Git Bash:
+
+```bash
+sha256sum -c PinkeSetup-<version>-x64.exe.sha256
+```
+
 ## Install and remove
 
 Run the generated setup and follow the instructions. Installation is per user and does not require administrator rights. pinke is added to the Start menu; a desktop shortcut is optional. The uninstaller removes program files and shortcuts but preserves the per-user SQLite database and settings.
@@ -56,11 +75,11 @@ The command exits nonzero on failure. Reusing the same profile is intentional an
 
 ## Unsigned artifact warning
 
-The produced installer is **not code-signed**. Windows SmartScreen can therefore show a warning. Verify that the artifact came from the expected build and compare its hash before installation. Do not bypass SmartScreen for files from untrusted sources. Code signing is a separate release step.
+Installers from both workflows are currently **not code-signed**. Windows SmartScreen can therefore show a warning, including for an official release. Verify that the installer came from the expected GitHub Release and compare its SHA-256 checksum before installation. Do not bypass SmartScreen for files from untrusted sources. Code signing requires a separate provider integration.
 
 ## Clean-Windows release checklist
 
-CI builds and tests the installed executable, but the build runner already contains Python. Before a release, also use a clean Windows 10 or Windows 11 x64 virtual machine with no Python and no source checkout:
+CI builds and tests the installed executable, but the build runner already contains Python. Before a release is announced, also test the exact release asset on a clean Windows 10 or Windows 11 x64 virtual machine with no Python and no source checkout:
 
 1. Create a snapshot and install the generated setup from the Start menu shortcut.
 2. Confirm the project list, built-in template, and example projects appear.
