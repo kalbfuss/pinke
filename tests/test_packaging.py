@@ -76,7 +76,7 @@ def test_inno_setup_is_per_user_x64_and_versioned():
     required = [
         "AppId={{d1d51698-f8e4-547b-b7c6-e672692bb0c2}",
         "DefaultDirName={localappdata}\\Programs\\pinke",
-        "PrivilegesRequired=peruser",
+        "PrivilegesRequired=lowest",
         "OutputBaseFilename=PinkeSetup-{#AppVersion}-x64",
         "ArchitecturesAllowed=x64",
         "ArchitecturesInstallIn64BitMode=x64",
