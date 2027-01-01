@@ -16,6 +16,7 @@ from pinke.app import PinkeApp
 from pinke.cli import CliError, parse_cli_args
 from pinke.portability import CONTAINER_MAGIC, ExportPackageData, ManifestData
 from pinke.portability_controller import PortabilityController
+from pinke.resources import ResourceError
 from pinke.storage_portability import ImportInspection
 
 
@@ -36,6 +37,43 @@ def test_parse_cli_args_rejects_missing_or_repeated_import(argv):
         parse_cli_args(argv)
 
 
+def test_parse_cli_args_extracts_self_test_and_optional_profile():
+    """Self-test options are removed while unrelated Qt arguments are preserved."""
+    options = parse_cli_args(
+        ["--self-test", "result.json", "--profile", "/tmp/profile", "-platform", "offscreen"]
+    )
+    assert options.self_test_path == "result.json"
+    assert options.profile_path == "/tmp/profile"
+    assert options.import_path is None
+    assert options.remaining == ["-platform", "offscreen"]
+
+
+def test_parse_cli_args_allows_self_test_without_a_profile():
+    """The self-test can create its own temporary profile."""
+    options = parse_cli_args(["--self-test", "result.json"])
+    assert options.self_test_path == "result.json"
+    assert options.profile_path is None
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--import", "a", "--self-test", "result.json"],
+        ["--self-test", "result.json", "--import", "a"],
+        ["--profile", "/tmp/profile"],
+        ["--self-test"],
+        ["--self-test", "a", "--self-test", "b"],
+        ["--self-test", "result.json", "--profile"],
+        ["--self-test", "result.json", "--profile", "a", "--profile", "b"],
+        ["--import", "--self-test", "result.json"],
+    ],
+)
+def test_parse_cli_args_rejects_invalid_self_test_combinations(argv):
+    """Incomplete, repeated, and incompatible diagnostic options are rejected."""
+    with pytest.raises(CliError, match="Usage: pinke"):
+        parse_cli_args(argv)
+
+
 def test_main_dispatches_import_path_to_application(monkeypatch):
     """The executable entry point passes the exact path and cleaned Qt argv."""
     application = Mock()
@@ -51,6 +89,23 @@ def test_main_dispatches_import_path_to_application(monkeypatch):
     application.run.assert_called_once_with()
 
 
+def test_main_dispatches_self_test_and_propagates_its_exit_code(monkeypatch):
+    """The diagnostic entry point forwards options and returns the self-test status."""
+    import pinke.packaging_smoke as smoke_module
+
+    run = Mock(return_value=1)
+    monkeypatch.setattr(smoke_module, "run_self_test", run)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["pinke", "--self-test", "result.json", "--profile", "profile", "-style", "fusion"],
+    )
+    with pytest.raises(SystemExit) as caught:
+        app_module.main()
+    assert caught.value.code == 1
+    run.assert_called_once_with("result.json", "profile", ["-style", "fusion"])
+
+
 def test_main_reports_missing_import_value(monkeypatch, capsys):
     """A missing CLI value exits with status 2 and the usage message."""
     monkeypatch.setattr(sys, "argv", ["pinke", "--import"])
@@ -60,6 +115,25 @@ def test_main_reports_missing_import_value(monkeypatch, capsys):
 
     assert caught.value.code == 2
     assert "Usage: pinke [--import PATH]" in capsys.readouterr().err
+
+
+def test_frozen_resource_validation_skips_source_and_reports_errors(monkeypatch):
+    """Source runs skip manifests while frozen failures are shown and exit nonzero."""
+    validate = Mock()
+    monkeypatch.setattr(app_module, "is_frozen", lambda: False)
+    monkeypatch.setattr(app_module, "validate_resource_manifest", validate)
+    app_module._validate_frozen_resources()
+    validate.assert_not_called()
+
+    error = ResourceError("missing")
+    show = Mock()
+    monkeypatch.setattr(app_module, "is_frozen", lambda: True)
+    monkeypatch.setattr(app_module, "validate_resource_manifest", Mock(side_effect=error))
+    monkeypatch.setattr(app_module, "_show_resource_error", show)
+    with pytest.raises(SystemExit) as caught:
+        app_module._validate_frozen_resources()
+    assert caught.value.code == 1
+    show.assert_called_once_with(error)
 
 
 def test_application_run_uses_shared_import_coordinator(tmp_path, monkeypatch):
@@ -87,13 +161,20 @@ def test_application_run_uses_shared_import_coordinator(tmp_path, monkeypatch):
         show=Mock(),
         portability=SimpleNamespace(import_path=Mock(return_value=True)),
     )
+    events = []
     monkeypatch.setattr(app_module, "QApplication", FakeQApplication)
-    monkeypatch.setattr(app_module, "MainWindow", lambda path: window)
+    monkeypatch.setattr(
+        app_module, "_validate_frozen_resources", lambda: events.append("validate")
+    )
+    monkeypatch.setattr(
+        app_module, "MainWindow", lambda path: events.append("window") or window
+    )
     application = PinkeApp(
         tmp_path / "pinke.db", import_path="example.pinke", qt_argv=["pinke"]
     )
 
     assert application.run() == 0
+    assert events == ["validate", "window"]
     window.show.assert_called_once_with()
     window.portability.import_path.assert_called_once_with("example.pinke")
 

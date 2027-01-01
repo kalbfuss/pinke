@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import gettext
 from datetime import datetime, timezone
-from pathlib import Path
 
 from PySide6.QtCore import QDateTime, QLocale, QSettings
+
+from pinke.resources import locale_dir as _resource_locale_dir
 
 SYSTEM = "system"
 """Preference value meaning: follow the operating system's locale."""
@@ -69,7 +70,7 @@ UI_DOMAIN = "pinke"
 BKP_DOMAIN = "pinke-bkp"
 """gettext domain of the built-in BKP titles (msgid = German title)."""
 
-LOCALE_DIR = Path(__file__).resolve().parent / "locale"
+LOCALE_DIR = _resource_locale_dir()
 """Directory holding the gettext catalogs (<lang>/LC_MESSAGES/<domain>.mo)."""
 
 LANGUAGE_ENDONYMS: dict[str, str] = {

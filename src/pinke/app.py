@@ -57,6 +57,7 @@ from pinke.undo import (
     UndoStack,
 )
 from pinke.portability_controller import PortabilityController
+from pinke.resources import ResourceError, is_frozen, validate_resource_manifest
 from pinke.overview import ProjectListScreen
 from pinke.project_detail import ProjectDetailScreen
 from pinke.cost_summary_screen import ProjectCostSummaryScreen
@@ -96,6 +97,32 @@ def _default_data_dir() -> str:
         if location:
             return location
     return str(Path.home() / ".local" / "share" / "pinke")
+
+
+def _show_resource_error(error: ResourceError) -> None:
+    """Show a localized error for missing or unreadable frozen resources."""
+    settings = QSettings("pinke", "pinke")
+    preference = str(settings.value(LANGUAGE_SETTING_KEY, SYSTEM))
+    set_language(resolve_language(preference, QLocale.system().name()))
+    QMessageBox.critical(
+        None,
+        tr("Packaging error"),
+        trf(
+            "Pinke cannot start because bundled resources are missing or unreadable.\n{details}",
+            details=str(error),
+        ),
+    )
+
+
+def _validate_frozen_resources() -> None:
+    """Validate frozen resources before window creation and exit nonzero on failure."""
+    if not is_frozen():
+        return
+    try:
+        validate_resource_manifest()
+    except ResourceError as error:
+        _show_resource_error(error)
+        raise SystemExit(1) from error
 
 
 def _as_bool(value) -> bool:
@@ -892,6 +919,7 @@ class PinkeApp:
         """Create the application, optionally import a path, and run the event loop."""
         app = QApplication.instance() or QApplication(self.qt_argv or sys.argv)
         app.setApplicationName("pinke")
+        _validate_frozen_resources()
         self.window = MainWindow(self.db_path)
         self.window.show()
         if self.import_path is not None:
@@ -906,6 +934,12 @@ def main() -> None:
     except CliError as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(2) from None
+    if options.self_test_path is not None:
+        from pinke.packaging_smoke import run_self_test
+
+        raise SystemExit(
+            run_self_test(options.self_test_path, options.profile_path, options.remaining)
+        )
     if options.import_path is None:
         PinkeApp().run()
     else:

@@ -28,6 +28,7 @@ from pinke.portability import (
     UnitData,
     read_container,
 )
+from pinke.resources import examples_dir as _resource_examples_dir
 from pinke.storage import (
     CbsEntryRow,
     CbsTemplateRow,
@@ -57,13 +58,8 @@ PROJECT_EXAMPLES_SUBDIR = "projects"
 
 
 def default_examples_dir() -> Path:
-    """The workspace examples folder ``<workspace>/examples``.
-
-    Resolved relative to the package: for the source/editable install the
-    package lives in ``<workspace>/src/pinke``, so the workspace root is two
-    levels up from this file.
-    """
-    return Path(__file__).resolve().parents[2] / "examples"
+    """Return the example directory for the source or frozen distribution."""
+    return _resource_examples_dir()
 
 
 def install_examples(storage: "Storage", examples_dir: Path) -> list[str]:

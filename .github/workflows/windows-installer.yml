@@ -1,0 +1,60 @@
+name: Windows installer
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "examples/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/windows-installer.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "examples/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/windows-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      INNO_SETUP_VERSION: 6.4.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+          cache: pip
+
+      - name: Install Inno Setup
+        run: choco install innosetup --version=$env:INNO_SETUP_VERSION --yes --no-progress
+
+      - name: Build installer
+        run: .\packaging\windows\build.ps1
+
+      - name: Test installed artifact
+        run: .\packaging\windows\smoke.ps1
+
+      - name: Upload unsigned installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: pinke-windows-installer-unsigned
+          path: dist/installer/PinkeSetup-*-x64.exe
+          retention-days: 14
+          if-no-files-found: error
