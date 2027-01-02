@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from pinke import packaging_smoke
+from pinke import __version__, packaging_smoke
 from pinke.packaging_smoke import MARKER_PROJECT_NAME, MARKER_TOTAL, run_self_test
 from pinke.resources import ResourceError
 from pinke.storage import Storage
@@ -20,6 +20,7 @@ def test_self_test_passes_and_reuses_the_same_profile(tmp_path, qapp):
     assert run_self_test(first_result, profile, ["-platform", "offscreen"]) == 0
     first = _read_result(first_result)
     assert first["status"] == "passed"
+    assert first["version"] == __version__
     assert first["checks"]["languages"] == {"german": "Projekte", "english": "Projects"}
     assert first["checks"]["bundled_resources"]["example_projects"] >= 1
     assert first["checks"]["persistence"]["restart_verified"] is True

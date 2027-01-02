@@ -178,6 +178,10 @@ def test_packaging_readme_matches_build_and_smoke_commands():
         "SmartScreen",
         "Clean-Windows release checklist",
         "Official GitHub releases",
+        "## Versioning",
+        "python -m pip install --editable .",
+        "src/pinke/__init__.py",
+        "smoke.ps1",
         "windows-release.yml",
         "git push origin v0.2.0",
         "sha256sum -c PinkeSetup-<version>-x64.exe.sha256",
@@ -303,8 +307,33 @@ def test_smoke_driver_reinstalls_and_reuses_the_profile():
         assert fragment in script
 
 
+def test_smoke_driver_rejects_an_installed_version_mismatch():
+    """The installed EXE must report the version named by its installer."""
+    script = (ROOT / "packaging" / "windows" / "smoke.ps1").read_text(encoding="utf-8")
+    required = [
+        "$InstallerName = [System.IO.Path]::GetFileName($InstallerPath)",
+        "$VersionMatch = [regex]::Match($InstallerName, '^PinkeSetup-(?<version>.+)-x64\\.exe$')",
+        "if (-not $VersionMatch.Success)",
+        '$ExpectedVersion = $VersionMatch.Groups["version"].Value',
+        "if ($Result.version -ne $ExpectedVersion)",
+        "does not match installer version",
+    ]
+    for fragment in required:
+        assert fragment in script
+    assert script.index("$ExpectedVersion =") < script.index("Push-Location")
+    assert script.index("if ($ExitCode -ne 0") < script.index("if ($Result.version -ne $ExpectedVersion)")
+
+
 def test_pyinstaller_spec_resolves_the_repository_from_its_directory():
     """SPECPATH points to packaging/windows, so one parent reaches the repository."""
     spec = (ROOT / "packaging" / "windows" / "pinke.spec").read_text(encoding="utf-8")
     assert "ROOT = Path(SPECPATH).resolve().parents[1]" in spec
     assert "ROOT = Path(SPECPATH).resolve().parents[2]" not in spec
+
+
+def test_pyinstaller_spec_includes_pinke_distribution_metadata():
+    """Frozen startup can resolve pinke's version from bundled metadata."""
+    spec = (ROOT / "packaging" / "windows" / "pinke.spec").read_text(encoding="utf-8")
+    assert "from PyInstaller.utils.hooks import copy_metadata" in spec
+    assert 'datas += copy_metadata("pinke")' in spec
+    assert spec.index('datas += copy_metadata("pinke")') < spec.index("a = Analysis(")

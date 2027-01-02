@@ -29,6 +29,16 @@ The script generates the resource manifest and third-party notices, builds the o
 dist\installer\PinkeSetup-<version>-x64.exe
 ```
 
+## Versioning
+
+`pyproject.toml` is the only version file to edit. `pinke.__version__` reads the installed distribution metadata; `src/pinke/__init__.py` contains no second version constant. After changing the version in a development checkout, reinstall the editable package so its metadata is refreshed:
+
+```powershell
+python -m pip install --editable .
+```
+
+The Windows build performs this reinstall automatically. The packaged self-test reports the running version, and `smoke.ps1` compares it with the version in the installer filename.
+
 ## Official GitHub releases
 
 The development workflow in `.github/workflows/windows-installer.yml` creates an unsigned test artifact for 14 days. It does not create a tag or GitHub Release. Official installers are published by `.github/workflows/windows-release.yml` for every `v*` tag.

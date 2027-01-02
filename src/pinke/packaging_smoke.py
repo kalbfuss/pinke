@@ -11,6 +11,7 @@ from typing import Iterator
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 
+from pinke import __version__
 from pinke.app import MainWindow
 from pinke.cbs import leaf_entry_codes
 from pinke.i18n import ENGLISH, GERMAN, available_languages, set_language
@@ -143,7 +144,7 @@ def run_self_test(
     qt_argv: list[str] | None = None,
 ) -> int:
     """Run packaging checks and return zero only when every check passes."""
-    result: dict = {"status": "running", "checks": {}}
+    result: dict = {"status": "running", "version": __version__, "checks": {}}
     exit_code = 1
     try:
         os.environ["QT_QPA_PLATFORM"] = "offscreen"

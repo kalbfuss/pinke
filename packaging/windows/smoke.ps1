@@ -53,6 +53,9 @@ function Invoke-SelfTest {
         $Details = if ($null -ne $Result) { $Result | ConvertTo-Json -Depth 8 } else { "No JSON result" }
         throw "Installed self-test failed with exit code ${ExitCode}: $Details"
     }
+    if ($Result.version -ne $ExpectedVersion) {
+        throw "Installed version '$($Result.version)' does not match installer version '$ExpectedVersion'"
+    }
     Write-Output $ResultPath
 }
 
@@ -75,6 +78,12 @@ if ([string]::IsNullOrWhiteSpace($ProfileDir)) {
 if ([string]::IsNullOrWhiteSpace($InstallerPath) -or -not (Test-Path $InstallerPath)) {
     throw "Installer not found: $InstallerPath"
 }
+$InstallerName = [System.IO.Path]::GetFileName($InstallerPath)
+$VersionMatch = [regex]::Match($InstallerName, '^PinkeSetup-(?<version>.+)-x64\.exe$')
+if (-not $VersionMatch.Success) {
+    throw "Installer filename does not match PinkeSetup-<version>-x64.exe: $InstallerName"
+}
+$ExpectedVersion = $VersionMatch.Groups["version"].Value
 
 $ProgramsDir = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
 $ShortcutPath = Join-Path $ProgramsDir "pinke\pinke.lnk"

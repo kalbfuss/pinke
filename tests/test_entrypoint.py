@@ -1,15 +1,22 @@
 """Tests for package metadata and executable entry points."""
+import re
 import runpy
 from importlib.metadata import version
+from pathlib import Path
 from unittest.mock import Mock
 
 import pinke
 import pinke.app as app_module
 
 
-def test_version_matches_distribution():
-    """The package version matches the installed distribution metadata."""
-    assert pinke.__version__ == version("pinke")
+def test_version_matches_project_metadata():
+    """Package and distribution versions match the authoritative project file."""
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    match = re.search(r'(?m)^version\s*=\s*"([^"]+)"\s*$', pyproject.read_text(encoding="utf-8"))
+    assert match is not None
+    expected = match.group(1)
+    assert pinke.__version__ == expected
+    assert version("pinke") == expected
 
 
 def test_main_runs_pinke_app(monkeypatch):

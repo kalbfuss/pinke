@@ -5,6 +5,7 @@ import sys
 ROOT = Path(SPECPATH).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packaging" / "windows"))
 
+from PyInstaller.utils.hooks import copy_metadata
 from generate_manifest import write_manifest
 
 MANIFEST = ROOT / "build" / "resources.manifest"
@@ -20,6 +21,7 @@ datas = [
     (str(ROOT / "LICENSE"), "."),
     (str(NOTICES), "licenses"),
 ]
+datas += copy_metadata("pinke")
 
 a = Analysis(
     [str(ROOT / "src" / "pinke" / "__main__.py")],
