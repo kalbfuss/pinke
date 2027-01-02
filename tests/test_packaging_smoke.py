@@ -25,6 +25,12 @@ def test_self_test_passes_and_reuses_the_same_profile(tmp_path, qapp):
     assert first["checks"]["bundled_resources"]["example_projects"] >= 1
     assert first["checks"]["persistence"]["restart_verified"] is True
     assert first["checks"]["persistence"]["total"] == MARKER_TOTAL
+    imported = first["checks"]["import_with_spaces"]
+    assert Path(imported["path"]).name == "marker project.pinke"
+    assert " " in imported["path"]
+    assert Path(imported["path"]).is_file()
+    assert imported["action"] in {"create", "update"}
+    assert imported["total"] == MARKER_TOTAL
 
     second_result = tmp_path / "second.json"
     assert run_self_test(second_result, profile, ["-platform", "offscreen"]) == 0

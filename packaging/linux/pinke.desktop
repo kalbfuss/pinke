@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=pinke
+Icon=pinke
 Exec=pinke --import %f
 Terminal=false
 MimeType=application/vnd.pinke.export;

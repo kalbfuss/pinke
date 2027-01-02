@@ -32,6 +32,7 @@ MANIFEST
 *.manifest
 *.spec
 !packaging/windows/pinke.spec
+!packaging/linux/pinke.spec
 
 # Installer logs
 pip-log.txt

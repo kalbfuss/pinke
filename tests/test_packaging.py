@@ -1,4 +1,4 @@
-"""Static and functional checks for Windows packaging inputs."""
+"""Static and functional checks for packaging inputs."""
 import importlib.util
 import json
 from pathlib import Path
@@ -11,9 +11,9 @@ from pinke import resources
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load_packaging_script(filename: str):
+def _load_packaging_script(filename: str, directory: str = "windows"):
     """Load a packaging-side Python script without adding it to the application."""
-    path = ROOT / "packaging" / "windows" / filename
+    path = ROOT / "packaging" / directory / filename
     spec = importlib.util.spec_from_file_location(f"pinke_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -55,7 +55,7 @@ def test_release_tag_rejects_malformed_tags(tmp_path, tag):
 
 def test_manifest_contains_every_compiled_catalog_and_example(tmp_path):
     """The generated manifest exactly covers all current runtime resource files."""
-    generator = _load_packaging_script("generate_manifest.py")
+    generator = _load_packaging_script("generate_manifest.py", "shared")
     output = tmp_path / "resources.manifest"
     entries = generator.write_manifest(ROOT, output)
     expected = sorted(
@@ -74,7 +74,7 @@ def test_manifest_contains_every_compiled_catalog_and_example(tmp_path):
 
 def test_generated_manifest_validates_the_copied_frozen_layout(tmp_path):
     """The generated entries resolve and validate in their frozen destinations."""
-    generator = _load_packaging_script("generate_manifest.py")
+    generator = _load_packaging_script("generate_manifest.py", "shared")
     entries = generator.write_manifest(ROOT, tmp_path / resources.MANIFEST_FILENAME)
     for entry in entries:
         if entry.startswith("pinke/"):
@@ -89,7 +89,7 @@ def test_generated_manifest_validates_the_copied_frozen_layout(tmp_path):
 
 def test_manifest_rejects_missing_project_examples(tmp_path):
     """A template-only resource tree cannot produce a distribution manifest."""
-    generator = _load_packaging_script("generate_manifest.py")
+    generator = _load_packaging_script("generate_manifest.py", "shared")
     required = [
         "src/pinke/locale/de/LC_MESSAGES/pinke.mo",
         "src/pinke/locale/en/LC_MESSAGES/pinke-bkp.mo",
@@ -132,6 +132,8 @@ def test_build_script_wires_notices_pyinstaller_and_versioned_output():
         '"/DAppVersion=$Version"',
         '"PinkeSetup-$Version-x64.exe"',
         '"--editable", $Root',
+        'Join-Path $SharedDir "requirements.txt"',
+        'Join-Path $SharedDir "generate_notices.py"',
         'Join-Path $PSScriptRoot "pinke.spec"',
         'Join-Path $PSScriptRoot "pinke.iss"',
     ]
@@ -141,7 +143,7 @@ def test_build_script_wires_notices_pyinstaller_and_versioned_output():
 
 def test_notice_generator_includes_installed_license_information():
     """Notices contain identifiable license information for installed packages."""
-    generator = _load_packaging_script("generate_notices.py")
+    generator = _load_packaging_script("generate_notices.py", "shared")
     content = generator.generate_notices(["PySide6", "SQLAlchemy"])
     assert "PySide6" in content
     assert "SQLAlchemy" in content
@@ -151,7 +153,7 @@ def test_notice_generator_includes_installed_license_information():
 
 def test_notice_generator_includes_official_spdx_texts():
     """Expression-only Qt wheels still contribute their full license texts."""
-    generator = _load_packaging_script("generate_notices.py")
+    generator = _load_packaging_script("generate_notices.py", "shared")
     content = generator.generate_notices(["PySide6"])
     assert "LGPL-3.0-only" in content
     assert "GNU LESSER GENERAL PUBLIC LICENSE" in content
@@ -160,7 +162,7 @@ def test_notice_generator_includes_official_spdx_texts():
 
 def test_notice_generator_rejects_missing_distributions():
     """A required package cannot silently disappear from the notices."""
-    generator = _load_packaging_script("generate_notices.py")
+    generator = _load_packaging_script("generate_notices.py", "shared")
     with pytest.raises(generator.NoticeError, match="not installed"):
         generator.generate_notices(["pinke-dependency-that-does-not-exist"])
 
@@ -182,7 +184,11 @@ def test_packaging_readme_matches_build_and_smoke_commands():
         "python -m pip install --editable .",
         "src/pinke/__init__.py",
         "smoke.ps1",
-        "windows-release.yml",
+        "release.yml",
+        "publish-release",
+        "Pinke-<version>-x86_64.AppImage",
+        "Pinke-<version>-x86_64.AppImage.sha256",
+        "manual dispatch on `main`",
         "git push origin v0.2.0",
         "sha256sum -c PinkeSetup-<version>-x64.exe.sha256",
         "Before a release is announced",
@@ -227,62 +233,85 @@ def test_windows_workflow_builds_and_uploads_the_installer():
     assert "gh release" not in workflow
 
 
-def test_windows_release_workflow_validates_the_tag_before_building():
-    """The release workflow uses write permissions and validates before packaging."""
-    workflow = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text(encoding="utf-8")
+def test_release_workflow_builds_both_platforms_before_central_publish():
+    """Parallel read-only builds feed one tag-only central publication job."""
+    workflow_path = ROOT / ".github" / "workflows" / "release.yml"
+    workflow = workflow_path.read_text(encoding="utf-8")
     required = [
-        "name: Windows release",
+        "name: Release",
+        "workflow_dispatch:",
         "tags:",
         '- "v*"',
-        "contents: write",
+        "permissions:\n  contents: read",
+        "  windows-release:",
+        "  linux-release:",
+        "  publish-release:",
+        "needs: [windows-release, linux-release]",
+        "if: startsWith(github.ref, 'refs/tags/v')",
         "runs-on: windows-latest",
+        "runs-on: ubuntu-22.04",
         "RELEASE_TAG: ${{ github.ref_name }}",
         "GIT_CONFIG_KEY_0: init.defaultObjectFormat",
         "GIT_CONFIG_VALUE_0: sha256",
         "ref: ${{ github.ref }}",
         'run: git checkout --detach "${{ github.sha }}"',
         'architecture: "x64"',
-        'python .\\packaging\\windows\\check_release_tag.py "$env:RELEASE_TAG"',
-        "choco install innosetup",
-        ".\\packaging\\windows\\build.ps1",
-        ".\\packaging\\windows\\smoke.ps1",
+        "name: pinke-windows-release",
+        "name: pinke-linux-release",
+        "retention-days: 1",
     ]
     for fragment in required:
         assert fragment in workflow
-    assert "contents: read" not in workflow
-    assert workflow.index("Validate the release tag") < workflow.index("Build installer")
-    assert workflow.index("Build installer") < workflow.index("Test installed artifact")
+    assert not (ROOT / ".github" / "workflows" / "windows-release.yml").exists()
+    assert workflow.count("contents: write") == 1
+    assert workflow.count("retention-days: 1") == 2
+    windows_start = workflow.index("  windows-release:")
+    linux_start = workflow.index("  linux-release:")
+    publish_start = workflow.index("  publish-release:")
+    windows = workflow[windows_start:linux_start]
+    linux = workflow[linux_start:publish_start]
+    for section in (windows, linux):
+        assert "contents: read" in section
+        assert "contents: write" not in section
+        assert "gh release" not in section
+        assert ".sha256" not in section
+        assert section.index("Validate the release tag") < section.index("Build ")
+        assert section.index("Build ") < section.index("Test ")
+        assert section.index("Test ") < section.index("Upload the ")
+    assert workflow.index("contents: write") > publish_start
 
 
-def test_windows_release_publishes_checksum_only_after_smoke_tests():
-    """Release assets are limited to the installer and checksum after validation."""
-    workflow = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text(encoding="utf-8")
+def test_central_release_publishes_exactly_four_validated_assets():
+    """Only the publish job downloads both artifacts, checksums them, and uploads four files."""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    publish_start = workflow.index("  publish-release:")
+    publish = workflow[publish_start:]
     required = [
-        "- name: Validate the installer version",
-        'expected="dist/installer/PinkeSetup-${RELEASE_TAG#v}-x64.exe"',
-        'echo "path=$expected" >> "$GITHUB_OUTPUT"',
-        "INSTALLER_PATH: ${{ steps.installer.outputs.path }}",
-        "- name: Write the SHA-256 checksum",
-        'sha256sum "$(basename "$installer")" > "$(basename "$installer").sha256"',
+        "actions/download-artifact@v4",
+        'windows="release/windows/PinkeSetup-${version}-x64.exe"',
+        'linux="release/linux/Pinke-${version}-x86_64.AppImage"',
+        'assets=("$windows" "${windows}.sha256" "$linux" "${linux}.sha256")',
+        "- name: Write both SHA-256 checksums",
+        'sha256sum "$(basename "$windows")" > "$(basename "$windows").sha256"',
+        'sha256sum "$(basename "$linux")" > "$(basename "$linux").sha256"',
         "- name: Publish unsigned release assets",
         "GH_TOKEN: ${{ github.token }}",
-        'checksum="${installer}.sha256"',
         'gh release view "$RELEASE_TAG"',
-        'gh release upload "$RELEASE_TAG" "$installer" "$checksum"',
+        'gh release upload "$RELEASE_TAG" "${assets[@]}"',
         "--clobber",
-        'gh release create "$RELEASE_TAG" "$installer" "$checksum"',
+        'gh release create "$RELEASE_TAG" "${assets[@]}"',
         "--verify-tag",
         "--generate-notes",
     ]
     for fragment in required:
-        assert fragment in workflow
-    build = workflow.index("- name: Build installer")
-    asset = workflow.index("- name: Validate the installer version")
-    smoke = workflow.index("- name: Test installed artifact")
-    checksum = workflow.index("- name: Write the SHA-256 checksum")
-    publish = workflow.index("- name: Publish unsigned release assets")
-    tag = workflow.index("- name: Validate the release tag")
-    assert tag < build < asset < smoke < checksum < publish
+        assert fragment in publish
+    assert publish.count("actions/download-artifact@v4") == 2
+    assert publish.count("sha256sum ") == 2
+    assert publish.index("Download the Windows") < publish.index("Download the Linux")
+    assert publish.index("Download the Linux") < publish.index("Validate the exact")
+    assert publish.index("Validate the exact") < publish.index("Write both SHA-256")
+    assert publish.index("Write both SHA-256") < publish.index("Publish unsigned")
+    assert "gh release" not in workflow[:publish_start]
 
 
 def test_smoke_driver_reinstalls_and_reuses_the_profile():
@@ -329,6 +358,7 @@ def test_pyinstaller_spec_resolves_the_repository_from_its_directory():
     spec = (ROOT / "packaging" / "windows" / "pinke.spec").read_text(encoding="utf-8")
     assert "ROOT = Path(SPECPATH).resolve().parents[1]" in spec
     assert "ROOT = Path(SPECPATH).resolve().parents[2]" not in spec
+    assert 'sys.path.insert(0, str(ROOT / "packaging" / "shared"))' in spec
 
 
 def test_pyinstaller_spec_includes_pinke_distribution_metadata():

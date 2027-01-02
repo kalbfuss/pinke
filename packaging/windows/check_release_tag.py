@@ -1,4 +1,4 @@
-"""Validate that a Windows release tag exactly matches the project version."""
+"""Validate that a release tag exactly matches the project version."""
 
 import argparse
 import sys

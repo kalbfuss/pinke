@@ -6,7 +6,7 @@
 - Python 3.12 x64 available as `python`, or an explicit `-PythonExecutable` path
 - Inno Setup 6 or 7 with `ISCC.exe`; pass `-InnoCompiler` when it is not on `PATH`
 
-The build uses the exact PyInstaller version in `requirements.txt`. It creates an isolated environment under `build/packaging-venv` and leaves the normal development environment unchanged.
+The build uses the exact PyInstaller version in `packaging/shared/requirements.txt`. Generic manifest, notice, requirement, and license inputs are shared with Linux from `packaging/shared`. The build creates an isolated environment under `build/packaging-venv` and leaves the normal development environment unchanged.
 
 ## Build locally
 
@@ -41,7 +41,7 @@ The Windows build performs this reinstall automatically. The packaged self-test 
 
 ## Official GitHub releases
 
-The development workflow in `.github/workflows/windows-installer.yml` creates an unsigned test artifact for 14 days. It does not create a tag or GitHub Release. Official installers are published by `.github/workflows/windows-release.yml` for every `v*` tag.
+The development workflow in `.github/workflows/windows-installer.yml` creates an unsigned test artifact for 14 days. It does not create a tag or GitHub Release. Official packages are published by `.github/workflows/release.yml` for every `v*` tag. Windows and Linux build and test in parallel with read-only permissions; only the central `publish-release` job receives `contents: write` and runs after both platforms succeed. A manual dispatch on `main` builds and tests both packages but skips publication.
 
 The tag must be exactly `v` followed by the project version in `pyproject.toml`. For example, after committing version `0.2.0`:
 
@@ -50,9 +50,9 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-Use protected tags and review the tag before pushing it. The release workflow stops before building when the tag and project version differ. After a successful build and installed-application smoke test, it creates the matching GitHub Release or updates its managed assets. A failed build or smoke test publishes nothing.
+Use protected tags and review the tag before pushing it. Both platform jobs stop before building when the tag and project version differ. After both platform builds and packaged smoke tests succeed, the central job downloads the exact tested artifacts, generates their checksums, and creates the matching GitHub Release or updates its managed assets. A failed build or smoke test publishes nothing.
 
-Download official installers from the GitHub Release, not from a development run. Each release contains `PinkeSetup-<version>-x64.exe` and `PinkeSetup-<version>-x64.exe.sha256`. Verify the downloaded files in Git Bash:
+Download official packages from the GitHub Release, not from a development run. Each release manages exactly four assets: `PinkeSetup-<version>-x64.exe`, `PinkeSetup-<version>-x64.exe.sha256`, `Pinke-<version>-x86_64.AppImage`, and `Pinke-<version>-x86_64.AppImage.sha256`. See `packaging/linux/README.md` for AppImage execution and validation. Verify the downloaded Windows files in Git Bash:
 
 ```bash
 sha256sum -c PinkeSetup-<version>-x64.exe.sha256

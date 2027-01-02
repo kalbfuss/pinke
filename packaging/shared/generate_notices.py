@@ -1,4 +1,4 @@
-"""Generate third-party license notices for the frozen Windows distribution."""
+"""Generate third-party license notices for frozen pinke distributions."""
 from __future__ import annotations
 
 import argparse

@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(SPECPATH).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "packaging" / "windows"))
+sys.path.insert(0, str(ROOT / "packaging" / "shared"))
 
 from PyInstaller.utils.hooks import copy_metadata
 from generate_manifest import write_manifest

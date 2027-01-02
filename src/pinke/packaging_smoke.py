@@ -15,6 +15,7 @@ from pinke import __version__
 from pinke.app import MainWindow
 from pinke.cbs import leaf_entry_codes
 from pinke.i18n import ENGLISH, GERMAN, available_languages, set_language
+from pinke.portability import read_container, write_container
 from pinke.resources import is_frozen, validate_resource_manifest
 from pinke.storage import Storage
 from pinke.storage_portability import EXAMPLES_FOLDER_NAME
@@ -115,12 +116,43 @@ def _verify_marker_project(storage: Storage) -> dict[str, float | int | str]:
     return {"project_id": project.id, "project": project.name, "total": total}
 
 
+def _verify_import_with_spaces(
+    storage: Storage, profile: Path, project_id: int
+) -> dict[str, float | int | str]:
+    """Round-trip a real project container through a path containing spaces."""
+    project = storage.get_project(project_id)
+    if project is None:
+        raise RuntimeError("The marker project disappeared before the import check")
+    package = storage.build_project_export(project_id, include_template=True)
+    path = profile / "import paths" / "marker project.pinke"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_container(path, package)
+    imported = read_container(path, expected_kind="project")
+    storage.inspect_portability_import(
+        imported,
+        expected_kind="project",
+        target_folder_id=project.folder_id,
+    )
+    applied = storage.apply_portability_import(
+        imported,
+        expected_kind="project",
+        target_folder_id=project.folder_id,
+    )
+    total = storage.project_total(project_id)
+    if applied.object_uuid != project.uuid or abs(total - MARKER_TOTAL) > 0.000001:
+        raise RuntimeError("The spaced-path import changed the marker project unexpectedly")
+    return {"path": str(path), "action": applied.action, "total": total}
+
+
 def _run_checks(profile: Path, checks: dict) -> None:
     """Run fresh-profile checks and verify the same data after a restart."""
     window = _create_window(profile)
     checks["bundled_resources"] = _verify_bundled_data(window.storage)
     checks["languages"] = _verify_languages(window)
     checks["marker"] = _verify_marker_project(window.storage)
+    checks["import_with_spaces"] = _verify_import_with_spaces(
+        window.storage, profile, checks["marker"]["project_id"]
+    )
     window.close()
 
     window = _create_window(profile)

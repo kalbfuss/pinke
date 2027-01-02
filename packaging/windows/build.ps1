@@ -18,6 +18,7 @@ function Invoke-Process {
 }
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$SharedDir = Join-Path $PSScriptRoot "..\shared"
 $BuildDir = Join-Path $Root "build"
 $VenvDir = Join-Path $BuildDir "packaging-venv"
 $DistDir = Join-Path $Root "dist"
@@ -31,8 +32,8 @@ try {
     Invoke-Process -FilePath $PythonExecutable -ArgumentList @("-m", "venv", $VenvDir)
     Invoke-Process -FilePath $VenvPython -ArgumentList @("-m", "pip", "install", "--upgrade", "pip")
     Invoke-Process -FilePath $VenvPython -ArgumentList @("-m", "pip", "install", "--editable", $Root)
-    Invoke-Process -FilePath $VenvPython -ArgumentList @("-m", "pip", "install", "-r", (Join-Path $PSScriptRoot "requirements.txt"))
-    Invoke-Process -FilePath $VenvPython -ArgumentList @((Join-Path $PSScriptRoot "generate_notices.py"), "--output", $NoticesPath)
+    Invoke-Process -FilePath $VenvPython -ArgumentList @("-m", "pip", "install", "-r", (Join-Path $SharedDir "requirements.txt"))
+    Invoke-Process -FilePath $VenvPython -ArgumentList @((Join-Path $SharedDir "generate_notices.py"), "--output", $NoticesPath)
 
     $Version = [string](& $VenvPython -c "from pinke import __version__; print(__version__)")
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($Version)) {
